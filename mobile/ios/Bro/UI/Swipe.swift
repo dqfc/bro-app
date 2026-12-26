@@ -16,6 +16,8 @@ struct SwipeToReply: ViewModifier {
                     .padding(.trailing, 20)
                     .accessibilityHidden(true)
             }
+            // The empty space beside a short message counts too.
+            .contentShape(Rectangle())
             .modifier(SwipeLeft(moved: move, ended: end))
     }
 
