@@ -31,6 +31,7 @@ jobs:
         env:
           OWNER_SETUP_CODE: ${{ secrets.OWNER_SETUP_CODE }}
           FREEIMAGE_API_KEY: ${{ secrets.FREEIMAGE_API_KEY }}
+          GIFYU_API_KEY: ${{ secrets.GIFYU_API_KEY }}
           E2_ENDPOINT: ${{ secrets.E2_ENDPOINT }}
           E2_REGION: ${{ secrets.E2_REGION }}
           E2_BUCKET: ${{ secrets.E2_BUCKET }}

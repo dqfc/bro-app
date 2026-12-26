@@ -4,7 +4,8 @@ import { writeFileSync } from "node:fs";
 
 const NAMES = {
   OWNER_SETUP_CODE: true,
-  FREEIMAGE_API_KEY: true,
+  FREEIMAGE_API_KEY: false,
+  GIFYU_API_KEY: false,
   E2_ENDPOINT: true,
   E2_REGION: true,
   E2_BUCKET: true,

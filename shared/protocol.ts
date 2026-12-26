@@ -10,7 +10,7 @@ export const MAX_WEBHOOKS_PER_CHANNEL = 10;
 export const MAX_EMOJIS_PER_SERVER = 100;
 export const MAX_EMOJI_BYTES = 1024 * 1024;
 
-/** Image types freeimage.host accepts. Everything else goes to IDrive e2. */
+/** Image types the image host accepts. Everything else goes to IDrive e2. */
 export const IMAGE_HOST_TYPES = [
   "image/jpeg",
   "image/png",
@@ -109,7 +109,7 @@ export interface Attachment {
   size: number;
   width: number | null;
   height: number | null;
-  /** Absolute for freeimage.host, or a path on our own API for e2. */
+  /** Absolute for the image host, or a path on our own API for e2. */
   url: string;
   thumbUrl: string | null;
 }
@@ -271,7 +271,9 @@ export interface StorageInfo {
   limitBytes: number;
   fileCount: number;
   imageHostCount: number;
-  /** What freeimage.host said, if it's refusing images and they're going to e2 instead. */
+  /** Its name, such as "Gifyu", if one is set up. */
+  imageHost: string | null;
+  /** What it said, if it's refusing images and they're going to e2 instead. */
   imageHostProblem: string | null;
   cleanupDays: number;
   cleanupMinMb: number;

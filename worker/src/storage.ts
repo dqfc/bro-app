@@ -76,9 +76,16 @@ export class ImageHostError extends HttpError {
   }
 }
 
-/** Streams an image to freeimage.host as multipart form data. */
-export async function freeimagePut(
-  env: Env,
+/** Both run the same software, so they take the same requests. */
+export function imageHost(env: Env): { name: string; endpoint: string; key: string } | null {
+  if (env.GIFYU_API_KEY) return { name: "Gifyu", endpoint: "https://gifyu.com/api/1/upload", key: env.GIFYU_API_KEY.trim() };
+  if (env.FREEIMAGE_API_KEY) return { name: "freeimage.host", endpoint: "https://freeimage.host/api/1/upload", key: env.FREEIMAGE_API_KEY.trim() };
+  return null;
+}
+
+/** Streams an image to the image host as multipart form data. */
+export async function imageHostPut(
+  host: { name: string; endpoint: string; key: string },
   name: string,
   type: string,
   body: ReadableStream<Uint8Array>,
@@ -90,7 +97,7 @@ export async function freeimagePut(
   const field = (k: string, v: string) =>
     `--${boundary}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
   const head = enc.encode(
-    field("key", env.FREEIMAGE_API_KEY!.trim()) +
+    field("key", host.key) +
       field("action", "upload") +
       field("format", "json") +
       `--${boundary}\r\ncontent-disposition: form-data; name="source"; filename="${safeName}"\r\n` +
@@ -110,11 +117,11 @@ export async function freeimagePut(
   })();
   pump.catch(() => {});
 
-  const res = await fetch("https://freeimage.host/api/1/upload", {
+  const res = await fetch(host.endpoint, {
     method: "POST",
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
     body: fixed.readable,
-    // It answers people it has banned with a redirect to a huge file.
+    // freeimage.host answers people it has banned with a redirect to a huge file.
     redirect: "manual",
   });
   const text = await res.text();
@@ -126,7 +133,7 @@ export async function freeimagePut(
   }
   const url = parsed.image?.url;
   if (!res.ok || !url || !/^https:\/\//.test(url)) {
-    console.error("freeimage.host upload failed", res.status, text.slice(0, 300));
+    console.error(`${host.name} upload failed`, res.status, text.slice(0, 300));
     // 100 is a bad key and 103 is a ban. A redirect lands on a page that isn't JSON.
     const { code, message } = parsed.error ?? {};
     const refused = code === 100 || code === 103 || (res.status >= 300 && res.status < 400);

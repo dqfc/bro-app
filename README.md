@@ -26,7 +26,7 @@ To publish the installable apps, open **Actions → Release → Run workflow** a
 |---|---|
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploying |
 | `OWNER_SETUP_CODE` | Creating the first account |
-| `FREEIMAGE_API_KEY` | Images, stored on freeimage.host |
+| `GIFYU_API_KEY` or `FREEIMAGE_API_KEY` | Images, stored on Gifyu or freeimage.host. Gifyu is used if both are set. If the host refuses an image, or neither is set, it goes to IDrive e2. |
 | `E2_ENDPOINT`, `E2_REGION`, `E2_BUCKET`, `E2_ACCESS_KEY_ID`, `E2_SECRET_ACCESS_KEY` | Every other file, stored on IDrive e2 |
 | `TURN_KEY_ID`, `TURN_KEY_API_TOKEN` | Cloudflare's call relay, for networks that block direct calls |
 | `SMTP_SERVER`, `SMTP_EMAIL`, `SMTP_PASSWORD` | Password reset emails. `SMTP_SERVER` can include a port, such as `smtp.example.com:587`. |

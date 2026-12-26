@@ -241,6 +241,7 @@ struct StorageInfo: Codable {
     var limitBytes: Double
     var fileCount: Int
     var imageHostCount: Int
+    var imageHost: String?
     var imageHostProblem: String?
     var cleanupDays: Int
     var cleanupMinMb: Int

@@ -33,7 +33,7 @@ import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
 import { hasEmail, sendLinkEmail } from "./smtp";
 import { sendFcm, sendWebPush, type PushPayload, type WebSubscription } from "./push";
-import { e2Delete, hasE2 } from "./storage";
+import { e2Delete, hasE2, imageHost } from "./storage";
 import { HttpError, hashPassword, hmac, json, newId, randomToken, safeEqual, sha256 } from "./util";
 
 const DAY = 86_400_000;
@@ -110,7 +110,7 @@ interface FileRow extends Row {
   size: number;
   width: number | null;
   height: number | null;
-  store: "e2" | "freeimage";
+  store: "e2" | "image_host";
   object_key: string | null;
   url: string | null;
   thumb_url: string | null;
@@ -135,7 +135,7 @@ interface UploadRequest {
   size: number;
   width: number | null;
   height: number | null;
-  store: "e2" | "freeimage";
+  store: "e2" | "image_host";
 }
 
 interface Ctx {
@@ -1719,7 +1719,7 @@ export class Hub extends DurableObject<Env> {
     token: string,
     up: UploadRequest,
   ): Promise<{ id: string; key: string } | { error: string; status: number }> {
-    if (up.store === "freeimage" && this.imageHostProblem()) up = { ...up, store: "e2" };
+    if (up.store === "image_host" && this.imageHostProblem()) up = { ...up, store: "e2" };
     const session = await this.findSession(token);
     if (!session) return { status: 401, error: "Please log in again" };
     try {
@@ -1749,13 +1749,15 @@ export class Hub extends DurableObject<Env> {
     return { id, key: key ?? "" };
   }
 
-  /** Why images are going to e2 for now, if freeimage.host has turned one away in the last hour. */
+  /** Why images are going to e2 for now, if the image host has turned one away in the last hour. */
   private imageHostProblem(): string | null {
     const at = Number(this.getMeta("image_host_refused_at") ?? 0);
-    return Date.now() - at < 60 * 60_000 ? this.getMeta("image_host_refusal") : null;
+    const recent = Date.now() - at < 60 * 60_000 && this.getMeta("image_host_refused_by") === imageHost(this.env)?.name;
+    return recent ? this.getMeta("image_host_refusal") : null;
   }
 
-  async imageHostRefused(why: string): Promise<void> {
+  async imageHostRefused(host: string, why: string): Promise<void> {
+    this.setMeta("image_host_refused_by", host);
     this.setMeta("image_host_refusal", why);
     this.setMeta("image_host_refused_at", String(Date.now()));
   }
@@ -1851,7 +1853,8 @@ export class Hub extends DurableObject<Env> {
         usedBytes: this.storageUsed(),
         limitBytes: this.storageLimit(),
         fileCount: count("e2"),
-        imageHostCount: count("freeimage"),
+        imageHostCount: count("image_host") + count("freeimage"),
+        imageHost: imageHost(this.env)?.name ?? null,
         imageHostProblem: this.imageHostProblem(),
         cleanupDays: Number(this.getMeta("cleanup_days") ?? 0),
         cleanupMinMb: Number(this.getMeta("cleanup_min_mb") ?? 5),
