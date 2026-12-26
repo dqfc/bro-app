@@ -454,6 +454,39 @@ describe("friends", () => {
   });
 });
 
+describe("image host", () => {
+  const bytes = new Uint8Array(3000).map((_, i) => (i * 7) % 253);
+  const ticket = () => `?t=${encodeURIComponent(samWs.ready.fileTicket)}`;
+  const location = async (url: string) =>
+    (await fetch(`${BASE}${url}${ticket()}`, { redirect: "manual" })).headers.get("location");
+
+  it("moves posted images there, and keeps their links and forwards working", async () => {
+    const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    const up = (await upload(owner, "cat.png", "image/png", bytes)).data;
+    expect(up.url).toBe(`/api/files/${up.id}/cat.png`);
+    const msg = await say(owner, "", { attachments: [up.id] }, dm.id);
+    const copy = await call("POST", `channels/${dm.id}/messages`, { forward: { channelId: dm.id, messageId: msg.id } }, sam);
+    expect(copy.status).toBe(200);
+
+    await expect.poll(() => location(up.url), { timeout: 8000 }).toMatch(/\/hosted\//);
+    expect(new Uint8Array(await (await fetch(`${BASE}${up.url}${ticket()}`)).arrayBuffer())).toEqual(bytes);
+    expect((await fetch(`${BASE}${up.url}`, { redirect: "manual" })).status).toBe(404);
+    await expect.poll(storedKeys).not.toContain(`/bro/files/${up.id}`);
+    const seen = (await call("GET", `channels/${dm.id}/messages`, undefined, sam)).data.messages as Message[];
+    const urls = seen.flatMap((m) => m.attachments.map((x) => x.url));
+    expect(urls).toHaveLength(2);
+    for (const url of urls) expect(url).toMatch(/^http:.*\/hosted\//);
+  }, 15_000);
+
+  it("moves profile pictures, but not images nobody has sent", async () => {
+    const unsent = (await upload(sam, "draft.png", "image/png", bytes)).data;
+    const face = (await upload(sam, "face.png", "image/png", bytes)).data;
+    const saved = (await call("PATCH", "me", { avatarFileId: face.id }, sam)).data;
+    await expect.poll(() => location(saved.avatarUrl), { timeout: 8000 }).toMatch(/\/hosted\//);
+    expect(await storedKeys()).toContain(`/bro/files/${unsent.id}`);
+  }, 15_000);
+});
+
 describe("profiles and emoji", () => {
   const bytes = new Uint8Array(500).fill(7);
 

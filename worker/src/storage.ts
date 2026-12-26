@@ -78,7 +78,7 @@ export class ImageHostError extends HttpError {
 
 export const IMAGE_HOST = "imgfly.me";
 
-/** Streams an image to the image host as multipart form data. */
+/** Streams an image to the image host as multipart form data. It can take several seconds to answer. */
 export async function imageHostPut(
   env: Env,
   name: string,
@@ -112,7 +112,9 @@ export async function imageHostPut(
   })();
   pump.catch(() => {});
 
-  const res = await fetch(`https://${IMAGE_HOST}/api/1/upload`, {
+  const origin = env.IMAGE_HOST_ORIGIN ?? `https://${IMAGE_HOST}`;
+  const res = await fetch(`${origin}/api/1/upload`, {
+    signal: AbortSignal.timeout(90_000),
     method: "POST",
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
     body: fixed.readable,
@@ -127,7 +129,8 @@ export async function imageHostPut(
     // Handled below: a non-JSON reply has no image url.
   }
   const url = parsed.image?.url;
-  if (!res.ok || !url || !/^https:\/\//.test(url)) {
+  const usable = (u: string) => u.startsWith("https://") || u.startsWith(`${origin}/`);
+  if (!res.ok || !url || !usable(url)) {
     console.error(`${IMAGE_HOST} upload failed`, res.status, text.slice(0, 300));
     // 100 is a bad key and 103 is a ban. A redirect lands on a page that isn't JSON.
     const { code, message } = parsed.error ?? {};
@@ -135,7 +138,7 @@ export async function imageHostPut(
     throw new ImageHostError(refused ? (message ?? "No reason given").slice(0, 200) : null);
   }
   const thumb = parsed.image?.medium?.url ?? null;
-  return { url, thumbUrl: thumb && /^https:\/\//.test(thumb) ? thumb : null };
+  return { url, thumbUrl: thumb && usable(thumb) ? thumb : null };
 }
 
 /** Types that are safe to show inline from our own origin. */

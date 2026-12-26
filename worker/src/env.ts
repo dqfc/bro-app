@@ -8,6 +8,8 @@ export interface Env {
   OWNER_SETUP_CODE?: string;
 
   IMGFLY_API_KEY?: string;
+  /** Only set by the tests. */
+  IMAGE_HOST_ORIGIN?: string;
   E2_ENDPOINT?: string;
   E2_REGION?: string;
   E2_BUCKET?: string;

@@ -26,7 +26,7 @@ To publish the installable apps, open **Actions → Release → Run workflow** a
 |---|---|
 | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Deploying |
 | `OWNER_SETUP_CODE` | Creating the first account |
-| `IMGFLY_API_KEY` | Images, stored on imgfly.me. If it refuses an image, or this isn't set, the image goes to IDrive e2. |
+| `IMGFLY_API_KEY` | Images, stored on imgfly.me. They're sent through IDrive e2 and moved over in the background, and stay on IDrive e2 if imgfly.me won't take them. |
 | `E2_ENDPOINT`, `E2_REGION`, `E2_BUCKET`, `E2_ACCESS_KEY_ID`, `E2_SECRET_ACCESS_KEY` | Every other file, stored on IDrive e2 |
 | `TURN_KEY_ID`, `TURN_KEY_API_TOKEN` | Cloudflare's call relay, for networks that block direct calls |
 | `SMTP_SERVER`, `SMTP_EMAIL`, `SMTP_PASSWORD` | Password reset emails. `SMTP_SERVER` can include a port, such as `smtp.example.com:587`. |

@@ -1,7 +1,7 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
-import { e2Get, e2Put, fileHeaders, hasE2, ImageHostError, imageHostPut } from "./storage";
+import { e2Get, e2Put, fileHeaders, hasE2, imageHostPut } from "./storage";
 
 export { Hub } from "./hub";
 
@@ -67,9 +67,9 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
   const name = (url.searchParams.get("name") ?? "file").replace(/[/\\\u0000-\u001f]/g, "_").slice(0, 200) || "file";
   const rawType = (url.searchParams.get("type") ?? "").toLowerCase();
   const type = /^[a-z]+\/[\w.+-]+$/.test(rawType) ? rawType : "application/octet-stream";
-  const useImageHost =
+  const forImageHost =
     !!env.IMGFLY_API_KEY && IMAGE_HOST_TYPES.includes(type) && url.searchParams.get("store") !== "e2";
-  if (!useImageHost && !hasE2(env)) throw new HttpError(503, "File storage isn't set up yet");
+  if (!forImageHost && !hasE2(env)) throw new HttpError(503, "File storage isn't set up yet");
 
   const begun = await hub.beginUpload(token, {
     name,
@@ -77,7 +77,9 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
     size,
     width: positiveInt(url.searchParams.get("w")),
     height: positiveInt(url.searchParams.get("h")),
-    store: useImageHost ? "image_host" : "e2",
+    // The image host is slow, so images are sent from e2 and moved once they've been used.
+    store: hasE2(env) ? "e2" : "image_host",
+    moveToHost: forImageHost,
   });
   if ("error" in begun) throw new HttpError(begun.status, begun.error);
 
@@ -89,8 +91,6 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
     await e2Put(env, begun.key, request.body, size, type);
     return json(await hub.finishUpload(begun.id, null, null));
   } catch (err) {
-    // Being turned away won't change with the next image, so stop asking for a while.
-    if (err instanceof ImageHostError && err.refusal && hasE2(env)) await hub.imageHostRefused(err.refusal);
     await hub.abortUpload(begun.id);
     throw err;
   }
@@ -99,6 +99,9 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
 async function download(request: Request, url: URL, env: Env, hub: HubStub, id: string): Promise<Response> {
   const file = await hub.authorizeFile(id, url.searchParams.get("t") ?? "");
   if (!file) throw new HttpError(404, "That file doesn't exist, or you can't open it");
+  if (file.movedTo) {
+    return new Response(null, { status: 302, headers: { location: file.movedTo, "cache-control": "private, max-age=86400" } });
+  }
   const headers = fileHeaders(file.type, file.name, url.searchParams.has("download"));
   if (request.method === "HEAD") {
     headers.set("content-length", String(file.size));

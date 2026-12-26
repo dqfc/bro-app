@@ -6,9 +6,9 @@ import { AwsClient } from "aws4fetch";
 
 const s = JSON.parse(readFileSync(process.argv[2], "utf8"));
 
-// A service that doesn't answer must not hold up the deploy.
-const LIMIT = 15_000;
-const tooSlow = () => new Promise((_, no) => setTimeout(no, LIMIT, new Error("it didn't answer in 15 seconds")));
+// A service that doesn't answer must not hold up the deploy. The image host is slow but working.
+const LIMIT = 45_000;
+const tooSlow = () => new Promise((_, no) => setTimeout(no, LIMIT, new Error("it didn't answer in 45 seconds")));
 
 /** Runs `check` if every named secret is set. */
 async function service(name, needs, check) {

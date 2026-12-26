@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,6 +50,23 @@ function fakeSmtp(): NetServer {
   });
 }
 
+/** Takes an image the way imgfly.me does. */
+const hosted = new Map<string, Buffer>();
+function fakeImageHost(req: IncomingMessage, res: ServerResponse) {
+  const chunks: Buffer[] = [];
+  req.on("data", (c: Buffer) => chunks.push(c));
+  req.on("end", async () => {
+    const headers = { "content-type": req.headers["content-type"]! };
+    const form = await new Response(Buffer.concat(chunks), { headers }).formData();
+    const refuse = (message: string) =>
+      res.writeHead(400).end(JSON.stringify({ status_code: 400, error: { message, code: 100 } }));
+    if (form.get("key") !== "image-key") return refuse("Invalid API key.");
+    const path = `/hosted/${hosted.size}.png`;
+    hosted.set(path, Buffer.from(await (form.get("source") as File).arrayBuffer()));
+    res.end(JSON.stringify({ status_code: 200, image: { url: `http://127.0.0.1:${S3_PORT}${path}` } }));
+  });
+}
+
 /** Just enough of S3 to store, range-read and delete objects. */
 function fakeS3(): Server {
   const objects = new Map<string, Buffer>();
@@ -57,6 +74,8 @@ function fakeS3(): Server {
     const key = req.url!;
     if (key === "/_mail") return void res.end(JSON.stringify(inbox));
     if (key === "/_keys") return void res.end(JSON.stringify([...objects.keys()]));
+    if (key === "/api/1/upload") return fakeImageHost(req, res);
+    if (key.startsWith("/hosted/")) return void res.end(hosted.get(key));
     if (!req.headers.authorization?.startsWith("AWS4-HMAC-SHA256")) return void res.writeHead(403).end();
     if (req.method === "PUT") {
       const chunks: Buffer[] = [];
@@ -99,6 +118,8 @@ export async function setup() {
     E2_BUCKET: "bro",
     E2_ACCESS_KEY_ID: "test",
     E2_SECRET_ACCESS_KEY: "test",
+    IMGFLY_API_KEY: "image-key",
+    IMAGE_HOST_ORIGIN: `http://127.0.0.1:${S3_PORT}`,
   };
   worker = spawn(
     "npx",

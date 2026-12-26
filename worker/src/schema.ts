@@ -91,4 +91,8 @@ export const MIGRATIONS: string[][] = [
       id TEXT PRIMARY KEY, server_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, file_id TEXT NOT NULL,
       created_at INTEGER NOT NULL, UNIQUE (server_id, name))`,
   ],
+  [
+    // How many more times to try moving an image from e2 to the image host.
+    `ALTER TABLE files ADD COLUMN host_tries INTEGER NOT NULL DEFAULT 0`,
+  ],
 ];

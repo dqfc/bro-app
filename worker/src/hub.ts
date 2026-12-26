@@ -33,12 +33,16 @@ import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
 import { hasEmail, sendLinkEmail } from "./smtp";
 import { sendFcm, sendWebPush, type PushPayload, type WebSubscription } from "./push";
-import { e2Delete, hasE2, IMAGE_HOST } from "./storage";
+import { e2Delete, e2Get, hasE2, IMAGE_HOST, ImageHostError, imageHostPut } from "./storage";
 import { HttpError, hashPassword, hmac, json, newId, randomToken, safeEqual, sha256 } from "./util";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
 const SWEEP_MS = 60_000;
+const MOVE_DELAY_MS = 1000;
+const HOST_TRIES = 5;
+/** Images waiting to go to the image host. Ones still in someone's message box wait until they're sent. */
+const TO_MOVE = "SELECT * FROM files WHERE host_tries > 0 AND store = 'e2' AND ready = 1 AND scope != 'pending'";
 /** Clients ping every 25 s, so two missed pings plus slack means it's gone. */
 const STALE_MS = 75_000;
 
@@ -115,6 +119,7 @@ interface FileRow extends Row {
   url: string | null;
   thumb_url: string | null;
   ready: number;
+  host_tries: number;
 }
 
 /** Everything we know about a socket. Stored on it so it survives hibernation. */
@@ -136,6 +141,7 @@ interface UploadRequest {
   width: number | null;
   height: number | null;
   store: "e2" | "image_host";
+  moveToHost: boolean;
 }
 
 interface Ctx {
@@ -591,6 +597,7 @@ export class Hub extends DurableObject<Env> {
       if (!file || !file.type.startsWith("image/")) throw new HttpError(400, "That image couldn't be used");
       if (file.size > maxBytes) throw new HttpError(413, `That picture is too big. Pick one under ${maxBytes / 1024 / 1024} MB.`);
       this.run("UPDATE files SET scope = 'profile' WHERE id = ?", file.id);
+      this.ctx.waitUntil(this.scheduleAlarm());
       next = { id: file.id, url: toAttachment(file).url };
     }
     if (oldFileId) this.deleteFiles("id = ?", oldFileId);
@@ -1384,9 +1391,9 @@ export class Hub extends DurableObject<Env> {
       // A second record of the same stored file, so deleting either message leaves the other's alone.
       const id = newId();
       this.run(
-        `INSERT INTO files (id, uploader_id, name, type, size, width, height, store, object_key, url, thumb_url, ready, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-        id, user.id, f.name, f.type, f.size, f.width, f.height, f.store, f.object_key, f.url, f.thumb_url, Date.now(),
+        `INSERT INTO files (id, uploader_id, name, type, size, width, height, store, object_key, url, thumb_url, host_tries, ready, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        id, user.id, f.name, f.type, f.size, f.width, f.height, f.store, f.object_key, f.url, f.thumb_url, f.host_tries, Date.now(),
       );
       return id;
     });
@@ -1465,6 +1472,7 @@ export class Hub extends DurableObject<Env> {
     for (const fileId of m.fileIds) {
       this.run("UPDATE files SET scope = 'message', message_id = ? WHERE id = ?", id, fileId);
     }
+    if (m.fileIds.length) this.ctx.waitUntil(this.scheduleAlarm());
     this.run("UPDATE channels SET last_message_id = ? WHERE id = ?", id, ch.id);
 
     const message = this.loadMessage(id);
@@ -1719,7 +1727,6 @@ export class Hub extends DurableObject<Env> {
     token: string,
     up: UploadRequest,
   ): Promise<{ id: string; key: string } | { error: string; status: number }> {
-    if (up.store === "image_host" && this.imageHostProblem()) up = { ...up, store: "e2" };
     const session = await this.findSession(token);
     if (!session) return { status: 401, error: "Please log in again" };
     try {
@@ -1733,8 +1740,8 @@ export class Hub extends DurableObject<Env> {
     const id = newId();
     const key = up.store === "e2" ? `files/${id}` : null;
     this.run(
-      `INSERT INTO files (id, uploader_id, name, type, size, width, height, store, object_key, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO files (id, uploader_id, name, type, size, width, height, store, object_key, host_tries, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       session.user.id,
       up.name,
@@ -1744,6 +1751,7 @@ export class Hub extends DurableObject<Env> {
       up.height,
       up.store,
       key,
+      key && up.moveToHost ? HOST_TRIES : 0,
       Date.now(),
     );
     return { id, key: key ?? "" };
@@ -1756,7 +1764,37 @@ export class Hub extends DurableObject<Env> {
     return recent ? this.getMeta("image_host_refusal") : null;
   }
 
-  async imageHostRefused(why: string): Promise<void> {
+  /** Moves images that have been posted or put on a profile from e2 to the image host. */
+  private async moveImages(): Promise<void> {
+    if (this.imageHostProblem()) return;
+    await Promise.all(this.all<FileRow>(`${TO_MOVE} GROUP BY object_key LIMIT 4`).map((f) => this.moveImage(f)));
+  }
+
+  private async moveImage(f: FileRow): Promise<void> {
+    const key = f.object_key!;
+    this.run("UPDATE files SET host_tries = host_tries - 1 WHERE object_key = ?", key);
+    try {
+      const stored = await e2Get(this.env, key, null);
+      if (!stored.ok || !stored.body) throw new Error(`e2 returned ${stored.status}`);
+      const hosted = await imageHostPut(this.env, f.name, f.type, stored.body, f.size);
+      // Make sure it's really there before letting go of our copy.
+      const check = await fetch(hosted.url, { method: "HEAD", signal: AbortSignal.timeout(20_000) });
+      if (!check.ok) throw new Error(`the image host returned ${check.status} for a new image`);
+      this.run(
+        "UPDATE files SET store = 'image_host', url = ?, thumb_url = ?, object_key = NULL, host_tries = 0 WHERE object_key = ?",
+        hosted.url, hosted.thumbUrl, key,
+      );
+      this.run("INSERT OR IGNORE INTO trash VALUES (?)", key);
+      await this.emptyTrash();
+    } catch (err) {
+      console.warn("Couldn't move an image", err);
+      // Being turned away or ignored won't change with the next image, so stop asking for a while.
+      if (err instanceof ImageHostError && err.refusal) this.imageHostRefused(err.refusal);
+      else if (err instanceof Error && err.name === "TimeoutError") this.imageHostRefused("No answer");
+    }
+  }
+
+  private imageHostRefused(why: string) {
     this.setMeta("image_host_refused_by", IMAGE_HOST);
     this.setMeta("image_host_refusal", why);
     this.setMeta("image_host_refused_at", String(Date.now()));
@@ -1776,10 +1814,10 @@ export class Hub extends DurableObject<Env> {
   async authorizeFile(
     id: string,
     ticket: string,
-  ): Promise<{ key: string; name: string; type: string; size: number } | null> {
+  ): Promise<{ key: string; name: string; type: string; size: number; movedTo: string | null } | null> {
     const userId = await this.checkTicket(ticket);
     if (!userId) return null;
-    const f = this.one<FileRow>("SELECT * FROM files WHERE id = ? AND ready = 1 AND store = 'e2'", id);
+    const f = this.one<FileRow>("SELECT * FROM files WHERE id = ? AND ready = 1", id);
     if (!f) return null;
     if (f.scope === "pending" && f.uploader_id !== userId) return null;
     if (f.scope === "message") {
@@ -1791,7 +1829,7 @@ export class Hub extends DurableObject<Env> {
         return null;
       }
     }
-    return { key: f.object_key!, name: f.name, type: f.type, size: f.size };
+    return { key: f.object_key ?? "", name: f.name, type: f.type, size: f.size, movedTo: f.url };
   }
 
   // Tickets change weekly rather than per link, so devices can cache files.
@@ -2253,7 +2291,11 @@ export class Hub extends DurableObject<Env> {
   private async scheduleAlarm() {
     const daily = Number(this.getMeta("next_daily") ?? 0) || Date.now() + DAY;
     this.setMeta("next_daily", String(daily));
-    const next = this.ctx.getWebSockets().length ? Math.min(daily, Date.now() + SWEEP_MS) : daily;
+    let next = this.ctx.getWebSockets().length ? Math.min(daily, Date.now() + SWEEP_MS) : daily;
+    if (this.env.IMGFLY_API_KEY && this.one(`${TO_MOVE} LIMIT 1`)) {
+      const paused = this.imageHostProblem() ? Number(this.getMeta("image_host_refused_at")) + 60 * 60_000 : 0;
+      next = Math.min(next, Math.max(paused, Date.now() + MOVE_DELAY_MS));
+    }
     const current = await this.ctx.storage.getAlarm();
     if (current === null || current > next) await this.ctx.storage.setAlarm(next);
   }
@@ -2270,6 +2312,7 @@ export class Hub extends DurableObject<Env> {
       this.setMeta("next_daily", String(now + DAY));
       this.dailyCleanup(now);
     }
+    if (this.env.IMGFLY_API_KEY) await this.moveImages();
     await this.scheduleAlarm();
   }
 
