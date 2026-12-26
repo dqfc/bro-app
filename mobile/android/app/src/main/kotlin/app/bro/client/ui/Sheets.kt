@@ -224,7 +224,7 @@ private fun ProfileTop(user: User) = BoxWithConstraints(Modifier.fillMaxWidth())
     if (user.bannerUrl != null) RemoteImage(Store.media(user.bannerUrl), null, Modifier.fillMaxWidth().height(height).clip(shape).background(C.field)) {}
     else Box(Modifier.fillMaxWidth().height(height).clip(shape).background(C.go.copy(alpha = 0.2f)))
     Row(Modifier.padding(start = 10.dp, top = height - 46.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
-        Box(Modifier.clip(RoundedCornerShape(35.dp)).background(C.page).padding(5.dp)) { Avatar(user, 86.dp, presence = true) }
+        Box(Modifier.background(C.page, RoundedCornerShape(35.dp)).padding(5.dp)) { Avatar(user, 86.dp, presence = true) }
         if (user.statusText.isNotEmpty()) Box(Modifier.padding(bottom = 10.dp)) {
             Box(Modifier.offset(14.dp, (-8).dp).size(20.dp).clip(CircleShape).background(C.field))
             Box(Modifier.offset(1.dp, (-17).dp).size(9.dp).clip(CircleShape).background(C.field))

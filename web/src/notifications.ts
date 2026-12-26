@@ -67,7 +67,7 @@ export const isWatching = (channelId: string) =>
 export function onIncoming(m: Message) {
   const s = get();
   const ch = findChannel(m.channelId);
-  if (!ch || !s.me || m.authorId === s.me.id || isWatching(m.channelId)) return;
+  if (!ch || !s.me || m.system || m.authorId === s.me.id || isWatching(m.channelId)) return;
   if (ch.type !== "dm" && !m.mentions.includes(s.me.id)) return;
   if (s.myStatus === "dnd") return;
   playMessage();
