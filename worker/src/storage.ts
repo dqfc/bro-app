@@ -50,11 +50,30 @@ export async function e2Put(
   await res.body?.cancel();
 }
 
-export async function e2Get(env: Env, key: string, range: string | null): Promise<Response> {
-  const headers: Record<string, string> = {};
-  if (range) headers.range = range;
-  const signed = await client(env).sign(e2ObjectUrl(env, key), { method: "GET", headers });
-  return fetch(signed);
+export async function e2Get(env: Env, key: string): Promise<Response> {
+  return fetch(await client(env).sign(e2ObjectUrl(env, key), { method: "GET" }));
+}
+
+const HALF_DAY = 12 * 60 * 60_000;
+
+/** A link that opens a stored file straight from e2, for at least the next 12 hours. */
+export async function e2Link(env: Env, key: string, type: string, name: string, download: boolean): Promise<string> {
+  const inline = !download && INLINE.test(type);
+  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
+  const url = new URL(e2ObjectUrl(env, key));
+  url.searchParams.set("X-Amz-Expires", String((2 * HALF_DAY) / 1000));
+  // Anything that isn't plain media is saved instead of opened, so an uploaded page can't run.
+  url.searchParams.set("response-content-type", inline ? type : "application/octet-stream");
+  url.searchParams.set(
+    "response-content-disposition",
+    `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encoded}`,
+  );
+  url.searchParams.set("response-cache-control", "private, max-age=604800, immutable");
+  // Signed as of the last half day, so the link stays the same and browsers can cache the file.
+  const at = new Date(Math.floor(Date.now() / HALF_DAY) * HALF_DAY);
+  const datetime = at.toISOString().replace(/[-:]|\.\d{3}/g, "");
+  return (await client(env).sign(url, { method: "GET", aws: { signQuery: true, datetime } })).url;
 }
 
 export async function e2Delete(env: Env, key: string): Promise<boolean> {
@@ -141,22 +160,5 @@ export async function imageHostPut(
   return { url, thumbUrl: thumb && usable(thumb) ? thumb : null };
 }
 
-/** Types that are safe to show inline from our own origin. */
+/** Types that open in the browser. The rest are saved. */
 const INLINE = /^(image\/(png|jpeg|gif|webp|bmp|avif|heic|heif)|video\/[\w.+-]+|audio\/[\w.+-]+)$/;
-
-export function fileHeaders(type: string, name: string, download: boolean): Headers {
-  const inline = !download && INLINE.test(type);
-  const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
-  return new Headers({
-    // Anything that isn't plain media is sent as a download, so an uploaded
-    // HTML or SVG file can never run on the app's own origin.
-    "content-type": inline ? type : "application/octet-stream",
-    "content-disposition": `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encoded}`,
-    "content-security-policy": "default-src 'none'; sandbox",
-    "x-content-type-options": "nosniff",
-    "cache-control": "private, max-age=604800, immutable",
-    "accept-ranges": "bytes",
-    "cross-origin-resource-policy": "cross-origin",
-  });
-}

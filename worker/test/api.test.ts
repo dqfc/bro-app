@@ -248,7 +248,7 @@ describe("search and direct messages", () => {
 describe("files", () => {
   const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
 
-  it("stores, streams ranges, checks access and deletes", async () => {
+  it("stores, links straight to storage, streams ranges and deletes", async () => {
     const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
     const up = await upload(owner, "clip.mp4", "video/mp4", bytes);
     expect(up.status).toBe(200);
@@ -265,12 +265,12 @@ describe("files", () => {
     expect(part.status).toBe(206);
     expect(part.headers.get("content-range")).toBe("bytes 10-19/200000");
 
-    expect((await fetch(url)).status).toBe(404);
-    expect((await fetch(url + samTicket.slice(0, -2))).status).toBe(404);
-    const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
-    const kimWs = await new Client(kim).open();
-    expect((await fetch(`${url}?t=${kimWs.ready.fileTicket}`)).status).toBe(404);
-    kimWs.close();
+    // It opens straight from storage, and the link works for anyone once the file is sent.
+    const link = (await fetch(url, { redirect: "manual" })).headers.get("location")!;
+    expect(link).toMatch(/^http:\/\/127\.0\.0\.1:8798\/bro\/files\/.*X-Amz-Signature=/);
+    expect((await fetch(url, { redirect: "manual" })).headers.get("location")).toBe(link);
+    expect((await fetch(url)).headers.get("content-disposition")).toMatch(/^inline; filename="clip.mp4"/);
+    expect((await fetch(`${url}?download=1`)).headers.get("content-disposition")).toMatch(/^attachment/);
 
     expect(await storedKeys()).toContain(`/bro/files/${up.data.id}`);
     await call("DELETE", `channels/${dm.id}/messages/${msg.id}`, undefined, owner);
@@ -283,7 +283,6 @@ describe("files", () => {
     const res = await fetch(`${BASE}${up.data.url}?t=${encodeURIComponent(ownerWs.ready.fileTicket)}`);
     expect(res.headers.get("content-type")).toBe("application/octet-stream");
     expect(res.headers.get("content-disposition")).toMatch(/^attachment/);
-    expect(res.headers.get("content-security-policy")).toContain("sandbox");
   });
 
   it("refuses files over 50 MB, and other people's uploads", async () => {
@@ -456,9 +455,8 @@ describe("friends", () => {
 
 describe("image host", () => {
   const bytes = new Uint8Array(3000).map((_, i) => (i * 7) % 253);
-  const ticket = () => `?t=${encodeURIComponent(samWs.ready.fileTicket)}`;
   const location = async (url: string) =>
-    (await fetch(`${BASE}${url}${ticket()}`, { redirect: "manual" })).headers.get("location");
+    (await fetch(`${BASE}${url}`, { redirect: "manual" })).headers.get("location");
 
   it("moves posted images there, and keeps their links and forwards working", async () => {
     const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
@@ -469,8 +467,7 @@ describe("image host", () => {
     expect(copy.status).toBe(200);
 
     await expect.poll(() => location(up.url), { timeout: 8000 }).toMatch(/\/hosted\//);
-    expect(new Uint8Array(await (await fetch(`${BASE}${up.url}${ticket()}`)).arrayBuffer())).toEqual(bytes);
-    expect((await fetch(`${BASE}${up.url}`, { redirect: "manual" })).status).toBe(404);
+    expect(new Uint8Array(await (await fetch(`${BASE}${up.url}`)).arrayBuffer())).toEqual(bytes);
     await expect.poll(storedKeys).not.toContain(`/bro/files/${up.id}`);
     const seen = (await call("GET", `channels/${dm.id}/messages`, undefined, sam)).data.messages as Message[];
     const urls = seen.flatMap((m) => m.attachments.map((x) => x.url));
@@ -484,6 +481,7 @@ describe("image host", () => {
     const saved = (await call("PATCH", "me", { avatarFileId: face.id }, sam)).data;
     await expect.poll(() => location(saved.avatarUrl), { timeout: 8000 }).toMatch(/\/hosted\//);
     expect(await storedKeys()).toContain(`/bro/files/${unsent.id}`);
+    expect((await fetch(`${BASE}${unsent.url}`)).status).toBe(404);
   }, 15_000);
 });
 

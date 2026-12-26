@@ -1,7 +1,7 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
-import { e2Get, e2Put, fileHeaders, hasE2, imageHostPut } from "./storage";
+import { e2Link, e2Put, hasE2, imageHostPut } from "./storage";
 
 export { Hub } from "./hub";
 
@@ -97,26 +97,8 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
 }
 
 async function download(request: Request, url: URL, env: Env, hub: HubStub, id: string): Promise<Response> {
-  const file = await hub.authorizeFile(id, url.searchParams.get("t") ?? "");
+  const file = await hub.findFile(id, url.searchParams.get("t"));
   if (!file) throw new HttpError(404, "That file doesn't exist, or you can't open it");
-  if (file.movedTo) {
-    return new Response(null, { status: 302, headers: { location: file.movedTo, "cache-control": "private, max-age=86400" } });
-  }
-  const headers = fileHeaders(file.type, file.name, url.searchParams.has("download"));
-  if (request.method === "HEAD") {
-    headers.set("content-length", String(file.size));
-    return new Response(null, { headers });
-  }
-  const upstream = await e2Get(env, file.key, request.headers.get("range"));
-  if (!upstream.ok) {
-    await upstream.body?.cancel();
-    if (upstream.status === 416) return new Response(null, { status: 416, headers });
-    console.error("e2 download failed", upstream.status);
-    throw new HttpError(502, "Couldn't load that file from storage");
-  }
-  for (const h of ["content-length", "content-range", "etag"]) {
-    const v = upstream.headers.get(h);
-    if (v) headers.set(h, v);
-  }
-  return new Response(upstream.body, { status: upstream.status, headers });
+  const location = file.movedTo ?? (await e2Link(env, file.key, file.type, file.name, url.searchParams.has("download")));
+  return new Response(null, { status: 302, headers: { location, "cache-control": "private, max-age=3600" } });
 }

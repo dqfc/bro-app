@@ -267,7 +267,7 @@ curl "https://YOUR-BRO-APP/api/upload?name=chart.png&type=image/png" \
 
 Files can be up to 50 MB. For images, add `&w=` and `&h=` with the size in pixels so the app can leave the right space for them.
 
-An attachment's `url` is either a full address, or a path starting with `/api/files/`. For a path, add your Bro app address in front and `?t=` with the `fileTicket` from the [ready event](#gateway) at the end. Add `&download=1` to save it instead of showing it.
+An attachment's `url` is either a full address, or a path starting with `/api/files/`. For a path, add your Bro app address in front. It leads straight to the stored file, and anyone with the link can open it. Add `?download=1` to save it instead of showing it. Before you've sent a file, only you can open it, with `?t=` and the `fileTicket` from the [ready event](#gateway).
 
 ## Servers, channels and people
 

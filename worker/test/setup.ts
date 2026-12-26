@@ -71,12 +71,13 @@ function fakeImageHost(req: IncomingMessage, res: ServerResponse) {
 function fakeS3(): Server {
   const objects = new Map<string, Buffer>();
   return createServer((req, res) => {
-    const key = req.url!;
+    const { pathname: key, searchParams: query } = new URL(req.url!, "http://x");
     if (key === "/_mail") return void res.end(JSON.stringify(inbox));
     if (key === "/_keys") return void res.end(JSON.stringify([...objects.keys()]));
     if (key === "/api/1/upload") return fakeImageHost(req, res);
     if (key.startsWith("/hosted/")) return void res.end(hosted.get(key));
-    if (!req.headers.authorization?.startsWith("AWS4-HMAC-SHA256")) return void res.writeHead(403).end();
+    const signed = req.headers.authorization?.startsWith("AWS4-HMAC-SHA256") || query.has("X-Amz-Signature");
+    if (!signed) return void res.writeHead(403).end();
     if (req.method === "PUT") {
       const chunks: Buffer[] = [];
       req.on("data", (c: Buffer) => chunks.push(c));
@@ -90,6 +91,10 @@ function fakeS3(): Server {
     } else {
       const data = objects.get(key);
       if (!data) return void res.writeHead(404).end();
+      for (const name of ["content-type", "content-disposition"]) {
+        const value = query.get(`response-${name}`);
+        if (value) res.setHeader(name, value);
+      }
       const range = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? "");
       if (!range) return void res.writeHead(200, { "content-length": data.length }).end(data);
       const start = Number(range[1]);

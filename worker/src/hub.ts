@@ -1774,7 +1774,7 @@ export class Hub extends DurableObject<Env> {
     const key = f.object_key!;
     this.run("UPDATE files SET host_tries = host_tries - 1 WHERE object_key = ?", key);
     try {
-      const stored = await e2Get(this.env, key, null);
+      const stored = await e2Get(this.env, key);
       if (!stored.ok || !stored.body) throw new Error(`e2 returned ${stored.status}`);
       const hosted = await imageHostPut(this.env, f.name, f.type, stored.body, f.size);
       // Make sure it's really there before letting go of our copy.
@@ -1810,26 +1810,15 @@ export class Hub extends DurableObject<Env> {
     this.deleteFiles("id = ? AND ready = 0", id);
   }
 
-  /** Checks a file link's ticket and that its owner can still see the file. */
-  async authorizeFile(
+  /** Finds the file behind a link. Links work for anyone who has them, except files that haven't been used yet. */
+  async findFile(
     id: string,
-    ticket: string,
-  ): Promise<{ key: string; name: string; type: string; size: number; movedTo: string | null } | null> {
-    const userId = await this.checkTicket(ticket);
-    if (!userId) return null;
+    ticket: string | null,
+  ): Promise<{ key: string; name: string; type: string; movedTo: string | null } | null> {
     const f = this.one<FileRow>("SELECT * FROM files WHERE id = ? AND ready = 1", id);
     if (!f) return null;
-    if (f.scope === "pending" && f.uploader_id !== userId) return null;
-    if (f.scope === "message") {
-      const m = this.one<MessageRow>("SELECT * FROM messages WHERE id = ?", f.message_id);
-      if (!m) return null;
-      try {
-        this.channelFor(m.channel_id, userId);
-      } catch {
-        return null;
-      }
-    }
-    return { key: f.object_key ?? "", name: f.name, type: f.type, size: f.size, movedTo: f.url };
+    if (f.scope === "pending" && f.uploader_id !== (await this.checkTicket(ticket ?? ""))) return null;
+    return { key: f.object_key ?? "", name: f.name, type: f.type, movedTo: f.url };
   }
 
   // Tickets change weekly rather than per link, so devices can cache files.
