@@ -1,7 +1,7 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
-import { e2Get, e2Put, fileHeaders, hasE2, imageHost, ImageHostError, imageHostPut } from "./storage";
+import { e2Get, e2Put, fileHeaders, freeimagePut, hasE2, ImageHostError } from "./storage";
 
 export { Hub } from "./hub";
 
@@ -67,8 +67,9 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
   const name = (url.searchParams.get("name") ?? "file").replace(/[/\\\u0000-\u001f]/g, "_").slice(0, 200) || "file";
   const rawType = (url.searchParams.get("type") ?? "").toLowerCase();
   const type = /^[a-z]+\/[\w.+-]+$/.test(rawType) ? rawType : "application/octet-stream";
-  const host = IMAGE_HOST_TYPES.includes(type) && url.searchParams.get("store") !== "e2" ? imageHost(env) : null;
-  if (!host && !hasE2(env)) throw new HttpError(503, "File storage isn't set up yet");
+  const useImageHost =
+    !!env.FREEIMAGE_API_KEY && IMAGE_HOST_TYPES.includes(type) && url.searchParams.get("store") !== "e2";
+  if (!useImageHost && !hasE2(env)) throw new HttpError(503, "File storage isn't set up yet");
 
   const begun = await hub.beginUpload(token, {
     name,
@@ -76,20 +77,20 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
     size,
     width: positiveInt(url.searchParams.get("w")),
     height: positiveInt(url.searchParams.get("h")),
-    store: host ? "image_host" : "e2",
+    store: useImageHost ? "freeimage" : "e2",
   });
   if ("error" in begun) throw new HttpError(begun.status, begun.error);
 
   try {
-    if (host && !begun.key) {
-      const hosted = await imageHostPut(host, name, type, request.body, size);
+    if (!begun.key) {
+      const hosted = await freeimagePut(env, name, type, request.body, size);
       return json(await hub.finishUpload(begun.id, hosted.url, hosted.thumbUrl));
     }
     await e2Put(env, begun.key, request.body, size, type);
     return json(await hub.finishUpload(begun.id, null, null));
   } catch (err) {
     // Being turned away won't change with the next image, so stop asking for a while.
-    if (host && err instanceof ImageHostError && err.refusal && hasE2(env)) await hub.imageHostRefused(host.name, err.refusal);
+    if (err instanceof ImageHostError && err.refusal && hasE2(env)) await hub.imageHostRefused(err.refusal);
     await hub.abortUpload(begun.id);
     throw err;
   }

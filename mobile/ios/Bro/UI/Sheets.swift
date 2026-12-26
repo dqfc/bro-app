@@ -547,7 +547,7 @@ private struct MessageOptions: View {
                     ConfirmButton(
                         title: "Delete this message?",
                         message: message.attachments.contains { !$0.url.hasPrefix("/api/") }
-                            ? "It'll be gone for everyone here. The image itself may stay on the image host for anyone who has its link."
+                            ? "It'll be gone for everyone here. The image itself may stay on freeimage.host for anyone who has its link."
                             : "It'll be gone for everyone.",
                         action: "Delete message",
                         run: {

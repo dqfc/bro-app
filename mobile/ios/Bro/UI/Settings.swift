@@ -346,11 +346,9 @@ private struct StorageSettings: View {
                     Text("IDrive e2")
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        if let host = info.imageHost {
-                            Text("Another \(info.imageHostCount) images are on \(host) and don't count towards this.")
-                        }
-                        if let host = info.imageHost, let problem = info.imageHostProblem {
-                            Text("\(host) is refusing new images, so they're saved here instead. It said: \(problem)").foregroundStyle(Color.danger)
+                        Text("Another \(info.imageHostCount) images are on freeimage.host and don't count towards this.")
+                        if let problem = info.imageHostProblem {
+                            Text("freeimage.host is refusing new images, so they're saved here instead. It said: \(problem)").foregroundStyle(Color.danger)
                         }
                     }
                 }

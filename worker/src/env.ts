@@ -8,7 +8,6 @@ export interface Env {
   OWNER_SETUP_CODE?: string;
 
   FREEIMAGE_API_KEY?: string;
-  GIFYU_API_KEY?: string;
   E2_ENDPOINT?: string;
   E2_REGION?: string;
   E2_BUCKET?: string;
