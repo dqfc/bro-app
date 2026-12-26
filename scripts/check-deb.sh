@@ -7,7 +7,7 @@ deb=$1
 export SHOT=$2
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq --no-install-recommends "$deb" xvfb xauth dbus imagemagick x11-apps procps >/tmp/install.log 2>&1 || {
+apt-get install -yq --no-install-recommends "$deb" ca-certificates xvfb xauth dbus imagemagick x11-apps procps >/tmp/install.log 2>&1 || {
   tail -30 /tmp/install.log
   exit 1
 }

@@ -1,0 +1,22 @@
+name: Diagnose
+on:
+  push:
+    paths: [".github/workflows/diagnose.yml"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          mkdir checks
+          curl -fsSL -o app.deb https://github.com/dqfc/bro-app/releases/download/v0.1.1/BroApp-Linux.deb
+          for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
+            docker run --rm --shm-size=1g -v "$PWD:/work:ro" -v "$PWD/checks:/checks" $image sh /work/scripts/check-deb.sh /work/app.deb /checks/${image/:/-}.png > checks/${image/:/-}.log 2>&1 &
+          done
+          wait
+          tail -n 1 checks/*.log
+      - uses: actions/upload-artifact@v7
+        with: { name: released, path: checks, retention-days: 1 }

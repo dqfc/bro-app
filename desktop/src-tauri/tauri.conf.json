@@ -54,6 +54,7 @@
         "section": "net",
         "depends": [
           "libc6 (>= 2.35)",
+          "ca-certificates",
           "gstreamer1.0-plugins-good",
           "gstreamer1.0-plugins-bad",
           "gstreamer1.0-pipewire"
