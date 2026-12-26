@@ -8,3 +8,10 @@ export function EmojiView({ emoji }: { emoji: string }) {
   if (!custom) return <>{emoji}</>;
   return <img className="custom-emoji" src={mediaUrl(custom.url)} alt={emoji} title={emoji} draggable={false} />;
 }
+
+/** Plain text, such as a status, with any custom emoji drawn in. */
+export const EmojiText = ({ text }: { text: string }) => (
+  <>
+    {text.split(/(:\w{2,32}:)/).map((part, i) => (i % 2 ? <EmojiView key={i} emoji={part} /> : part))}
+  </>
+);

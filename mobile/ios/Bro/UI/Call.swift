@@ -60,7 +60,7 @@ struct CallView: View {
     private func tile(_ t: Tile, live: Bool, big: Bool) -> some View {
         let isMe = t.v.connId == store.connId
         let media = voice.remote[t.v.connId]
-        let track: RTCVideoTrack? = t.screen ? (t.v.screen ? media?.screen : nil) : isMe ? voice.localCamera : (t.v.camera ? media?.camera : nil)
+        let track: RTCVideoTrack? = t.screen ? (isMe ? voice.localScreen : t.v.screen ? media?.screen : nil) : isMe ? voice.localCamera : (t.v.camera ? media?.camera : nil)
         let connected = isMe || voice.connected[t.v.connId] == true
         let user = store.users[t.v.userId]
         let name = "\(user?.displayName ?? "Unknown")\(isMe ? " (you)" : "")"
@@ -68,7 +68,7 @@ struct CallView: View {
             ZStack {
                 Color.field
                 if live, let track {
-                    VideoView(track: track, fill: !t.screen && !big, mirror: isMe && voice.frontCamera)
+                    VideoView(track: track, fill: !t.screen && !big, mirror: isMe && !t.screen && voice.frontCamera)
                 } else if t.screen {
                     Text(live ? "Loading screen" : "Join to watch").font(.footnote).foregroundStyle(Color.soft)
                 } else {
@@ -97,18 +97,36 @@ struct CallView: View {
 
     private var controls: some View {
         let silent = voice.muted || voice.deafened
-        return HStack(spacing: 12) {
+        return HStack(spacing: voice.cameraOn ? 5 : 9) {
             control(silent ? "mic.slash.fill" : "mic.fill", silent ? "Unmute" : "Mute", lit: silent) { voice.toggleMute() }
             control(voice.deafened ? "speaker.slash.fill" : "headphones", voice.deafened ? "Undeafen" : "Deafen", lit: voice.deafened) { voice.toggleDeafen() }
             control(voice.cameraOn ? "video.fill" : "video.slash.fill", voice.cameraOn ? "Turn camera off" : "Turn camera on", lit: voice.cameraOn) { voice.toggleCamera() }
             if voice.cameraOn { control("arrow.triangle.2.circlepath.camera.fill", "Switch camera", lit: false) { voice.flipCamera() } }
+            screenControl
             RoutePicker().frame(width: 48, height: 48).background(Color.field, in: Circle()).accessibilityLabel("Speaker or headphones")
             Button { voice.leave() } label: {
-                Image(systemName: "phone.down.fill").foregroundStyle(.white).frame(width: 60, height: 48).background(Color.danger, in: Capsule())
+                Image(systemName: "phone.down.fill").foregroundStyle(.white).frame(width: 48, height: 48).background(Color.danger, in: Circle())
             }
             .accessibilityLabel("Leave call")
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var screenControl: some View {
+        if voice.screenOn {
+            control("rectangle.on.rectangle.slash.fill", "Stop sharing your screen", lit: true) { voice.stopScreen() }
+        } else if BroadcastPicker.extensionId != nil {
+            Image(systemName: "rectangle.on.rectangle")
+                .foregroundStyle(Color.ink)
+                .frame(width: 48, height: 48)
+                .background(Color.field, in: Circle())
+                .accessibilityHidden(true)
+                .overlay { BroadcastPicker().frame(width: 48, height: 48) }
+        } else {
+            control("rectangle.on.rectangle", "Share your screen", lit: false) {
+                store.say("Screen sharing was left out when this app was installed. Install it again and keep its app extension.", bad: true)
+            }
+        }
     }
 
     private func control(_ icon: String, _ label: String, lit: Bool, run: @escaping () -> Void) -> some View {

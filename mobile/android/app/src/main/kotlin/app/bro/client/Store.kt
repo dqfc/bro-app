@@ -366,7 +366,9 @@ object Store {
             }
             "voice_state" -> {
                 val state: VoiceState = event.body()
-                val isNew = voice.none { it.connId == state.connId }
+                val before = voice.find { it.connId == state.connId }
+                val isNew = before == null
+                if (before != null && before.screen != state.screen) Voice.screenHeard(state)
                 voice = if (isNew) voice + state else voice.map { if (it.connId == state.connId) state else it }
                 Voice.peerChanged(state, isNew)
             }

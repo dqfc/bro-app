@@ -126,7 +126,7 @@ jobs:
         run: |
           mkdir -p out Payload
           cp -R "$RUNNER_TEMP/build/Build/Products/Release-iphoneos/Bro.app" Payload/
-          ls Payload/Bro.app Payload/Bro.app/Frameworks
+          ls Payload/Bro.app Payload/Bro.app/Frameworks Payload/Bro.app/PlugIns
           zip -qry out/BroApp-iOS.ipa Payload
           ls -lh out
       - uses: actions/upload-artifact@v7

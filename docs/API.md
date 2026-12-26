@@ -233,11 +233,11 @@ The server runs on a free plan with 100,000 requests a day for everyone, so list
 
 Message IDs are numbers that go up over time. Every other ID is a string. Times are in milliseconds. When a webhook wrote the message, `webhook` holds the `name` and `avatarUrl` it used.
 
-When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. `system` is `null` on every other message.
+When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. `system` is `null` on every other message.
 
 A forwarded message has `forwarded` set to the `authorId` and `name` of whoever first wrote it. `authorId` is `null` if that was a webhook.
 
-A server's own emoji are in its `emojis` list. Write one as `:name:` in a message, or use that as the emoji in a reaction.
+Every server's own emoji are in the `emojis` list of the [ready event](#gateway), and anyone can use them anywhere. Write one as `:name:` in a message, or use that as the emoji in a reaction.
 
 | Request | What it does |
 |---|---|
@@ -306,7 +306,7 @@ Each one looks like `{"t": "message_create", "d": {…}}`.
 
 | `t` | When | `d` |
 |---|---|---|
-| `ready` | You've identified | `me`, `users`, `servers`, `dms`, `presence`, `voice`, `fileTicket` |
+| `ready` | You've identified | `me`, `users`, `servers`, `dms`, `emojis`, `presence`, `voice`, `fileTicket` |
 | `message_create` | A message was sent, including the bot's own | A [message](#messages) |
 | `message_update` | One was edited, pinned or reacted to | The whole message |
 | `message_delete` | One was deleted | `id`, `channelId` |

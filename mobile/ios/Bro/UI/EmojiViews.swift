@@ -10,7 +10,13 @@ extension Store {
         for server in serversHereFirst {
             if let found = server.emojis?.first(where: { $0.name == name }) { return found }
         }
-        return nil
+        return emojis.first { $0.name == name }
+    }
+
+    /** Emoji from servers you aren't in, which you can still use. */
+    var otherEmojis: [CustomEmoji] {
+        var seen = Set(servers.flatMap { ($0.emojis ?? []).map(\.name) })
+        return emojis.filter { seen.insert($0.name).inserted }
     }
 }
 
@@ -27,6 +33,32 @@ struct EmojiView: View {
         } else {
             Text(emoji).font(.system(size: size)).lineLimit(1)
         }
+    }
+}
+
+/** Plain text, such as a status, with any custom emoji drawn in. */
+struct EmojiText: View {
+    var text: String
+    var size: CGFloat = 20
+
+    init(_ text: String, size: CGFloat = 20) {
+        self.text = text
+        self.size = size
+    }
+
+    var body: some View {
+        var out = Text(verbatim: "")
+        var rest = Substring(text)
+        while let match = rest.firstMatch(of: /:([A-Za-z0-9_]{2,32}):/) {
+            out = out + Text(verbatim: String(rest[..<match.range.lowerBound]))
+            if let custom = Store.shared.emoji(String(match.output.1)), let image = EmojiImages.shared.image(custom, size) {
+                out = out + Text(Image(uiImage: image)).baselineOffset(-size * 0.2)
+            } else {
+                out = out + Text(verbatim: String(match.output.0))
+            }
+            rest = rest[match.range.upperBound...]
+        }
+        return out + Text(verbatim: String(rest))
     }
 }
 
@@ -71,6 +103,8 @@ struct EmojiPicker: View {
                     ForEach(Store.shared.serversHereFirst.filter { $0.emojis?.isEmpty == false }) { server in
                         grid(server.name, (server.emojis ?? []).map { ":\($0.name):" })
                     }
+                    let others = Store.shared.otherEmojis
+                    if !others.isEmpty { grid("Other servers", others.map { ":\($0.name):" }) }
                     ForEach(Emoji.groups) { group in grid(group.name, group.emoji.compactMap(\.first)) }
                 } else {
                     grid(nil, Emoji.search(query))

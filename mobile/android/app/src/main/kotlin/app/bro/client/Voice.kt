@@ -241,6 +241,11 @@ object Voice {
         if (isNew) Sounds.play(Sound.Join)
     }
 
+    /** Anyone in the call starting or stopping, us included. */
+    fun screenHeard(v: VoiceState) {
+        if (channelId != null && v.channelId == channelId) Sounds.play(if (v.screen) Sound.Share else Sound.Unshare)
+    }
+
     fun peerLeft(connId: String) {
         val peer = peers.remove(connId) ?: return
         peer.close()
@@ -335,6 +340,7 @@ object Voice {
             cameraOn = true
             publish(made)
             announceState()
+            Sounds.play(Sound.Unmute)
         }
     }
 
@@ -357,6 +363,7 @@ object Voice {
         camera = null
         cameraOn = false
         unpublish(old, announce)
+        if (announce) Sounds.play(Sound.Mute)
     }
 
     private fun unpublish(old: Capture, announce: Boolean) {

@@ -70,6 +70,8 @@ final class Store {
     var servers: [Server] = []
     var dms: [Channel] = []
     var friends: [Friend] = []
+    /** Every server's own emoji, because they can be used anywhere. */
+    var emojis: [CustomEmoji] = []
     var reads: [String: ReadState] = [:]
     var presence: [String: Presence] = [:]
     var myStatus: Presence = Local.load("status", .online)
@@ -356,6 +358,8 @@ final class Store {
             if let user = users[friend.userId] { users[friend.userId] = named(user) }
             if friend.state == .incoming && known == nil { Alerts.friend(friend.userId, "Sent you a friend request") }
             if friend.state == .friend && known == .outgoing { Alerts.friend(friend.userId, "Accepted your friend request") }
+        case "emojis":
+            emojis = try body([CustomEmoji].self)
         case "friend_remove":
             let gone = try body(FriendRemoved.self)
             friends.removeAll { $0.userId == gone.userId }
@@ -368,6 +372,7 @@ final class Store {
             let isNew: Bool
             if let i = voice.firstIndex(where: { $0.connId == state.connId }) {
                 isNew = false
+                Voice.shared.screenHeard(state, was: voice[i].screen)
                 voice[i] = state
             } else {
                 isNew = true
@@ -413,6 +418,7 @@ final class Store {
         connId = d.connId
         me = d.me
         friends = d.friends
+        emojis = d.emojis ?? []
         users = Dictionary(d.users.map { ($0.id, named($0)) }, uniquingKeysWith: { _, new in new })
         servers = d.servers
         dms = d.dms

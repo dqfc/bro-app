@@ -13,7 +13,7 @@
   --bg: #1f2124;
   --bg-side: #191a1d;
   --bg-rail: #131416;
-  --raised: #292b2f;
+  --raised: #292b2f; --thought: #3a3d43;
   --field: #2b2d32;
   --hover: #ffffff0d;
   --on: #ffffff17;
@@ -32,7 +32,7 @@
   --bg: #ffffff;
   --bg-side: #f3f4f5;
   --bg-rail: #e6e8ea;
-  --raised: #ffffff;
+  --raised: #ffffff; --thought: #ffffff;
   --field: #eceef0;
   --hover: #0000000b;
   --on: #00000015;
@@ -163,7 +163,7 @@ input[type="checkbox"]:not(.switch) { accent-color: var(--go); }
 }
 .dot.online { background: var(--go); }
 .dot.idle { background: #f2b134; }
-.dot.dnd { background: var(--danger); }
+.dot.dnd { background: linear-gradient(#fff, #fff) center / 56% 20% no-repeat var(--danger); }
 .avatar > .dot, .avatar-wrap > .dot {
   position: absolute; right: -2px; bottom: -2px; width: 13px; height: 13px; border: 2.5px solid var(--bg-side);
 }
@@ -544,7 +544,21 @@ a.mention:hover { text-decoration: underline; }
 .image-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .rows .grow-1 { min-width: 110px; }
 .danger-zone { display: grid; gap: 8px; justify-items: start; padding-top: 18px; border-top: 1px solid var(--line); }
-.profile { display: flex; align-items: center; gap: 18px; }
+.dialog.profile-dialog .dialog-body { padding-top: 0; }
+.profile-top { position: relative; flex: none; margin: 0 -20px -4px; }
+.profile-top .banner { border-radius: 0; }
+.banner.none { aspect-ratio: auto; height: 92px; background: var(--tint); }
+.profile-top > .icon-btn { position: absolute; top: 10px; right: 10px; background: #000a; color: #fff; }
+.profile { position: relative; display: flex; align-items: flex-end; gap: 16px; margin-top: -50px; padding: 0 20px; }
+.profile .pic { box-shadow: 0 0 0 5px var(--raised); }
+.profile-dialog h2 { font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+.thought { position: relative; min-width: 0; margin-bottom: 8px; padding: 9px 15px; border-radius: 19px; background: var(--thought); box-shadow: 0 1px 5px #0004; overflow-wrap: anywhere; }
+.thought::before, .thought::after { content: ""; position: absolute; border-radius: 50%; background: var(--thought); }
+.thought::before { width: 20px; height: 20px; left: 14px; top: -8px; }
+.thought::after { width: 9px; height: 9px; left: 1px; top: -17px; }
+.top-person { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 4px 10px 4px 4px; margin-left: -4px; border-radius: 10px; text-align: left; }
+.top-person:hover { background: var(--hover); }
+.top-person .dot { border-color: var(--bg); }
 .profile .dot { border-color: var(--raised); width: 20px; height: 20px; right: 2px; bottom: 2px; }
 .bio { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commands { display: grid; gap: 4px; font-size: 14px; }

@@ -38,6 +38,7 @@ import {
 } from "../store";
 import { useVoice, voice } from "../voice";
 import { Avatar, IconButton, ServerIcon, STATUS_LABEL, StatusDot, useDismiss } from "./kit";
+import { EmojiText } from "./Emoji";
 
 const Badge = ({ n }: { n: number }) => (n ? <span className="badge" aria-label={`${n} unread`}>{n > 99 ? "99+" : n}</span> : null);
 
@@ -281,7 +282,7 @@ function DmPane() {
                     ? "In a call"
                     : others.length > 1
                       ? `${others.length + 1} people`
-                      : state.users[others[0] ?? ""]?.statusText}
+                      : <EmojiText text={state.users[others[0] ?? ""]?.statusText ?? ""} />}
                 </small>
               </span>
               <Badge n={mentionsIn(c, state)} />
@@ -343,7 +344,7 @@ function MeBar() {
         </span>
         <span className="me-text">
           <strong>{me?.displayName}</strong>
-          <small>{me?.statusText || STATUS_LABEL[status]}</small>
+          <small>{me?.statusText ? <EmojiText text={me.statusText} /> : STATUS_LABEL[status]}</small>
         </span>
       </button>
       {channelId && (

@@ -1,6 +1,6 @@
 import AVFoundation
 
-enum Sound: String, CaseIterable { case message, join, leave, mute, unmute, ring }
+enum Sound: String, CaseIterable { case message, join, leave, mute, unmute, share, unshare, ring }
 
 /** Plays the app's sounds. The MP3s are the same ones the website uses. */
 @MainActor

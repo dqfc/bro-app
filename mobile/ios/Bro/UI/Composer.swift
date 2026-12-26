@@ -345,7 +345,7 @@ enum Emoji {
         let starts = all.filter { $0[1].split(separator: " ").contains { $0.hasPrefix(q) } }.map { $0[0] }
         let has = all.filter { $0[1].contains(q) && !starts.contains($0[0]) }.map { $0[0] }
         var custom: [String] = []
-        for emoji in Store.shared.serversHereFirst.flatMap({ $0.emojis ?? [] }) where emoji.name.contains(q) && !custom.contains(":\(emoji.name):") {
+        for emoji in Store.shared.serversHereFirst.flatMap({ $0.emojis ?? [] }) + Store.shared.otherEmojis where emoji.name.contains(q) && !custom.contains(":\(emoji.name):") {
             custom.append(":\(emoji.name):")
         }
         return Array((custom + starts + has).prefix(limit))

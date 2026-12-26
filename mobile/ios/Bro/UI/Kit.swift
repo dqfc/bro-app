@@ -291,7 +291,7 @@ struct Avatar: View {
         Picture(id: user?.id ?? "?", name: user?.displayName ?? "?", url: user?.avatarUrl, size: size)
             .overlay(alignment: .bottomTrailing) {
                 if presence, let user {
-                    StatusDot(status: Store.shared.status(user.id)).offset(x: 3, y: 3)
+                    StatusDot(status: Store.shared.status(user.id), size: size > 60 ? 19 : 11).offset(x: 3, y: 3)
                 }
             }
             .accessibilityHidden(true)
@@ -300,6 +300,7 @@ struct Avatar: View {
 
 struct StatusDot: View {
     var status: Presence
+    var size: CGFloat = 11
     private var color: Color {
         switch status {
         case .online: return .go
@@ -311,8 +312,9 @@ struct StatusDot: View {
     var body: some View {
         Circle()
             .fill(color)
-            .frame(width: 11, height: 11)
-            .padding(2.5)
+            .frame(width: size, height: size)
+            .overlay { if status == .dnd { Capsule().fill(.white).frame(width: size * 0.56, height: size * 0.2) } }
+            .padding(size > 11 ? 4 : 2.5)
             .background(Color.page, in: Circle())
             .accessibilityLabel(status.label)
     }

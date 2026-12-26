@@ -120,7 +120,8 @@ export const attempt = (promise: Promise<unknown>) => promise.catch((err) => toa
 
 export const ErrorText = ({ children }: { children: ReactNode }) => (children ? <p className="error" role="alert">{children}</p> : null);
 
-export function Dialog({ title, onClose, wide, bare, children }: { title: string; onClose: () => void; wide?: boolean; bare?: boolean; children: ReactNode }) {
+/** With a className, the content brings its own heading and close button. */
+export function Dialog({ title, onClose, wide, bare, className, children }: { title: string; onClose: () => void; wide?: boolean; bare?: boolean; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
@@ -130,7 +131,7 @@ export function Dialog({ title, onClose, wide, bare, children }: { title: string
   return (
     <dialog
       ref={ref}
-      className={`dialog ${wide ? "wide" : ""} ${bare ? "bare" : ""}`}
+      className={`dialog ${wide ? "wide" : ""} ${bare ? "bare" : ""} ${className ?? ""}`}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
@@ -139,7 +140,7 @@ export function Dialog({ title, onClose, wide, bare, children }: { title: string
       onMouseDown={(e) => e.target === ref.current && onClose()}
     >
       <div className="dialog-body">
-        {!bare && (
+        {!bare && !className && (
           <header className="dialog-head">
             <h2>{title}</h2>
             <IconButton label="Close" onClick={onClose}>

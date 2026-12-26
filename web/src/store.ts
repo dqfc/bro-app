@@ -55,6 +55,13 @@ export function findEmoji(name: string, s: State = get()): CustomEmoji | undefin
     const found = server.emojis.find((e) => e.name === lower);
     if (found) return found;
   }
+  return s.emojis.find((e) => e.name === lower);
+}
+
+/** Emoji from servers you aren't in, which you can still use. */
+export function otherEmojis(s: State = get()): CustomEmoji[] {
+  const mine = new Set(s.servers.flatMap((x) => x.emojis.map((e) => e.name)));
+  return s.emojis.filter((e, i) => !mine.has(e.name) && s.emojis.findIndex((x) => x.name === e.name) === i);
 }
 
 /** Someone as you see them: displayName is your nickname for them, if you've picked one. */
@@ -110,6 +117,7 @@ export interface State {
   servers: Server[];
   dms: Channel[];
   friends: Friend[];
+  emojis: CustomEmoji[];
   reads: Record<string, ReadState>;
   presence: Record<string, PresenceStatus>;
   myStatus: PresenceStatus;
@@ -153,6 +161,7 @@ export const useStore = create<State>()(() => ({
   servers: [],
   dms: [],
   friends: [],
+  emojis: [],
   reads: {},
   presence: {},
   myStatus: load<PresenceStatus>("status", "online"),
@@ -211,6 +220,7 @@ export function applyReady(d: ReadyPayload) {
     servers: d.servers,
     dms: d.dms,
     friends: d.friends,
+    emojis: d.emojis,
     reads: Object.fromEntries(d.reads.map((r) => [r.channelId, r])),
     presence: d.presence,
     voice: d.voice,

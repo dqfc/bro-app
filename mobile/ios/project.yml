@@ -22,6 +22,7 @@ targets:
     sources:
       - path: Bro
         excludes: [Info.plist]
+      - path: Shared
       # Shared with the website, so every client sounds the same.
       - path: ../../web/src/assets/sounds
         group: Shared
@@ -31,6 +32,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: WebRTC
+      - target: Broadcast
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.bro.client
@@ -40,6 +42,21 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+  # Sends the screen to the app while it's being shared.
+  Broadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Broadcast
+        excludes: [Info.plist]
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.bro.client.broadcast
+        PRODUCT_NAME: BroScreen
+        INFOPLIST_FILE: Broadcast/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
   Bro:
     build:

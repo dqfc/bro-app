@@ -238,8 +238,8 @@ const SOUNDS = [
   { use: "Messages", title: "UI Notify New Message V02", by: "zenosounds", id: 885455 },
   { use: "Joining a call", title: "UI Notify Quest Update V03", by: "zenosounds", id: 885459 },
   { use: "Leaving a call", title: "UI Notify Quest Update V02", by: "zenosounds", id: 885458 },
-  { use: "Muting", title: "UI Notify New Friend V01", by: "zenosounds", id: 885450 },
-  { use: "Unmuting", title: "UI Notify New Friend V02", by: "zenosounds", id: 885451 },
+  { use: "Muting, camera off and (higher) sharing ends", title: "UI Notify New Friend V01", by: "zenosounds", id: 885450 },
+  { use: "Unmuting, camera on and (higher) sharing starts", title: "UI Notify New Friend V02", by: "zenosounds", id: 885451 },
   { use: "Ringing", title: "ringtone2.wav", by: "lunarrrs", id: 650311, cc0: true },
 ];
 

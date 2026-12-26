@@ -16,6 +16,7 @@ private enum Caps {
     static let mic = 64_000
     static let camera = 600_000
     static let cameraHeight = 540.0
+    static let screen = 1_000_000
     static let fps = 30
 }
 
@@ -30,6 +31,7 @@ final class Voice {
     var deafened = false
     var cameraOn = false
     var frontCamera = true
+    var screenOn = false
     /** Our own camera, for the preview. */
     var localCamera: RTCVideoTrack?
     var remote: [String: PeerMedia] = [:]
@@ -41,6 +43,10 @@ final class Voice {
     @ObservationIgnored private var micStream = ""
     @ObservationIgnored private var cameraStream = ""
     @ObservationIgnored private var capturer: RTCCameraVideoCapturer?
+    @ObservationIgnored private var screenStream = ""
+    @ObservationIgnored private var screenTrack: RTCVideoTrack?
+    @ObservationIgnored private var screenSource: RTCVideoSource?
+    @ObservationIgnored private var receiver: ScreenReceiver?
     @ObservationIgnored private var ice: [RTCIceServer] = []
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var meter: Task<Void, Never>?
@@ -91,6 +97,7 @@ final class Voice {
                 for v in store.voice where v.channelId == id { connect(v.connId) }
                 Sounds.shared.play(.join)
                 startMeter()
+                waitForScreen()
                 holdOpen()
             } catch {
                 guard mine == session else { return }
@@ -109,6 +116,9 @@ final class Voice {
         guard channelId != nil else { return }
         if tellServer { Socket.shared.send(["op": "voice_leave"]) }
         stopCamera(announce: false)
+        receiver?.close()
+        receiver = nil
+        screenChanged(false, announce: false)
         closePeers()
         mic = nil
         meter?.cancel()
@@ -147,7 +157,7 @@ final class Voice {
 
     private func announceState() {
         guard channelId != nil else { return }
-        Socket.shared.send(["op": "voice_update", "muted": muted || deafened, "deafened": deafened, "camera": cameraOn, "screen": false])
+        Socket.shared.send(["op": "voice_update", "muted": muted || deafened, "deafened": deafened, "camera": cameraOn, "screen": screenOn])
     }
 
     // MARK: The phone's audio
@@ -193,6 +203,7 @@ final class Voice {
         peers[connId] = peer
         if let mic { peer.add(mic, stream: micStream) }
         if let localCamera { peer.add(localCamera, stream: cameraStream) }
+        if let screenTrack { peer.add(screenTrack, stream: screenStream, screen: true) }
         holdOpen()
         return peer
     }
@@ -235,6 +246,7 @@ final class Voice {
         var out: [String: String] = [:]
         if mic != nil { out[micStream] = MediaKind.mic.rawValue }
         if localCamera != nil { out[cameraStream] = MediaKind.camera.rawValue }
+        if screenTrack != nil { out[screenStream] = MediaKind.screen.rawValue }
         return out
     }
 
@@ -295,6 +307,7 @@ final class Voice {
             localCamera = track
             cameraOn = true
             for peer in peers.values { peer.add(track, stream: cameraStream) }
+            Sounds.shared.play(.unmute)
             announceState()
             holdOpen()
         }
@@ -327,8 +340,51 @@ final class Voice {
         localCamera = nil
         cameraOn = false
         for peer in peers.values { peer.remove(track) }
-        if announce { announceState() }
+        if announce {
+            announceState()
+            Sounds.shared.play(.mute)
+        }
         holdOpen()
+    }
+
+    // MARK: Screen
+
+    /** Sharing starts from Apple's own button, so be ready for it during every call. */
+    private func waitForScreen() {
+        let made = ScreenReceiver { [weak self] on in self?.screenChanged(on, announce: true) }
+        made.listen()
+        receiver = made
+    }
+
+    func stopScreen() { receiver?.hangUp() }
+
+    private func screenChanged(_ on: Bool, announce: Bool) {
+        guard on != screenOn, !on || channelId != nil else { return }
+        screenOn = on
+        if on {
+            let source = factory.videoSource(forScreenCast: true)
+            let track = factory.videoTrack(with: source, trackId: UUID().uuidString)
+            receiver?.delegate = source
+            screenSource = source
+            screenTrack = track
+            screenStream = UUID().uuidString
+            for peer in peers.values { peer.add(track, stream: screenStream, screen: true) }
+        } else {
+            if let screenTrack { for peer in peers.values { peer.remove(screenTrack) } }
+            receiver?.delegate = nil
+            screenTrack = nil
+            screenSource = nil
+        }
+        if announce { announceState() }
+    }
+
+    /** Our own screen, for the preview. */
+    var localScreen: RTCVideoTrack? { screenOn ? screenTrack : nil }
+
+    /** Anyone in the call starting or stopping, us included. */
+    func screenHeard(_ v: VoiceState, was: Bool) {
+        guard let channelId, v.channelId == channelId, v.screen != was else { return }
+        Sounds.shared.play(v.screen ? .share : .unshare)
     }
 
     // MARK: Who's talking
@@ -370,6 +426,7 @@ private final class Peer: NSObject {
     private var makingOffer = false
     private var ignoreOffer = false
     private var senders: [String: RTCRtpSender] = [:]
+    private var screens: Set<String> = []
     private var kinds: [String: MediaKind] = [:]
     /** Tracks they're sending, by stream. */
     private var incoming: [String: [RTCMediaStreamTrack]] = [:]
@@ -412,9 +469,20 @@ private final class Peer: NSObject {
         pc.close()
     }
 
-    func add(_ track: RTCMediaStreamTrack, stream: String) {
-        guard senders[track.trackId] == nil else { return }
-        senders[track.trackId] = pc.add(track, streamIds: [stream])
+    func add(_ track: RTCMediaStreamTrack, stream: String, screen: Bool = false) {
+        guard senders[track.trackId] == nil, let sender = pc.add(track, streamIds: [stream]) else { return }
+        senders[track.trackId] = sender
+        guard screen else { return }
+        screens.insert(track.trackId)
+        // The phone's own H.264 encoder can stop when the app is in the background, which is when you share a screen.
+        guard let transceiver = pc.transceivers.first(where: { $0.sender.senderId == sender.senderId }) else { return }
+        let codecs = voice.factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindVideo).codecs
+        let isVp8 = { (codec: RTCRtpCodecCapability) in codec.name.uppercased() == "VP8" }
+        do {
+            try transceiver.setCodecPreferences(codecs.filter(isVp8) + codecs.filter { !isVp8($0) })
+        } catch {
+            print("Couldn't choose how the screen is sent:", error)
+        }
     }
 
     func remove(_ track: RTCMediaStreamTrack) {
@@ -532,13 +600,13 @@ private final class Peer: NSObject {
 
     /** Applies the quality caps. */
     private func tune() {
-        for sender in senders.values {
+        for (track, sender) in senders {
             let parameters = sender.parameters
             guard let encoding = parameters.encodings.first else { continue }
             if sender.track is RTCAudioTrack {
                 encoding.maxBitrateBps = NSNumber(value: Caps.mic)
             } else {
-                encoding.maxBitrateBps = NSNumber(value: Caps.camera)
+                encoding.maxBitrateBps = NSNumber(value: screens.contains(track) ? Caps.screen : Caps.camera)
                 encoding.maxFramerate = NSNumber(value: Caps.fps)
             }
             sender.parameters = parameters

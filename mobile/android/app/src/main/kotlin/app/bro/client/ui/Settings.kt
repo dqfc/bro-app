@@ -167,8 +167,8 @@ private val credits = listOf(
     Credit("Messages", "UI Notify New Message V02", "zenosounds", 885455),
     Credit("Joining a call", "UI Notify Quest Update V03", "zenosounds", 885459),
     Credit("Leaving a call", "UI Notify Quest Update V02", "zenosounds", 885458),
-    Credit("Muting", "UI Notify New Friend V01", "zenosounds", 885450),
-    Credit("Unmuting", "UI Notify New Friend V02", "zenosounds", 885451),
+    Credit("Muting, camera off and (higher) sharing ends", "UI Notify New Friend V01", "zenosounds", 885450),
+    Credit("Unmuting, camera on and (higher) sharing starts", "UI Notify New Friend V02", "zenosounds", 885451),
     Credit("Ringing", "ringtone2.wav", "lunarrrs", 650311, cc0 = true),
 )
 

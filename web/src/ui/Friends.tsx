@@ -4,6 +4,7 @@ import type { Friend, User } from "../../../shared/protocol";
 import { addFriend, openDm, removeFriend } from "../socket";
 import { friendRequests, openModal, set, toast, useStore } from "../store";
 import { attempt, Avatar, Button, ErrorText, Field, IconButton, STATUS_LABEL, useAction } from "./kit";
+import { EmojiText } from "./Emoji";
 
 const TABS = ["Online", "All Friends", "Send Request"] as const;
 
@@ -71,7 +72,7 @@ export function Friends() {
         ) : shown.length > 0 ? (
           <Group title={incoming.length ? tab : null}>
             {shown.map((u) => (
-              <Row key={u.id} user={u} note={u.statusText || STATUS_LABEL[presence[u.id] ?? "offline"]} presence>
+              <Row key={u.id} user={u} note={u.statusText ? <EmojiText text={u.statusText} /> : STATUS_LABEL[presence[u.id] ?? "offline"]} presence>
                 {!u.disabled && (
                   <IconButton label={`Message ${u.displayName}`} onClick={() => attempt(openDm([u.id]))}>
                     <MessageCircle />
@@ -122,7 +123,7 @@ function Group({ title, children }: { title: string | null; children: ReactNode 
   );
 }
 
-function Row({ user, note, presence, children }: { user: User; note: string; presence?: boolean; children: ReactNode }) {
+function Row({ user, note, presence, children }: { user: User; note: ReactNode; presence?: boolean; children: ReactNode }) {
   return (
     <div className="friend">
       <button type="button" className="person" onClick={() => openModal({ kind: "profile", userId: user.id })}>

@@ -1,4 +1,4 @@
-import { Check, Hash, MessageCircle } from "lucide-react";
+import { Check, Hash, MessageCircle, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import type { Channel, Invite, Message, Server, User } from "../../../shared/protocol";
 import { api } from "../api";
@@ -10,7 +10,8 @@ import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
 import { canManage, channelTitle, findChannel, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
 import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
-import { Avatar, Button, copy, Dialog, ErrorText, Field, STATUS_LABEL, useAction } from "./kit";
+import { IconButton, Avatar, Button, copy, Dialog, ErrorText, Field, STATUS_LABEL, useAction } from "./kit";
+import { EmojiText } from "./Emoji";
 import { ServerSettings } from "./ServerSettings";
 import { Settings } from "./Settings";
 
@@ -317,20 +318,34 @@ function Profile({ user }: { user: Person }) {
   const mine = user.id === me?.id;
   const canAdd = user.isBot && user.botOwnerId === me?.id ? servers.filter((s) => canManage(s.id) && !shared.includes(s)) : [];
   return (
-    <Dialog title={user.displayName} onClose={close}>
-      {user.bannerUrl && <img className="banner" src={mediaUrl(user.bannerUrl)} alt="" />}
-      <div className="profile">
-        <Avatar user={user} size={88} presence />
-        <div>
-          <p className="muted">
-            {user.realName && `${user.realName}, `}@{user.username} {user.isBot && <span className="tag">Bot</span>}
-          </p>
-          {user.pronouns && <p>{user.pronouns}</p>}
-          <p>{user.disabled ? "Account turned off" : STATUS_LABEL[status]}</p>
-          {user.statusText && <p>{user.statusText}</p>}
+    <Dialog title={user.displayName} onClose={close} className="profile-dialog">
+      <div className="profile-top">
+        {user.bannerUrl ? <img className="banner" src={mediaUrl(user.bannerUrl)} alt="" /> : <div className="banner none" />}
+        <IconButton label="Close" onClick={close}>
+          <X />
+        </IconButton>
+        <div className="profile">
+          <Avatar user={user} size={88} presence />
+          {user.statusText && (
+            <p className="thought">
+              <EmojiText text={user.statusText} />
+            </p>
+          )}
         </div>
       </div>
-      {user.bio && <p className="bio">{user.bio}</p>}
+      <div>
+        <h2>{user.displayName}</h2>
+        <p className="muted">
+          {user.realName && `${user.realName}, `}@{user.username} {user.isBot && <span className="tag">Bot</span>}
+        </p>
+        {user.pronouns && <p>{user.pronouns}</p>}
+        <p className="muted">{user.disabled ? "Account turned off" : STATUS_LABEL[status]}</p>
+      </div>
+      {user.bio && (
+        <p className="bio">
+          <EmojiText text={user.bio} />
+        </p>
+      )}
       {owner && <p className="muted">Made by {owner.displayName}</p>}
       {shared.length > 0 && !mine && <p className="muted">You're both in {shared.map((s) => s.name).join(", ")}</p>}
       {user.commands.length > 0 && (

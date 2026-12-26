@@ -34,7 +34,25 @@ struct ChannelScreen: View {
         }
     }
 
+    /** Who a direct message is with, and their status. */
+    private func person(_ user: User) -> some View {
+        Button { store.sheet = .profile(user.id) } label: {
+            HStack(spacing: 10) {
+                Avatar(user: user, size: 32, presence: true)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(user.displayName).font(.headline).foregroundStyle(Color.ink)
+                    if !user.statusText.isEmpty { EmojiText(user.statusText, size: 14).font(.caption).foregroundStyle(Color.soft) }
+                }
+                .lineLimit(1)
+            }
+        }
+        .accessibilityHint("Opens their profile")
+    }
+
     @ToolbarContentBuilder private func tools(_ channel: Channel, busy: Bool) -> some ToolbarContent {
+        if channel.type == .dm, store.others(channel).count == 1, let user = store.users[store.others(channel)[0]] {
+            ToolbarItem(placement: .principal) { person(user) }
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if channel.type == .dm && voice.channelId != id {
                 Button(busy ? "Join call" : "Start call", systemImage: "phone.fill") { voice.join(id) }

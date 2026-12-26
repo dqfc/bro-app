@@ -10,6 +10,7 @@ import {
   type Attachment,
   type BotCommand,
   type Channel,
+  type CustomEmoji,
   type ClientOp,
   type Embed,
   type Friend,
@@ -86,7 +87,7 @@ interface MessageRow extends Row {
   embeds: string | null;
   webhook_name: string | null;
   webhook_avatar: string | null;
-  system: "join" | null;
+  system: "join" | "pin" | null;
   forward_author: string | null;
   forward_name: string | null;
 }
@@ -573,6 +574,10 @@ export class Hub extends DurableObject<Env> {
     return json(updated);
   }
 
+  private allEmojis(): CustomEmoji[] {
+    return this.all<{ id: string; name: string; url: string }>("SELECT id, name, url FROM emojis ORDER BY created_at, id");
+  }
+
   /** Turns a fresh upload into an avatar, banner, server icon or emoji, and drops the old one. */
   private claimProfileImage(value: unknown, userId: string, oldFileId: string | null, maxBytes = Infinity) {
     let next: { id: string; url: string } | null = null;
@@ -658,12 +663,20 @@ export class Hub extends DurableObject<Env> {
       serverId,
     );
     if (!ch) return;
+    this.announce(ch, userId, "join", "joined the server");
+  }
+
+  /** Adds a line about something that happened. Nobody gets a notification for it. */
+  private announce(ch: ChannelRow, userId: string, system: "join" | "pin", text: string, about: number | null = null) {
     const id = Number(
       this.one(
-        "INSERT INTO messages (channel_id, author_id, content, created_at, system) VALUES (?, ?, 'joined the server', ?, 'join') RETURNING id",
+        "INSERT INTO messages (channel_id, author_id, content, created_at, system, reply_to) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
         ch.id,
         userId,
+        text,
         Date.now(),
+        system,
+        about,
       )!.id,
     );
     this.run("UPDATE channels SET last_message_id = ? WHERE id = ?", id, ch.id);
@@ -743,6 +756,7 @@ export class Hub extends DurableObject<Env> {
         const emoji = { id: newId(), name, url: file.url };
         this.run("INSERT INTO emojis VALUES (?, ?, ?, ?, ?, ?)", emoji.id, id, name, file.url, file.id, Date.now());
         this.pushServer(id);
+        this.broadcastAll({ t: "emojis", d: this.allEmojis() });
         return json(emoji);
       }
       case "DELETE emojis": {
@@ -751,6 +765,7 @@ export class Hub extends DurableObject<Env> {
         if (!gone) throw new HttpError(404, "That emoji is gone");
         this.deleteFiles("id = ?", gone.file_id);
         this.pushServer(id);
+        this.broadcastAll({ t: "emojis", d: this.allEmojis() });
         return json({ ok: true });
       }
       case "GET webhooks":
@@ -779,6 +794,7 @@ export class Hub extends DurableObject<Env> {
         for (const table of ["members", "invites", "webhooks", "emojis"]) this.run(`DELETE FROM ${table} WHERE server_id = ?`, id);
         this.run("DELETE FROM servers WHERE id = ?", id);
         this.broadcast(members, { t: "server_remove", d: { id } });
+        this.broadcastAll({ t: "emojis", d: this.allEmojis() });
         return json({ ok: true });
       }
       case "POST leave":
@@ -1072,19 +1088,16 @@ export class Hub extends DurableObject<Env> {
       case "PUT pin":
       case "DELETE pin":
         if (ch.server_id && !this.isModerator(ch, user.id)) throw new HttpError(403, "Only admins can pin messages");
+        if (msg.system) throw new HttpError(400, "That message can't be pinned");
         this.run("UPDATE messages SET pinned = ? WHERE id = ?", req.method === "PUT" ? 1 : 0, msg.id);
+        if (req.method === "PUT" && !msg.pinned) this.announce(ch, user.id, "pin", "pinned a message", msg.id);
         return this.pushMessage(ch, msg.id);
       case "PUT reactions": {
         const emoji = p[5] ?? "";
         const custom = /^:([a-z0-9_]{2,32}):$/.exec(emoji)?.[1];
         if (custom) {
-          // Any server they're in will do, so these work in direct messages too.
-          const known = this.one(
-            "SELECT 1 AS x FROM emojis e JOIN members m ON m.server_id = e.server_id WHERE e.name = ? AND m.user_id = ? LIMIT 1",
-            custom,
-            user.id,
-          );
-          if (!known) throw new HttpError(400, "That isn't an emoji");
+          // Everyone can use every server's emoji, wherever they are.
+          if (!this.one("SELECT 1 AS x FROM emojis WHERE name = ? LIMIT 1", custom)) throw new HttpError(400, "That isn't an emoji");
         } else if (!emoji || emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(emoji)) {
           throw new HttpError(400, "That isn't an emoji");
         }
@@ -2113,6 +2126,7 @@ export class Hub extends DurableObject<Env> {
         servers,
         dms: dmRows.map((ch) => this.toChannel(ch)),
         friends: this.friendsOf(user.id),
+        emojis: this.allEmojis(),
         reads: [...dmRows, ...serverRows].map((ch) => this.readState(user.id, ch)),
         presence,
         voice: conns.filter(({ conn: x }) => x.voice && visible.has(x.voice.channelId)).map(({ conn: x }) => toVoice(x)),

@@ -107,6 +107,7 @@ function loggedOut() {
     servers: [],
     dms: [],
     friends: [],
+    emojis: [],
     reads: {},
     messages: {},
     pending: {},
@@ -230,6 +231,8 @@ function handle(e: ServerEvent) {
       if (s.serverId === e.d.id && !e.d.channels.some((c) => c.id === s.channelId)) selectServer(e.d.id);
       return;
     }
+    case "emojis":
+      return set({ emojis: e.d });
     case "server_remove":
       set({ servers: s.servers.filter((x) => x.id !== e.d.id) });
       if (s.serverId === e.d.id) selectServer(get().servers[0]?.id ?? null);
@@ -251,6 +254,8 @@ function handle(e: ServerEvent) {
     case "read":
       return set({ reads: { ...s.reads, [e.d.channelId]: e.d } });
     case "voice_state": {
+      const before = s.voice.find((v) => v.connId === e.d.connId);
+      if (before && before.screen !== e.d.screen) voice.onScreenChange(e.d.channelId, e.d.screen);
       set({ voice: replace(s.voice, e.d, (v) => v.connId === e.d.connId) });
       return voice.onPeerState(e.d, !s.voice.some((v) => v.connId === e.d.connId));
     }

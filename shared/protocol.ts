@@ -147,7 +147,7 @@ export interface Message {
   /** Set when a webhook posted this. authorId is then the webhook's id. */
   webhook: { name: string; avatarUrl: string | null } | null;
   /** Set when Bro app posted this about authorId. "join" means they joined the server. */
-  system: "join" | null;
+  system: "join" | "pin" | null;
   /** Set when this was forwarded. authorId is null when a webhook first wrote it. */
   forwarded: { authorId: string | null; name: string } | null;
   /** Echoed back so the sender can match an optimistic message. */
@@ -206,6 +206,8 @@ export interface ReadyPayload {
   servers: Server[];
   dms: Channel[];
   friends: Friend[];
+  /** Every server's own emoji, because they can be used anywhere. */
+  emojis: CustomEmoji[];
   reads: ReadState[];
   presence: Record<string, PresenceStatus>;
   voice: VoiceState[];
@@ -251,6 +253,7 @@ export type ServerEvent =
   | { t: "typing"; d: { channelId: string; userId: string } }
   | { t: "presence"; d: { userId: string; status: PresenceStatus | "offline" } }
   | { t: "user_update"; d: User }
+  | { t: "emojis"; d: CustomEmoji[] }
   | { t: "server_upsert"; d: Server }
   | { t: "server_remove"; d: { id: string } }
   | { t: "dm_upsert"; d: Channel }

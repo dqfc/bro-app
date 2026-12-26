@@ -3,7 +3,7 @@ import type { ClientOp, SignalData, VoiceState } from "../../shared/protocol";
 import { api, errorText } from "./api";
 import { isDesktop } from "./platform";
 import { findChannel, get as app, set as setApp, toast } from "./store";
-import { audioContext, playJoin, playLeave, playMute, playUnmute } from "./sounds";
+import { audioContext, playJoin, playLeave, playMute, playShare, playUnmute, playUnshare } from "./sounds";
 
 /** Screen share cap. Change these two to allow a sharper picture. */
 export const SCREEN_MAX_HEIGHT = 640;
@@ -390,6 +390,11 @@ class VoiceManager {
     this.send({ op: "voice_update", muted: muted || deafened, deafened, camera: !!local.camera, screen: !!local.screen });
   }
 
+  /** Anyone in the call starting or stopping, us included. */
+  onScreenChange(channelId: string, on: boolean) {
+    if (channelId === ui().channelId) (on ? playShare : playUnshare)();
+  }
+
   toggleMute() {
     const { muted, deafened } = ui();
     // Unmuting while deafened undoes both, so you can hear the reply.
@@ -446,6 +451,7 @@ class VoiceManager {
     setUi({ local: { ...ui().local, [kind]: stream } });
     for (const peer of this.peers.values()) peer.add(stream);
     this.announceState();
+    if (kind === "camera") playUnmute();
   }
 
   private stopVideo(kind: "camera" | "screen") {
@@ -457,6 +463,7 @@ class VoiceManager {
     for (const peer of this.peers.values()) peer.remove(stream);
     stream.getTracks().forEach((t) => t.stop());
     this.announceState();
+    if (kind === "camera") playMute();
   }
 
   outgoing(): Record<string, Kind> {

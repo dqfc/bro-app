@@ -4,13 +4,14 @@ import type { Channel, Message } from "../../../shared/protocol";
 import { errorText } from "../api";
 import { isTouch, save } from "../platform";
 import { deliver, discard, loadAround, loadLatest, loadNewer, loadOlder, markRead } from "../socket";
-import { channelTitle, findChannel, set, toast, useStore } from "../store";
+import { channelTitle, findChannel, openModal, set, toast, useStore } from "../store";
 import { useVoice, voice } from "../voice";
 import { isWatching } from "../notifications";
 import { CallView } from "./Call";
 import { Composer } from "./Composer";
 import { Friends } from "./Friends";
-import { IconButton } from "./kit";
+import { EmojiText } from "./Emoji";
+import { Avatar, IconButton } from "./kit";
 import { MessageRow, PendingRow } from "./MessageRow";
 
 export function Chat() {
@@ -32,6 +33,10 @@ export function Chat() {
 
 function ChannelView({ channel }: { channel: Channel }) {
   const title = useStore((s) => channelTitle(channel, s));
+  const person = useStore((s) => {
+    const others = channel.type === "dm" ? (channel.memberIds ?? []).filter((id) => id !== s.me?.id) : [];
+    return others.length === 1 ? s.users[others[0]!] : undefined;
+  });
   const voicePeople = useStore((s) => s.voice.filter((v) => v.channelId === channel.id).length);
   const inThisCall = useVoice((s) => s.channelId === channel.id);
   const sidePanel = useStore((s) => s.sidePanel);
@@ -46,9 +51,29 @@ function ChannelView({ channel }: { channel: Channel }) {
         <IconButton label="Show channels" className="only-narrow" onClick={() => set({ drawer: true })}>
           <Menu />
         </IconButton>
-        <Icon className="top-icon" aria-hidden />
-        <h1>{title}</h1>
-        {channel.topic && <p className="topic" title={channel.topic}>{channel.topic}</p>}
+        {person ? (
+          <button type="button" className="top-person" onClick={() => openModal({ kind: "profile", userId: person.id })}>
+            <Avatar user={person} size={34} presence />
+            <span className="dm-text">
+              <h1>{title}</h1>
+              {person.statusText && (
+                <small>
+                  <EmojiText text={person.statusText} />
+                </small>
+              )}
+            </span>
+          </button>
+        ) : (
+          <>
+            <Icon className="top-icon" aria-hidden />
+            <h1>{title}</h1>
+          </>
+        )}
+        {channel.topic && (
+          <p className="topic" title={channel.topic}>
+            <EmojiText text={channel.topic} />
+          </p>
+        )}
         <div className="top-actions">
           {channel.type === "dm" && !inThisCall && (
             <IconButton label={voicePeople ? "Join call" : "Start call"} onClick={() => void voice.join(channel.id)}>

@@ -63,7 +63,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   const canEdit = mine && !m.system && !m.forwarded;
   const forward = () => openModal({ kind: "forward", message: m });
   const path = `channels/${m.channelId}/messages/${m.id}`;
-  const canPin = manage || !channel.serverId;
+  const canPin = !m.system && (manage || !channel.serverId);
 
   const react = (emoji: string) => {
     setOpen(null);
@@ -100,12 +100,23 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
         setOpen("menu");
       }}
     >
-      {(m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
-      <div className="gutter">{m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
+      {!m.system && (m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
+      <div className="gutter">{m.system === "pin" ? <Pin aria-hidden /> : m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
       <div className="msg-main">
         {m.system && (
           <p>
-            <Author message={m} /> {m.content} <When at={m.createdAt} />
+            <Author message={m} />{" "}
+            {m.system === "pin" && m.replyTo ? (
+              <>
+                pinned{" "}
+                <button type="button" className="link" onClick={() => selectChannel(m.channelId, m.replyTo!.id)}>
+                  a message
+                </button>
+              </>
+            ) : (
+              m.content
+            )}{" "}
+            <When at={m.createdAt} />
           </p>
         )}
         {head && !m.system && (

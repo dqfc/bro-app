@@ -5,6 +5,7 @@ import { api, errorText } from "../api";
 import { plain } from "../markdown";
 import { channelTitle, findChannel, openModal, selectChannel, set, useStore } from "../store";
 import { Avatar, IconButton } from "./kit";
+import { EmojiText } from "./Emoji";
 import { Author, AuthorPicture, When } from "./MessageRow";
 
 export function MemberList() {
@@ -42,7 +43,7 @@ function Person({ user, note, dim }: { user: User; note: string; dim: boolean })
         <span>
           {user.displayName} {user.isBot ? <span className="tag">Bot</span> : note && <span className="tag soft">{note}</span>}
         </span>
-        <small>{user.statusText}</small>
+        <small><EmojiText text={user.statusText} /></small>
       </span>
     </button>
   );

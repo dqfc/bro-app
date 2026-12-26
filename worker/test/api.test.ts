@@ -182,6 +182,9 @@ describe("messages", () => {
     expect((await call("PUT", `${path}/reactions/lol`, {}, sam)).status).toBe(400);
     expect((await call("PUT", `${path}/pin`, {}, sam)).status).toBe(403);
     await call("PUT", `${path}/pin`, {}, owner);
+    const notice = await samWs.next("message_create", (e) => e.d.system === "pin");
+    expect(notice.d).toMatchObject({ authorId: id(ownerWs), content: "pinned a message", replyTo: { id: sent.id } });
+    expect((await call("PUT", `channels/${general.id}/messages/${notice.d.id}/pin`, {}, owner)).status).toBe(400);
     expect((await call("GET", `channels/${general.id}/pins`, undefined, sam)).data).toHaveLength(1);
 
     const reply = await say(sam, "yo", { replyTo: sent.id });
@@ -465,8 +468,13 @@ describe("profiles and emoji", () => {
     const react = (emoji: string) => call("PUT", `channels/${general.id}/messages/${msg.id}/reactions/${encodeURIComponent(emoji)}`, {}, sam);
     expect((await react(":big_wave:")).data.reactions).toEqual([{ emoji: ":big_wave:", userIds: [id(samWs)] }]);
     expect((await react(":nope:")).status).toBe(400);
+    // People outside the server can use it too.
+    const kimWs = await new Client(kim).open();
+    expect(kimWs.ready.emojis).toMatchObject([{ id: made.id, name: "big_wave" }]);
 
     expect((await call("DELETE", `${path}/${made.id}`, undefined, owner)).status).toBe(200);
+    expect((await kimWs.next("emojis")).d).toEqual([]);
+    kimWs.close();
     await expect.poll(storedKeys).not.toContain(`/bro/files/${file.id}`);
   });
 });

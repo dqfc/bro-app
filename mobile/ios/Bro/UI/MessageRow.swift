@@ -193,7 +193,7 @@ struct MessageRow: View {
     /** Something that happened, such as someone joining. */
     private var event: some View {
         HStack(spacing: 12) {
-            Image(systemName: "arrow.right.circle").foregroundStyle(Color.go).frame(width: 40)
+            Image(systemName: message.system == "pin" ? "pin.fill" : "arrow.right.circle").foregroundStyle(Color.go).frame(width: 40)
             (Text(store.name(message.authorId)).fontWeight(.semibold).foregroundStyle(Color.ink) + Text(" \(message.content)  ") + Text(message.date, style: .time).font(.caption))
                 .font(.subheadline)
                 .foregroundStyle(Color.soft)
@@ -202,7 +202,9 @@ struct MessageRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .contentShape(Rectangle())
-        .onTapGesture { store.sheet = .profile(message.authorId) }
+        .onTapGesture {
+            if message.system == "pin" { if let pinned = message.replyTo { store.jumpTo = pinned.id } } else { store.sheet = .profile(message.authorId) }
+        }
         .onLongPressGesture(minimumDuration: 0.35) { store.sheet = .message(message) }
     }
 

@@ -232,6 +232,37 @@ struct InviteForm: View {
     }
 }
 
+/** The banner, with the picture over its edge and the status in a thought bubble beside it. */
+private struct ProfileTop: View {
+    var user: User
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let banner = Store.shared.media(user.bannerUrl) { BannerImage(url: banner) } else { Color.go.opacity(0.22).frame(height: 84) }
+            HStack(alignment: .bottom, spacing: 14) {
+                Avatar(user: user, size: 86, presence: true)
+                    .padding(5)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 35, style: .continuous))
+                if !user.statusText.isEmpty { bubble.padding(.bottom, 10) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, -50)
+        }
+    }
+
+    private var bubble: some View {
+        EmojiText(user.statusText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
+            .background(Color.field, in: RoundedRectangle(cornerRadius: 19))
+            .background(alignment: .topLeading) { Circle().fill(Color.field).frame(width: 20, height: 20).offset(x: 14, y: -8) }
+            .background(alignment: .topLeading) { Circle().fill(Color.field).frame(width: 9, height: 9).offset(x: 1, y: -17) }
+            .accessibilityLabel("Status: \(user.statusText)")
+    }
+}
+
 private struct ProfileView: View {
     var user: User
     @State private var store = Store.shared
@@ -249,21 +280,15 @@ private struct ProfileView: View {
         let shared = store.servers.filter { $0.members.contains { $0.userId == user.id } }
         let friend = store.friends.first { $0.userId == user.id }?.state
         Form {
-            if let banner = store.media(user.bannerUrl) {
-                Section { BannerImage(url: banner).listRowInsets(EdgeInsets()) }
-            }
             Section {
-                HStack(spacing: 16) {
-                    Avatar(user: user, size: 76, presence: true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack { Text(user.displayName).font(.title3.bold()); if user.isBot { Tag("Bot") } }
-                        Text(user.realName.map { "\($0), @\(user.username)" } ?? "@\(user.username)").foregroundStyle(Color.soft)
-                        if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.subheadline) }
-                        Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.footnote).foregroundStyle(Color.soft)
-                    }
+                ProfileTop(user: user).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack { Text(user.displayName).font(.title3.bold()); if user.isBot { Tag("Bot") } }
+                    Text(user.realName.map { "\($0), @\(user.username)" } ?? "@\(user.username)").foregroundStyle(Color.soft)
+                    if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.subheadline) }
+                    Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.footnote).foregroundStyle(Color.soft)
                 }
-                if !user.statusText.isEmpty { Text(user.statusText) }
-                if !user.bio.isEmpty { Text(user.bio) }
+                if !user.bio.isEmpty { EmojiText(user.bio) }
                 if let owner = user.botOwnerId { Text("Made by \(store.name(owner))").foregroundStyle(Color.soft) }
                 if !mine && !shared.isEmpty { Text("You're both in \(shared.map(\.name).joined(separator: ", "))").foregroundStyle(Color.soft) }
             }
@@ -424,16 +449,16 @@ private struct MessageOptions: View {
             .buttonStyle(.borderless)
             Section {
                 option("Reply", "arrowshape.turn.up.left") { store.replyingTo[message.channelId] = message }
+                if message.system == nil && (manage || serverId == nil) {
+                    option(message.pinned ? "Unpin message" : "Pin message", message.pinned ? "pin.slash" : "pin") {
+                        attempt { try await Api.raw(message.pinned ? "DELETE" : "PUT", "\(path)/pin", message.pinned ? nil : [:]) }
+                    }
+                }
                 if !message.content.isEmpty { option("Copy text", "doc.on.doc") { copy(message.content, "Message copied") } }
                 if message.system == nil {
                     Button("Forward", systemImage: "arrowshape.turn.up.right") { store.sheet = .forward(message) }
                 }
                 if mine && message.system == nil && message.forwarded == nil { option("Edit", "pencil") { store.editing = message } }
-                if manage || serverId == nil {
-                    option(message.pinned ? "Unpin" : "Pin", message.pinned ? "pin.slash" : "pin") {
-                        attempt { try await Api.raw(message.pinned ? "DELETE" : "PUT", "\(path)/pin", message.pinned ? nil : [:]) }
-                    }
-                }
                 option("Copy ID", "number") { copy(String(message.id), "Message ID copied") }
                 if mine || manage {
                     ConfirmButton(

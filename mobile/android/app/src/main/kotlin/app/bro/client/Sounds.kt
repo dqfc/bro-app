@@ -6,7 +6,7 @@ import android.media.SoundPool
 import android.util.Log
 import java.io.IOException
 
-enum class Sound { Message, Join, Leave, Mute, Unmute, Ring;
+enum class Sound { Message, Join, Leave, Mute, Unmute, Share, Unshare, Ring;
 
     val file get() = "${name.lowercase()}.mp3"
 }

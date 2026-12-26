@@ -227,6 +227,7 @@ struct ReadyPayload: Decodable {
     var servers: [Server]
     var dms: [Channel]
     var friends: [Friend]
+    var emojis: [CustomEmoji]?
     var reads: [ReadState]
     var presence: [String: Presence]
     var voice: [VoiceState]
