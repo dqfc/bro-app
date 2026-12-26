@@ -48,7 +48,8 @@ If you use your own domain, set the repository **variable** `BRO_URL` to its add
 | `worker` | The backend: one Cloudflare Worker, and one Durable Object holding the database and live connections |
 | `web` | The app, landing page and docs page |
 | `desktop` | The Tauri app |
-| `mobile` | The Capacitor apps |
+| `mobile/ios` | The iPhone and iPad app, in Swift. `project.yml` becomes an Xcode project with XcodeGen. |
+| `mobile/android` | The Android app, in Kotlin |
 | `shared` | Types used by both the backend and the app |
 
 Calls go directly between people, and through the relay only when that isn't possible.

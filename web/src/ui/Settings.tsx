@@ -3,7 +3,7 @@ import type { StorageInfo, User } from "../../../shared/protocol";
 import { api, errorText } from "../api";
 import { formatBytes } from "../media";
 import { askToNotify } from "../notifications";
-import { apiBase, isDesktop, isMobileApp, isTouch } from "../platform";
+import { apiBase, isDesktop, isTouch } from "../platform";
 import { logout } from "../socket";
 import { canManage, openModal, set, setPrefs, toast, useStore, type Prefs } from "../store";
 import { voice } from "../voice";
@@ -273,14 +273,12 @@ function Look() {
         </select>
       </Field>
       <Toggle label="Play sounds" hint="For messages, calls and muting" checked={prefs.sounds} onChange={(sounds) => setPrefs({ sounds })} />
-      {!isMobileApp && (
-        <Toggle
-          label="Show notifications"
-          hint="For direct messages, mentions and calls"
-          checked={prefs.desktopNotifications}
-          onChange={(desktopNotifications) => setPrefs({ desktopNotifications })}
-        />
-      )}
+      <Toggle
+        label="Show notifications"
+        hint="For direct messages, mentions and calls"
+        checked={prefs.desktopNotifications}
+        onChange={(desktopNotifications) => setPrefs({ desktopNotifications })}
+      />
       <Button
         onClick={() =>
           askToNotify().then(

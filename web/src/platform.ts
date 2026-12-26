@@ -1,9 +1,4 @@
-import { Capacitor, registerPlugin } from "@capacitor/core";
-
 export const isDesktop = "__TAURI_INTERNALS__" in window;
-export const isMobileApp = Capacitor.isNativePlatform();
-export const isAndroidApp = Capacitor.getPlatform() === "android";
-export const isInstalled = isDesktop || isMobileApp;
 export const isTouch = matchMedia("(pointer: coarse)").matches;
 export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
 
@@ -26,30 +21,14 @@ export function save(key: string, value: unknown) {
 
 const trimSlash = (s: string) => s.replace(/\/+$/, "");
 
-/** Where the backend lives. Empty when an installed app hasn't been told yet. */
+/** Where the backend lives. Empty when a desktop app hasn't been told yet. */
 export function apiBase(): string {
-  if (!isInstalled) return location.origin;
+  if (!isDesktop) return location.origin;
   return trimSlash(load("server", "") || import.meta.env.VITE_API_BASE || "");
 }
 export function setApiBase(address: string) {
   const withScheme = /^https?:\/\//.test(address.trim()) ? address.trim() : `https://${address.trim()}`;
   save("server", trimSlash(new URL(withScheme).origin));
-}
-
-/** Keeps calls running while the phone is locked or another app is open. */
-interface VoiceServicePlugin {
-  start(options: { title: string }): Promise<void>;
-  stop(): Promise<void>;
-}
-const VoiceService = registerPlugin<VoiceServicePlugin>("VoiceService");
-
-export async function keepCallAlive(title: string | null) {
-  if (!isAndroidApp) return;
-  try {
-    await (title ? VoiceService.start({ title }) : VoiceService.stop());
-  } catch (err) {
-    console.warn("Voice service unavailable", err);
-  }
 }
 
 export async function openExternal(url: string) {

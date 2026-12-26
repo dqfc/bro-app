@@ -1,4 +1,4 @@
-// The desktop and mobile apps ship only the app itself, at the root, without
+// The desktop apps ship only the app itself, at the root, without
 // the landing page and docs.
 import { cpSync, rmSync } from "node:fs";
 import { join } from "node:path";

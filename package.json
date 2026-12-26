@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "workspaces": ["web", "worker", "desktop", "mobile"],
+  "workspaces": ["web", "worker", "desktop"],
   "scripts": {
     "dev": "npm run build -w web && npm run dev -w worker",
     "dev:web": "npm run dev -w web",

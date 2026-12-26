@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
-import { apiBase, isInstalled, setApiBase } from "../platform";
+import { apiBase, isDesktop, setApiBase } from "../platform";
 import { login } from "../socket";
 import { Button, ErrorText, Field, useAction } from "./kit";
 import { Logo } from "./Logo";
@@ -63,7 +63,7 @@ export function Auth({ link, onDone }: { link: AuthLink | null; onDone: () => vo
             Try again
           </Button>
         )}
-        {loading.error && isInstalled && <Button onClick={() => setBase("")}>Change server address</Button>}
+        {loading.error && isDesktop && <Button onClick={() => setBase("")}>Change server address</Button>}
       </Card>
     );
   }

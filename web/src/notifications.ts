@@ -1,13 +1,11 @@
 import type { Message } from "../../shared/protocol";
 import { api } from "./api";
-import { isAndroidApp, isDesktop, isMobileApp } from "./platform";
+import { isDesktop } from "./platform";
 import { channelMembers, findChannel, get, selectChannel, toast, useStore } from "./store";
 import { playMessage } from "./sounds";
 
 export const pushSupported = () =>
-  isMobileApp
-    ? isAndroidApp && import.meta.env.VITE_FCM === "1"
-    : !isDesktop && "serviceWorker" in navigator && "PushManager" in window && !!get().vapidPublicKey;
+  !isDesktop && "serviceWorker" in navigator && "PushManager" in window && !!get().vapidPublicKey;
 
 let webPushOn = false;
 
@@ -19,20 +17,6 @@ function keyBytes(b64: string) {
 /** Registers this device for push. `ask` may show the system prompt. */
 export async function enablePush(ask: boolean): Promise<boolean> {
   if (!pushSupported()) return false;
-  if (isAndroidApp) {
-    const { PushNotifications } = await import("@capacitor/push-notifications");
-    let { receive } = await PushNotifications.checkPermissions();
-    if (receive !== "granted" && ask) ({ receive } = await PushNotifications.requestPermissions());
-    if (receive !== "granted") return false;
-    await PushNotifications.removeAllListeners();
-    await PushNotifications.addListener("registration", (t) => void api("POST", "push", { kind: "fcm", data: t.value }));
-    await PushNotifications.addListener("pushNotificationActionPerformed", (e) => {
-      const id = (e.notification.data as { channelId?: string } | undefined)?.channelId;
-      if (id) selectChannel(id);
-    });
-    await PushNotifications.register();
-    return true;
-  }
   if (Notification.permission === "default" && ask) await Notification.requestPermission();
   if (Notification.permission !== "granted") return false;
   const reg = await navigator.serviceWorker.ready;
@@ -61,7 +45,7 @@ export async function askToNotify(): Promise<boolean> {
 }
 
 async function show(title: string, body: string, channelId: string) {
-  if (!get().prefs.desktopNotifications || isMobileApp) return;
+  if (!get().prefs.desktopNotifications) return;
   if (isDesktop) {
     const n = await import("@tauri-apps/plugin-notification");
     if (await n.isPermissionGranted()) n.sendNotification({ title, body });

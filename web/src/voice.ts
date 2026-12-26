@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import type { ClientOp, SignalData, VoiceState } from "../../shared/protocol";
 import { api, errorText } from "./api";
-import { isDesktop, keepCallAlive } from "./platform";
-import { channelTitle, findChannel, get as app, set as setApp, toast } from "./store";
+import { isDesktop } from "./platform";
+import { findChannel, get as app, set as setApp, toast } from "./store";
 import { audioContext, playJoin, playLeave, playMute, playUnmute } from "./sounds";
 
 /** Screen share cap. Change these two to allow a sharper picture. */
@@ -257,8 +257,6 @@ class VoiceManager {
       this.announceJoin();
       for (const v of app().voice) if (v.channelId === channelId) this.connect(v.connId);
       playJoin();
-      const ch = findChannel(channelId);
-      void keepCallAlive(ch ? channelTitle(ch) : "Voice call");
       void this.bindPushToTalk();
     } catch (err) {
       if (session !== this.session) return;
@@ -283,7 +281,6 @@ class VoiceManager {
     setUi({ channelId: null, joining: false, local: {}, remote: {}, connected: {}, speaking: {}, pttHeld: false });
     if (!wasIn) return;
     if (sound) playLeave();
-    void keepCallAlive(null);
     await this.unbindPushToTalk();
   }
 
