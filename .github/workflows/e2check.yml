@@ -23,7 +23,11 @@ jobs:
           const aws = new AwsClient({ accessKeyId: s.E2_ACCESS_KEY_ID.trim(), secretAccessKey: s.E2_SECRET_ACCESS_KEY.trim(), region: s.E2_REGION.trim(), service: "s3", retries: 0 });
           const url = `https://${host}/${s.E2_BUCKET.trim()}/check/${crypto.randomUUID()}`;
           const root = `https://${host}/${s.E2_BUCKET.trim()}`;
-          for (const q of ["", "/", "?list-type=2&max-keys=1", "?versions&max-keys=1"]) { const r = await fetch(root + q); const t = await r.text(); console.log("RESULT anyone lists", JSON.stringify(q), r.status, /<Code>(\w+)/.exec(t)?.[1] ?? "", "shows files:", /<Key>/.test(t)); }
-          const w = await fetch(url, { method: "PUT", body: "x" }); console.log("RESULT anyone writes", w.status); if (w.ok) await aws.fetch(url, { method: "DELETE" });
+          await aws.fetch(url, { method: "PUT", body: "0123456789" });
+          for (const [n, u] of [["file", url], ["missing file", url + "x"], ["list", root + "?list-type=2&max-keys=1"]]) {
+            const r = await fetch(u); const t = await r.text();
+            console.log("RESULT", n, r.status, r.headers.get("content-type"), r.headers.get("server"), t.length, "real contents:", t === "0123456789", "starts:", /<(\w+)/.exec(t)?.[1], /<title>([^<]{0,60})/.exec(t)?.[1]);
+          }
+          await aws.fetch(url, { method: "DELETE" });
           J
           node t.mjs
