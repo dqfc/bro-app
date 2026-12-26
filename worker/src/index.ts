@@ -1,7 +1,7 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
-import { e2Get, e2Put, fileHeaders, freeimagePut, hasE2, ImageHostError } from "./storage";
+import { e2Get, e2Put, fileHeaders, hasE2, ImageHostError, imageHostPut } from "./storage";
 
 export { Hub } from "./hub";
 
@@ -68,7 +68,7 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
   const rawType = (url.searchParams.get("type") ?? "").toLowerCase();
   const type = /^[a-z]+\/[\w.+-]+$/.test(rawType) ? rawType : "application/octet-stream";
   const useImageHost =
-    !!env.FREEIMAGE_API_KEY && IMAGE_HOST_TYPES.includes(type) && url.searchParams.get("store") !== "e2";
+    !!env.IMGFLY_API_KEY && IMAGE_HOST_TYPES.includes(type) && url.searchParams.get("store") !== "e2";
   if (!useImageHost && !hasE2(env)) throw new HttpError(503, "File storage isn't set up yet");
 
   const begun = await hub.beginUpload(token, {
@@ -77,13 +77,13 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
     size,
     width: positiveInt(url.searchParams.get("w")),
     height: positiveInt(url.searchParams.get("h")),
-    store: useImageHost ? "freeimage" : "e2",
+    store: useImageHost ? "image_host" : "e2",
   });
   if ("error" in begun) throw new HttpError(begun.status, begun.error);
 
   try {
     if (!begun.key) {
-      const hosted = await freeimagePut(env, name, type, request.body, size);
+      const hosted = await imageHostPut(env, name, type, request.body, size);
       return json(await hub.finishUpload(begun.id, hosted.url, hosted.thumbUrl));
     }
     await e2Put(env, begun.key, request.body, size, type);

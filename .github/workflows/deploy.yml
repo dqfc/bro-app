@@ -30,7 +30,7 @@ jobs:
         run: node scripts/worker-secrets.mjs "$RUNNER_TEMP/secrets.json"
         env:
           OWNER_SETUP_CODE: ${{ secrets.OWNER_SETUP_CODE }}
-          FREEIMAGE_API_KEY: ${{ secrets.FREEIMAGE_API_KEY }}
+          IMGFLY_API_KEY: ${{ secrets.IMGFLY_API_KEY }}
           E2_ENDPOINT: ${{ secrets.E2_ENDPOINT }}
           E2_REGION: ${{ secrets.E2_REGION }}
           E2_BUCKET: ${{ secrets.E2_BUCKET }}

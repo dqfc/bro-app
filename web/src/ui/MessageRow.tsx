@@ -78,7 +78,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
       kind: "confirm",
       title: "Delete this message?",
       body: m.attachments.some((a) => !a.url.startsWith("/api/"))
-        ? "It'll be gone for everyone here. The image itself may stay on freeimage.host for anyone who has its link."
+        ? "It'll be gone for everyone here. The image itself may stay on the image host for anyone who has its link."
         : "It'll be gone for everyone.",
       action: "Delete message",
       run: () => api("DELETE", path),

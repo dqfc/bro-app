@@ -442,7 +442,7 @@ private fun Options(m: Message) {
             val hosted = m.attachments.any { !it.url.startsWith("/api/") }
             Store.ask(
                 "Delete this message?",
-                if (hosted) "It'll be gone for everyone here. The image itself may stay on freeimage.host for anyone who has its link." else "It'll be gone for everyone.",
+                if (hosted) "It'll be gone for everyone here. The image itself may stay on the image host for anyone who has its link." else "It'll be gone for everyone.",
                 "Delete message",
             ) {
                 Api.raw("DELETE", path)

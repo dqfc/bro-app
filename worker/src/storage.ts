@@ -76,8 +76,10 @@ export class ImageHostError extends HttpError {
   }
 }
 
-/** Streams an image to freeimage.host as multipart form data. */
-export async function freeimagePut(
+export const IMAGE_HOST = "imgfly.me";
+
+/** Streams an image to the image host as multipart form data. */
+export async function imageHostPut(
   env: Env,
   name: string,
   type: string,
@@ -90,7 +92,7 @@ export async function freeimagePut(
   const field = (k: string, v: string) =>
     `--${boundary}\r\ncontent-disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`;
   const head = enc.encode(
-    field("key", env.FREEIMAGE_API_KEY!.trim()) +
+    field("key", env.IMGFLY_API_KEY!.trim()) +
       field("action", "upload") +
       field("format", "json") +
       `--${boundary}\r\ncontent-disposition: form-data; name="source"; filename="${safeName}"\r\n` +
@@ -110,11 +112,11 @@ export async function freeimagePut(
   })();
   pump.catch(() => {});
 
-  const res = await fetch("https://freeimage.host/api/1/upload", {
+  const res = await fetch(`https://${IMAGE_HOST}/api/1/upload`, {
     method: "POST",
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
     body: fixed.readable,
-    // It answers people it has banned with a redirect to a huge file.
+    // A redirect means it was turned away, so there's nothing to follow.
     redirect: "manual",
   });
   const text = await res.text();
@@ -126,7 +128,7 @@ export async function freeimagePut(
   }
   const url = parsed.image?.url;
   if (!res.ok || !url || !/^https:\/\//.test(url)) {
-    console.error("freeimage.host upload failed", res.status, text.slice(0, 300));
+    console.error(`${IMAGE_HOST} upload failed`, res.status, text.slice(0, 300));
     // 100 is a bad key and 103 is a ban. A redirect lands on a page that isn't JSON.
     const { code, message } = parsed.error ?? {};
     const refused = code === 100 || code === 103 || (res.status >= 300 && res.status < 400);

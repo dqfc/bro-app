@@ -7,7 +7,7 @@ export interface Env {
   E2_LIMIT_GB?: string;
   OWNER_SETUP_CODE?: string;
 
-  FREEIMAGE_API_KEY?: string;
+  IMGFLY_API_KEY?: string;
   E2_ENDPOINT?: string;
   E2_REGION?: string;
   E2_BUCKET?: string;

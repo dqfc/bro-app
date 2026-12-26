@@ -44,6 +44,20 @@ await Promise.all([
     }
   }),
 
+  service("Images", ["IMGFLY_API_KEY"], async () => {
+    const form = new FormData();
+    form.set("key", s.IMGFLY_API_KEY);
+    form.set("action", "upload");
+    form.set("format", "json");
+    form.set("expiration", "PT5M");
+    form.set("source", new File([readFileSync("web/public/icon-192.png")], "check.png", { type: "image/png" }));
+    const res = await fetch("https://imgfly.me/api/1/upload", { method: "POST", body: form, redirect: "manual" });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`imgfly.me returned ${res.status} ${text.slice(0, 200)}`);
+    const image = await fetch(JSON.parse(text).image.url);
+    if (!image.ok) throw new Error(`the image came back as ${image.status}`);
+  }),
+
   service("Call relay", ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"], async () => {
     const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${s.TURN_KEY_ID}/credentials/generate-ice-servers`, {
       method: "POST",
