@@ -47,6 +47,9 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
 
+      - name: Try each service
+        run: node scripts/check-services.mjs "$RUNNER_TEMP/secrets.json"
+
       - name: Deploy to Cloudflare
         working-directory: worker
         run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets.json"

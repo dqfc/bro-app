@@ -1,0 +1,61 @@
+// Tries each service with the saved secrets, so a wrong one shows up in the
+// deploy instead of the first time someone sends a file. Changes nothing.
+import { readFileSync } from "node:fs";
+import tls from "node:tls";
+import { AwsClient } from "aws4fetch";
+
+const s = JSON.parse(readFileSync(process.argv[2], "utf8"));
+
+/** Runs `check` if every named secret is set. */
+async function service(name, needs, check) {
+  const missing = needs.filter((n) => !s[n]);
+  if (missing.length === needs.length) return console.log(`${name}: not set up`);
+  if (missing.length) return console.log(`::warning::${name} won't work: ${missing.join(" and ")} isn't set`);
+  try {
+    await check();
+    console.log(`${name}: working`);
+  } catch (err) {
+    console.log(`::warning::${name} won't work: ${String(err.message).replace(/\s+/g, " ").slice(0, 300)}`);
+  }
+}
+
+await service("File storage", ["E2_ENDPOINT", "E2_REGION", "E2_BUCKET", "E2_ACCESS_KEY_ID", "E2_SECRET_ACCESS_KEY"], async () => {
+  const aws = new AwsClient({ accessKeyId: s.E2_ACCESS_KEY_ID, secretAccessKey: s.E2_SECRET_ACCESS_KEY, region: s.E2_REGION, service: "s3", retries: 0 });
+  const host = s.E2_ENDPOINT.replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const res = await aws.fetch(`https://${host}/${s.E2_BUCKET}?list-type=2&max-keys=1`);
+  if (!res.ok) throw new Error(`${res.status} ${/<Message>([^<]*)/.exec(await res.text())?.[1] ?? ""}`);
+});
+
+await service("Call relay", ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"], async () => {
+  const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${s.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${s.TURN_KEY_API_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ ttl: 60 }),
+  });
+  if (!res.ok) throw new Error(`Cloudflare returned ${res.status}`);
+});
+
+await service("Email", ["SMTP_SERVER", "SMTP_EMAIL", "SMTP_PASSWORD"], async () => {
+  const [host, port] = s.SMTP_SERVER.replace(/^[a-z]+:\/\//i, "").replace(/\/+$/, "").split(":");
+  if (port && port !== "465") return console.log("Email: only port 465 is checked here");
+  await new Promise((ok, no) => {
+    const socket = tls.connect({ host, port: 465, servername: host });
+    socket.setTimeout(15_000, () => socket.destroy(new Error(`${host} didn't answer`)));
+    const say = [
+      "EHLO bro-app",
+      "AUTH LOGIN",
+      Buffer.from(s.SMTP_EMAIL).toString("base64"),
+      Buffer.from(s.SMTP_PASSWORD).toString("base64"),
+    ];
+    let buffer = "";
+    socket.on("error", no).on("data", (d) => {
+      buffer += d;
+      if (!/^\d{3} .*\r\n$/m.test(buffer)) return;
+      const reply = buffer.trim().split("\r\n").at(-1);
+      buffer = "";
+      if (/^[45]/.test(reply)) no(new Error(reply)), socket.destroy();
+      else if (say.length) socket.write(`${say.shift()}\r\n`);
+      else socket.end("QUIT\r\n"), ok();
+    });
+  });
+});

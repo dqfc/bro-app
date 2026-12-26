@@ -3,6 +3,11 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, such as v0.1.1
+        required: true
 
 permissions:
   contents: read
@@ -11,13 +16,13 @@ jobs:
   desktop:
     uses: ./.github/workflows/desktop.yml
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ inputs.version || github.ref_name }}
     secrets: inherit
 
   mobile:
     uses: ./.github/workflows/mobile.yml
     with:
-      version: ${{ github.ref_name }}
+      version: ${{ inputs.version || github.ref_name }}
     secrets: inherit
 
   publish:
@@ -34,7 +39,8 @@ jobs:
       - name: Publish
         run: |
           ls -lh files
-          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Bro app ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release create "$VERSION" files/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Bro app ${VERSION#v}" --generate-notes
         env:
+          VERSION: ${{ inputs.version || github.ref_name }}
           GH_TOKEN: ${{ github.token }}

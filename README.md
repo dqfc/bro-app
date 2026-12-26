@@ -17,11 +17,7 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 3. Open that address, choose **Open app**, and create the first account with your `OWNER_SETUP_CODE`. That account owns the app.
 4. Invite people from your server's menu. Accounts can only be made with an invite.
 
-To publish the installable apps, push a version tag. The **Release** workflow builds all of them, and the landing page links to the newest release.
-
-```bash
-git tag v0.1.1 && git push origin v0.1.1
-```
+To publish the installable apps, open **Actions → Release → Run workflow** and enter a version such as `v0.1.1`. Pushing a tag with that name works too. It builds every app, and the landing page links to the newest release.
 
 ## Secrets
 
