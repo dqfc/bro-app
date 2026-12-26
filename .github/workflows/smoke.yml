@@ -1,7 +1,7 @@
 name: Launch check
 on:
   push:
-    paths: [".github/smoke/**", ".github/workflows/smoke.yml"]
+    paths: ["mobile/android/app/src/**", ".github/smoke/**", ".github/workflows/smoke.yml"]
 permissions:
   contents: read
 jobs:
