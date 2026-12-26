@@ -49,14 +49,18 @@ jobs:
         uses: actions/upload-artifact@v7
         with: { name: android-shots, path: shots }
   ios:
-    name: iOS launch
+    name: iOS launch ${{ matrix.on }}
+    strategy: { fail-fast: false, matrix: { on: [macos-latest, macos-15-intel] } }
     if: contains(github.event.head_commit.message, 'iPhone')
-    runs-on: macos-latest
-    timeout-minutes: 40
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
+      - name: Use the newest Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9.]*.app | sort -V | tail -1)"; xcodebuild -version; xcrun simctl list runtimes
       - name: Build
         run: |
           bash .github/smoke/server.sh & a=$!
@@ -97,4 +101,4 @@ jobs:
           cp "$RUNNER_TEMP/peer.log" "$RUNNER_TEMP/screen.log" ../../shots/; cp ~/Library/Logs/DiagnosticReports/Bro* ../../shots/ 2>/dev/null; exit $s
       - if: always()
         uses: actions/upload-artifact@v7
-        with: { name: ios-shots, path: shots }
+        with: { name: "ios-shots-${{ matrix.on }}", path: shots }
