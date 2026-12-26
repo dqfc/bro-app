@@ -24,7 +24,7 @@ jobs:
           cat > go.sh <<'X'
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -q >/dev/null
-          apt-get install -yq --no-install-recommends /w/out/BroApp-Linux.deb xvfb xauth dbus imagemagick x11-apps procps ca-certificates fonts-dejavu-core >/tmp/i.log 2>&1 || tail -20 /tmp/i.log
+          apt-get install -yq --no-install-recommends /w/out/BroApp-Linux.deb xvfb xauth dbus python3 imagemagick x11-apps procps ca-certificates fonts-dejavu-core >/tmp/i.log 2>&1 || tail -20 /tmp/i.log
           dpkg -l | awk '/webkit2gtk|libgtk-3-0|gstreamer1.0-plug/{print $2,$3}'
           shot() { # name, env...
             name=$1; shift
@@ -36,13 +36,17 @@ jobs:
             echo "### $name: 12s $(identify -format %k /w/pics/$name-12.png) colors, 25s $(identify -format %k /w/pics/$name-25.png) colors"
             grep -v "xdg-desktop-portal\|^$\|dbus-daemon" /w/pics/$name.log | tail -25
           }
-          mb=$(find /usr/lib -name MiniBrowser | grep 4.1 | head -1); echo "mb=$mb"
-          shot asis LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 CMD=bro-app
-          shot plain CMD=bro-app
-          shot nodmabuf WEBKIT_DISABLE_DMABUF_RENDERER=1 CMD=bro-app
-          [ -n "$mb" ] && shot mini WEBKIT_DISABLE_COMPOSITING_MODE=1 CMD="$mb --enable-write-console-messages-to-stdout=true https://bro-app.adsmopaiv.workers.dev/app/"
+          mb=$(find /usr/lib -name MiniBrowser | grep 4.1 | head -1)
+          Q="const c={codec:'avc1.42e01f',width:640,height:360,bitrate:1e6,framerate:30,latencyMode:'realtime',avc:{format:'annexb'}};const v={codec:'vp8',width:640,height:360,bitrate:1e6,framerate:30};VideoEncoder.isConfigSupported(c).then(r=>{console.log('h264 enc '+r.supported);return VideoEncoder.isConfigSupported(v)}).then(r=>{console.log('vp8 enc '+r.supported);return VideoDecoder.isConfigSupported({codec:'vp8'})}).then(r=>console.log('vp8 dec '+r.supported)).catch(e=>console.log('err '+e));"
+          echo "<body>x<script>console.log('start');$Q</script>" > /tmp/bare.html
+          echo "<body>x<script>console.log('start '+document.createElement('video').canPlayType('video/mp4'));$Q</script>" > /tmp/fixed.html
+          cd /tmp; (command -v python3 >/dev/null || apt-get install -yq --no-install-recommends python3 >/dev/null 2>&1); python3 -m http.server 8123 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 2
+          for t in bare fixed; do
+            echo "### $t"
+            timeout 9 xvfb-run -a dbus-run-session -- $mb --enable-write-console-messages-to-stdout=true http://127.0.0.1:8123/$t.html 2>&1 | grep -E "CONSOLE|Bail|crash" | cut -c1-200
+          done
           X
-          mkdir pics; docker run --rm --shm-size=1g -v "$PWD:/w" "$IMAGE" bash /w/go.sh
+          mkdir pics; touch pics/x; docker run --rm --shm-size=1g -v "$PWD:/w" "$IMAGE" bash /w/go.sh
           echo "N=$(echo "$IMAGE" | tr ':' '-')" >> "$GITHUB_ENV"
         env:
           IMAGE: ${{ matrix.image }}
