@@ -10,22 +10,26 @@ struct GifPicture<Fallback: View>: View {
     var fill = true
     @ViewBuilder var fallback: (_ failed: Bool) -> Fallback
     @State private var file: URL?
+    @State private var still: UIImage?
     @State private var broken = false
-    @State private var showing = false
 
     var body: some View {
         if let video, !broken {
             ZStack {
-                fallback(false)
-                if let file { Loop(file: file, fill: fill, playing: showing) { broken = true } }
+                // Stays behind the video, so there's always something to see.
+                if let still = still ?? LoopFiles.shared.ready(video) {
+                    Image(uiImage: still).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+                } else {
+                    fallback(false)
+                }
+                if let file { Loop(file: file, fill: fill) { broken = true } }
             }
-            .onAppear { showing = true }
-            .onDisappear { showing = false }
             .task(id: video) {
-                guard file == nil else { return }
                 let got = await LoopFiles.shared.get(video)
                 if Task.isCancelled { return }
-                if let got { file = got } else { broken = true }
+                guard let got else { return broken = true }
+                file = got
+                still = await LoopFiles.shared.still(video, got)
             }
         } else {
             RemoteImage(url: url, fill: fill, fallback: fallback)
@@ -38,11 +42,13 @@ struct GifPicture<Fallback: View>: View {
 private final class LoopFiles {
     static let shared = LoopFiles()
     private var loading: [String: Task<URL?, Never>] = [:]
+    private let stills = NSCache<NSString, UIImage>()
     private let folder: URL
 
     private init() {
         folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("gifs")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        stills.countLimit = 60
         let folder = self.folder
         Task.detached(priority: .background) {
             let old = Date.now.addingTimeInterval(-7 * 86400)
@@ -51,6 +57,19 @@ private final class LoopFiles {
                 if let made, made < old { try? FileManager.default.removeItem(at: file) }
             }
         }
+    }
+
+    func ready(_ link: String) -> UIImage? { stills.object(forKey: link as NSString) }
+
+    /** The first moment of a video. */
+    func still(_ link: String, _ file: URL) async -> UIImage? {
+        if let got = ready(link) { return got }
+        let maker = AVAssetImageGenerator(asset: AVURLAsset(url: file))
+        maker.appliesPreferredTrackTransform = true
+        guard let frame = try? await maker.image(at: .zero).image else { return nil }
+        let image = UIImage(cgImage: frame)
+        stills.setObject(image, forKey: link as NSString)
+        return image
     }
 
     func get(_ link: String) async -> URL? {
@@ -81,72 +100,78 @@ private final class LoopFiles {
 private struct Loop: UIViewRepresentable {
     var file: URL
     var fill: Bool
-    var playing: Bool
     var failed: () -> Void
 
     func makeUIView(context: Context) -> LoopView { LoopView(file, fill: fill) }
-
-    func updateUIView(_ view: LoopView, context: Context) {
-        view.failed = failed
-        view.wanted = playing
-    }
-
+    func updateUIView(_ view: LoopView, context: Context) { view.failed = failed }
     static func dismantleUIView(_ view: LoopView, coordinator: ()) { view.stop() }
 }
 
+/** Plays only while it's on screen, and starts afresh each time it comes back. */
 private final class LoopView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
 
     var failed: () -> Void = {}
-    var wanted = false { didSet { if wanted != oldValue { update() } } }
-    private let player: AVQueuePlayer
-    private let looper: AVPlayerLooper
-    private var watching: [NSKeyValueObservation] = []
+    private let file: URL
+    private var player: AVPlayer?
+    private var watching: NSKeyValueObservation?
 
     init(_ file: URL, fill: Bool) {
-        let player = AVQueuePlayer()
-        self.player = player
-        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: file))
+        self.file = file
         super.init(frame: .zero)
         isUserInteractionEnabled = false
-        player.isMuted = true
-        player.preventsDisplaySleepDuringVideoPlayback = false
-        player.allowsExternalPlayback = false
-        let layer = self.layer as! AVPlayerLayer
-        layer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
-        layer.player = player
-        watching = [
-            looper.observe(\.status, options: .initial) { [weak self] looper, _ in
-                if looper.status == .failed { DispatchQueue.main.async { self?.failed() } }
-            },
-            player.observe(\.currentItem?.status) { [weak self] player, _ in
-                if player.currentItem?.status == .failed { DispatchQueue.main.async { self?.failed() } }
-            },
-        ]
+        (layer as! AVPlayerLayer).videoGravity = fill ? .resizeAspectFill : .resizeAspect
+        let center = NotificationCenter.default
         // iOS pauses videos when you leave the app.
-        NotificationCenter.default.addObserver(self, selector: #selector(update), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(restart), name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("Not used") }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        update()
+        if window == nil { stop() } else if player == nil { start() }
     }
 
-    @objc private func update() {
-        if wanted && window != nil {
-            // Keeps other apps' music playing.
-            if player.rate == 0 { Sounds.shared.useAppSession() }
-            player.play()
-        } else {
-            player.pause()
+    private func start() {
+        // Keeps other apps' music playing.
+        Sounds.shared.useAppSession()
+        let item = AVPlayerItem(url: file)
+        let player = AVPlayer(playerItem: item)
+        player.isMuted = true
+        player.actionAtItemEnd = .none
+        player.preventsDisplaySleepDuringVideoPlayback = false
+        player.allowsExternalPlayback = false
+        watching = item.observe(\.status) { [weak self] item, _ in
+            if item.status == .failed { DispatchQueue.main.async { self?.failed() } }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(again), name: AVPlayerItem.didPlayToEndTimeNotification, object: item)
+        (layer as! AVPlayerLayer).player = player
+        self.player = player
+        player.play()
     }
 
     func stop() {
-        watching = []
-        looper.disableLooping()
-        player.removeAllItems()
+        guard let player else { return }
+        NotificationCenter.default.removeObserver(self, name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem)
+        watching = nil
+        player.pause()
+        (layer as! AVPlayerLayer).player = nil
+        self.player = nil
+    }
+
+    @objc private func again() {
+        player?.seek(to: .zero)
+        player?.play()
+    }
+
+    @objc private func resume() { player?.play() }
+
+    @objc private func restart() {
+        DispatchQueue.main.async { [self] in
+            stop()
+            if window != nil { start() }
+        }
     }
 }
