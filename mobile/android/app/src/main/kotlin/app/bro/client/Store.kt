@@ -38,6 +38,7 @@ sealed interface Sheet {
     data object Settings : Sheet
     data class Profile(val id: String) : Sheet
     data object NewDm : Sheet
+    data class AddPeople(val id: String) : Sheet
     data class Options(val message: Message) : Sheet
     data class React(val message: Message) : Sheet
     data class Pins(val channelId: String) : Sheet

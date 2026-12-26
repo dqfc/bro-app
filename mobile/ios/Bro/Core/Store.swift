@@ -43,6 +43,7 @@ enum Sheet: Identifiable, Hashable {
     case settings
     case profile(String)
     case newDm
+    case addPeople(String)
     case message(Message)
     case react(Message)
     case forward(Message)

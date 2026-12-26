@@ -25,6 +25,7 @@ struct SheetContent: View {
         case .settings: SettingsView()
         case .profile(let id): if let user = store.users[id] { ProfileView(user: user) }
         case .newDm: NewDm()
+        case .addPeople(let id): if let group = store.channel(id) { NewDm(group: group) }
         case .message(let message): MessageOptions(message: message)
         case .react(let message): EmojiPicker(title: "Add reaction") { store.react(message, $0) }
         case .file(let attachment, let message): FileOptions(attachment: attachment, message: message)
@@ -512,7 +513,9 @@ private struct ProfileView: View {
     }
 }
 
+/** Starts a conversation, or adds people to a group. */
 private struct NewDm: View {
+    var group: Channel?
     @State private var store = Store.shared
     @State private var picked: Set<String> = []
     @State private var query = ""
@@ -520,13 +523,14 @@ private struct NewDm: View {
 
     var body: some View {
         let people = store.users.values
-            .filter { $0.id != store.me?.id && !$0.disabled }
+            .filter { $0.id != store.me?.id && !$0.disabled && group?.memberIds?.contains($0.id) != true }
             .filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) || $0.username.localizedCaseInsensitiveContains(query) }
             .sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
         List {
             if let error = action.error { ErrorText(error) }
+            if group != nil && !people.isEmpty { Text("They'll be able to read earlier messages.").font(.footnote).foregroundStyle(Color.soft) }
             if people.isEmpty {
-                Text(query.isEmpty ? "Nobody else has joined yet. Invite someone to your server first." : "Nobody matches \"\(query)\".").foregroundStyle(Color.soft)
+                Text(query.isEmpty ? (group == nil ? "Nobody else has joined yet. Invite someone to your server first." : "Everyone's already here.") : "Nobody matches \"\(query)\".").foregroundStyle(Color.soft)
             }
             ForEach(people) { user in
                 Button { if picked.contains(user.id) { picked.remove(user.id) } else { picked.insert(user.id) } } label: {
@@ -539,10 +543,16 @@ private struct NewDm: View {
             }
         }
         .searchable(text: $query, prompt: "Find people")
-        .titled("New message")
+        .titled(group == nil ? "New message" : "Add people")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(picked.count > 1 ? "Start group" : "Message") { action.run { try await store.openDm(Array(picked)) } }
+                Button(group != nil ? "Add" : picked.count > 1 ? "Start group" : "Message") {
+                    action.run {
+                        guard let group else { return try await store.openDm(Array(picked)) }
+                        try await Api.raw("POST", "channels/\(group.id)/members", ["userIds": Array(picked)])
+                        store.sheet = nil
+                    }
+                }
                     .disabled(picked.isEmpty || action.busy)
             }
         }

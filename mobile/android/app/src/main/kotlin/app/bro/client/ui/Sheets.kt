@@ -93,6 +93,7 @@ fun SheetContent(sheet: Sheet, close: () -> Unit) {
         Sheet.Settings -> SettingsScreen(close)
         is Sheet.Profile -> Store.users[sheet.id]?.let { Panel("Profile", close) { Profile(it) } }
         Sheet.NewDm -> NewDm(close)
+        is Sheet.AddPeople -> Store.channel(sheet.id)?.let { NewDm(close, it) }
         is Sheet.Options -> Panel("Message", close) { Options(sheet.message) }
         is Sheet.React -> EmojiPicker("Add reaction", close) { Store.react(sheet.message, it) }
         is Sheet.Emoji -> EmojiPicker("Emoji", close) { Store.pickedEmoji = it }
@@ -411,24 +412,34 @@ private fun ProfileActions(user: User, mine: Boolean, friend: FriendState?, shar
     }
 }
 
+/** Starts a conversation, or adds people to a group. */
 @Composable
-private fun NewDm(close: () -> Unit) {
+private fun NewDm(close: () -> Unit, group: Channel? = null) {
     val picked = remember { mutableStateListOf<String>() }
     var query by remember { mutableStateOf("") }
     val action = rememberAction()
-    val people = with(Store) { users.values.filter { it.id != me?.id && !it.disabled }.byName() }
+    val people = with(Store) { users.values.filter { it.id != me?.id && !it.disabled && it.id !in group?.memberIds.orEmpty() }.byName() }
         .filter { query.isBlank() || it.displayName.contains(query.trim(), true) || it.username.contains(query.trim(), true) }
     Column(Modifier.fillMaxSize()) {
-        TopBar("New message", close, close = true) {
-            SmallButton(if (picked.size > 1) "Start group" else "Message", strong = true, enabled = picked.isNotEmpty() && !action.busy) { action.run { Store.openDm(picked.toList()) } }
+        TopBar(if (group == null) "New message" else "Add people", close, close = true) {
+            SmallButton(if (group != null) "Add" else if (picked.size > 1) "Start group" else "Message", strong = true, enabled = picked.isNotEmpty() && !action.busy) {
+                action.run {
+                    if (group == null) Store.openDm(picked.toList())
+                    else {
+                        Api.raw("POST", "channels/${group.id}/members", obj("userIds" to picked.toList()))
+                        Store.sheet = null
+                    }
+                }
+            }
         }
         Column(Modifier.padding(14.dp, 10.dp), Arrangement.spacedBy(8.dp)) {
             Field(query, { query = it }, "Find people", plain = true)
+            if (group != null && people.isNotEmpty()) Soft("They'll be able to read earlier messages.", size = 13)
             ErrorText(action.error)
         }
         LazyColumn(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             if (people.isEmpty()) item {
-                Soft(if (query.isBlank()) "Nobody else has joined yet. Invite someone to your server first." else "Nobody matches \"$query\".", Modifier.padding(8.dp), 15)
+                Soft(if (query.isBlank()) (if (group == null) "Nobody else has joined yet. Invite someone to your server first." else "Everyone's already here.") else "Nobody matches \"$query\".", Modifier.padding(8.dp), 15)
             }
             items(people, { it.id }) { user ->
                 val on = user.id in picked

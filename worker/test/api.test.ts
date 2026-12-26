@@ -602,6 +602,39 @@ describe("groups", () => {
 
     const pair = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
     expect((await call("PATCH", `channels/${pair.id}`, { name: "Us" }, sam)).status).toBe(400);
+    expect((await call("POST", `channels/${pair.id}/members`, { userIds: [id(kimWs)] }, sam)).status).toBe(400);
+  });
+
+  it("lets anyone in a group add people, and says so", async () => {
+    const { code } = (await call("POST", `servers/${server.id}/invites`, {}, owner)).data;
+    const join = async (username: string) =>
+      (await call("POST", "auth/register", { invite: code, username, displayName: username.toUpperCase(), password: "password123" })).data.token as string;
+    const ann = await new Client(await join("ann")).open();
+    const benToken = await join("ben");
+    const ben = await new Client(benToken).open();
+    const group = (await call("POST", "dms", { userIds: [id(samWs), id(ann)] }, owner)).data as Channel;
+    await call("POST", `channels/${group.id}/messages`, { content: "before Ben" }, owner);
+    expect((await call("GET", `channels/${group.id}`, undefined, benToken)).status).toBe(404);
+
+    expect((await call("POST", `channels/${group.id}/members`, { userIds: [id(ben), id(ann)] }, sam)).status).toBe(200);
+    const seen = await ben.next("dm_upsert", (e) => e.d.id === group.id);
+    expect(seen.d.memberIds).toHaveLength(4);
+    const said = await ben.next("message_create", (e) => e.d.channelId === group.id);
+    expect(said.d).toMatchObject({ system: "add", authorId: id(samWs), content: "added BEN to the group" });
+    // Only the announcement is new to them.
+    const again = await new Client(benToken).open();
+    expect(again.ready.reads.find((r) => r.channelId === group.id)?.mentionCount).toBe(1);
+    again.close();
+
+    // The same people get this group back, and the original three can start another.
+    expect((await call("POST", "dms", { userIds: [id(samWs), id(ann), id(ben)] }, owner)).data.id).toBe(group.id);
+    const other = (await call("POST", "dms", { userIds: [id(samWs), id(ann)] }, owner)).data as Channel;
+    expect(other.id).not.toBe(group.id);
+    expect((await call("POST", `channels/${other.id}/members`, { userIds: [id(ben)] }, owner)).status).toBe(200);
+    expect((await call("POST", `channels/${other.id}/members`, { userIds: [id(ben)] }, owner)).status).toBe(400);
+    expect((await call("POST", "dms", { userIds: [id(samWs), id(ann), id(ben)] }, owner)).data.id).toBe(group.id);
+    ann.close();
+    ben.close();
   });
 });
 

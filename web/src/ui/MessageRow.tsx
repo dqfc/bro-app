@@ -1,4 +1,4 @@
-import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus, UserPlus } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
@@ -112,7 +112,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
     >
       <CornerUpLeft className="swipe-hint" aria-hidden />
       {!m.system && (m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
-      <div className="gutter">{m.system === "pin" ? <Pin aria-hidden /> : m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
+      <div className="gutter">{m.system === "pin" ? <Pin aria-hidden /> : m.system === "add" ? <UserPlus aria-hidden /> : m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
       <div className="msg-main">
         {m.system && (
           <p>

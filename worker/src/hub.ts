@@ -690,7 +690,7 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** Adds a line about something that happened. Nobody gets a notification for it. */
-  private announce(ch: ChannelRow, userId: string, system: "join" | "pin", text: string, about: number | null = null) {
+  private announce(ch: ChannelRow, userId: string, system: "join" | "pin" | "add", text: string, about: number | null = null) {
     const id = Number(
       this.one(
         "INSERT INTO messages (channel_id, author_id, content, created_at, system, reply_to) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
@@ -1073,6 +1073,8 @@ export class Hub extends DurableObject<Env> {
         return json({ ok: true });
       case "GET ":
         return json(this.toChannel(ch));
+      case "POST members":
+        return this.addToGroup(c, ch);
       case "POST webhooks":
         return this.createWebhook(c, ch);
       case "GET messages":
@@ -1296,6 +1298,34 @@ export class Hub extends DurableObject<Env> {
     for (const userId of ids) this.run("INSERT INTO dm_members VALUES (?, ?)", id, userId);
     this.pushDm(id);
     return json(this.toChannel(this.one<ChannelRow>("SELECT * FROM channels WHERE id = ?", id)!));
+  }
+
+  private addToGroup({ user, body }: Ctx, ch: ChannelRow): Response {
+    const before = this.audience(ch);
+    if (ch.type !== "dm" || before.length <= 2) throw new HttpError(400, "You can only add people to group chats");
+    const raw = Array.isArray(body.userIds) ? body.userIds : [];
+    const ids = [...new Set(raw.filter((x): x is string => typeof x === "string" && !before.includes(x)))];
+    if (!ids.length) throw new HttpError(400, "Pick someone who isn't in the group yet");
+    if (before.length + ids.length > 10) throw new HttpError(400, "Group chats can have up to 10 people");
+    const added = ids.map((id) => this.getUser(id));
+    if (added.some((u) => u.disabled)) throw new HttpError(400, "That account is turned off");
+    // Earlier messages count as read, so nobody joins to a wall of unreads.
+    for (const id of ids) {
+      this.run("INSERT INTO dm_members VALUES (?, ?)", ch.id, id);
+      this.setRead(id, ch.id, ch.last_message_id);
+    }
+    // The key finds a chat by who's in it. If these people already have one, that one keeps it.
+    const key = [...before, ...ids].sort().join(",");
+    const taken = this.one("SELECT 1 AS x FROM channels WHERE dm_key = ?", key);
+    this.run("UPDATE channels SET dm_key = ? WHERE id = ?", taken ? null : key, ch.id);
+    this.pushDm(ch.id);
+    // Lets them see a call that's already going.
+    for (const { conn } of this.conns()) {
+      if (conn.voice?.channelId === ch.id) this.broadcast(ids, { t: "voice_state", d: toVoice(conn) });
+    }
+    const names = new Intl.ListFormat("en").format(added.map((u) => u.display_name));
+    this.announce(ch, user.id, "add", `added ${names} to the group`);
+    return json({ ok: true });
   }
 
   private pushDm(id: string) {

@@ -233,7 +233,7 @@ The server runs on a free plan with 100,000 requests a day for everyone, so list
 
 Message IDs are numbers that go up over time. Every other ID is a string. Times are in milliseconds. When a webhook wrote the message, `webhook` holds the `name` and `avatarUrl` it used.
 
-When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. `system` is `null` on every other message.
+When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. Adding people to a group chat adds one with `system` set to `"add"`, from whoever added them. `system` is `null` on every other message.
 
 A forwarded message has `forwarded` set to the `authorId` and `name` of whoever first wrote it. `authorId` is `null` if that was a webhook.
 
@@ -281,6 +281,7 @@ An attachment's `url` is either a full address, or a path starting with `/api/fi
 | `GET channels/:id` | One channel |
 | `POST servers/:id/channels` | Create one. Takes `name`, `type` (`text` or `voice`) and `topic`. Needs an admin. |
 | `PATCH channels/:id` | Change `name` or `topic`. Needs an admin. In a group chat, anyone in it can change `name` or `iconFileId` (an uploaded image's ID). |
+| `POST channels/:id/members` | Add people to a group chat. Takes `userIds`, a list. A group can have up to 10 people. |
 | `DELETE channels/:id` | Delete it and everything in it. Needs an admin. |
 | `POST dms` | Open a direct message. Takes `userIds`, a list. Returns the channel. |
 | `POST channels/:id/webhooks` | Create a webhook. Takes `name` and `avatarUrl`. Needs an admin. |

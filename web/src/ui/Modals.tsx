@@ -27,7 +27,7 @@ export function Modals() {
 
 function Current({ modal }: { modal: Modal }) {
   const server = useStore((s) => ("serverId" in modal ? s.servers.find((x) => x.id === modal.serverId) : undefined));
-  const channel = useStore((s) => (modal.kind === "edit-channel" ? findChannel(modal.channelId, s) : null));
+  const channel = useStore((s) => ("channelId" in modal ? findChannel(modal.channelId, s) : null));
   const user = useStore((s) => (modal.kind === "profile" ? s.users[modal.userId] : undefined));
   switch (modal.kind) {
     case "add-server":
@@ -48,6 +48,8 @@ function Current({ modal }: { modal: Modal }) {
       return user ? <Profile user={user} /> : null;
     case "new-dm":
       return <NewDm />;
+    case "add-people":
+      return channel ? <NewDm group={channel} /> : null;
     case "forward":
       return <Forward message={modal.message} />;
     case "image":
@@ -615,16 +617,18 @@ function Forward({ message }: { message: Message }) {
   );
 }
 
-function NewDm() {
+/** Starts a conversation, or adds people to a group. */
+function NewDm({ group }: { group?: Channel }) {
   const users = useStore((s) => s.users);
   const me = useStore((s) => s.me);
   const [picked, setPicked] = useState<string[]>([]);
   const { busy, error, run } = useAction();
   const people = Object.values(users)
-    .filter((u) => u.id !== me?.id && !u.disabled)
+    .filter((u) => u.id !== me?.id && !u.disabled && !group?.memberIds?.includes(u.id))
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
   return (
-    <Dialog title="New message" onClose={close}>
+    <Dialog title={group ? "Add people" : "New message"} onClose={close}>
+      {group && people.length > 0 && <p className="muted">They'll be able to read earlier messages.</p>}
       {people.length ? (
         <div className="pick-list" role="group" aria-label="People">
           {people.map((u) => {
@@ -649,7 +653,7 @@ function NewDm() {
           })}
         </div>
       ) : (
-        <p className="muted">Nobody else has joined yet. Invite someone to your server first.</p>
+        <p className="muted">{group ? "Everyone's already here." : "Nobody else has joined yet. Invite someone to your server first."}</p>
       )}
       <ErrorText>{error}</ErrorText>
       <footer className="dialog-foot">
@@ -660,12 +664,13 @@ function NewDm() {
           busy={busy}
           onClick={() =>
             run(async () => {
-              await openDm(picked);
+              if (group) await api("POST", `channels/${group.id}/members`, { userIds: picked });
+              else await openDm(picked);
               close();
             })
           }
         >
-          {picked.length > 1 ? "Start group" : "Message"}
+          {group ? "Add" : picked.length > 1 ? "Start group" : "Message"}
         </Button>
       </footer>
     </Dialog>

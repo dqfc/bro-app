@@ -78,7 +78,10 @@ struct ChannelScreen: View {
                 Button("Search", systemImage: "magnifyingglass") { store.sheet = .search(id) }
                 if channel.type != .voice { Button("Pinned messages", systemImage: "pin") { store.sheet = .pins(id) } }
                 Button("People", systemImage: "person.2") { store.sheet = .members(id) }
-                if channel.isGroup { Button("Edit group", systemImage: "pencil") { store.sheet = .editChannel(id) } }
+                if channel.isGroup {
+                    Button("Add people", systemImage: "person.badge.plus") { store.sheet = .addPeople(id) }
+                    Button("Edit group", systemImage: "pencil") { store.sheet = .editChannel(id) }
+                }
                 if store.canManage(channel.serverId) { Button("Edit channel", systemImage: "pencil") { store.sheet = .editChannel(id) } }
             } label: {
                 Image(systemName: "ellipsis.circle").accessibilityLabel("More")

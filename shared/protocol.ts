@@ -152,7 +152,7 @@ export interface Message {
   /** Set when a webhook posted this. authorId is then the webhook's id. */
   webhook: { name: string; avatarUrl: string | null } | null;
   /** Set when Bro app posted this about authorId. "join" means they joined the server. */
-  system: "join" | "pin" | null;
+  system: "join" | "pin" | "add" | null;
   /** Set when this was forwarded. authorId is null when a webhook first wrote it. */
   forwarded: { authorId: string | null; name: string } | null;
   /** Echoed back so the sender can match an optimistic message. */

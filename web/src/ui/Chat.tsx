@@ -1,4 +1,4 @@
-import { ArrowDown, AtSign, Hash, Menu, MessageCircle, Phone, Pin, Search, Users, Volume2 } from "lucide-react";
+import { ArrowDown, AtSign, Hash, Menu, MessageCircle, Phone, Pin, Search, UserPlus, Users, Volume2 } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Channel, Message } from "../../../shared/protocol";
 import { errorText } from "../api";
@@ -86,6 +86,11 @@ function ChannelView({ channel }: { channel: Channel }) {
           {channel.type === "dm" && !inThisCall && (
             <IconButton label={voicePeople ? "Join call" : "Start call"} onClick={() => void voice.join(channel.id)}>
               <Phone />
+            </IconButton>
+          )}
+          {isGroup(channel) && (
+            <IconButton label="Add people" onClick={() => openModal({ kind: "add-people", channelId: channel.id })}>
+              <UserPlus />
             </IconButton>
           )}
           {!isVoice && (

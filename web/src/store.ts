@@ -41,6 +41,7 @@ export type Modal =
   | { kind: "settings"; tab?: string }
   | { kind: "profile"; userId: string }
   | { kind: "new-dm" }
+  | { kind: "add-people"; channelId: string }
   | { kind: "forward"; message: Message }
   | { kind: "image"; src: string; name: string; videos?: string[] }
   | { kind: "confirm"; title: string; body: string; action: string; run: () => Promise<unknown> };

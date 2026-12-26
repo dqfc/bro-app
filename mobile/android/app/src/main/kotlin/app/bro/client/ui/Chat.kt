@@ -74,7 +74,10 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
                     add(MenuItem(Ico.Search, "Search") { Store.sheet = Sheet.Search(channel.id) })
                     if (channel.type != ChannelType.Voice) add(MenuItem(Ico.Pin, "Pinned messages") { Store.sheet = Sheet.Pins(channel.id) })
                     add(MenuItem(Ico.People, "People") { Store.sheet = Sheet.Members(channel.id) })
-                    if (channel.isGroup) add(MenuItem(Ico.Edit, "Edit group") { Store.sheet = Sheet.EditChannel(channel.id) })
+                    if (channel.isGroup) {
+                        add(MenuItem(Ico.AddPerson, "Add people") { Store.sheet = Sheet.AddPeople(channel.id) })
+                        add(MenuItem(Ico.Edit, "Edit group") { Store.sheet = Sheet.EditChannel(channel.id) })
+                    }
                     if (Store.canManage(channel.serverId)) add(MenuItem(Ico.Edit, "Edit channel") { Store.sheet = Sheet.EditChannel(channel.id) })
                 })
             }
