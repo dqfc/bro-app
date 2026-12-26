@@ -99,40 +99,41 @@ jobs:
               ;;
           esac
           ls -lh out
+
+      - name: Install and open the package on each system it supports
+        if: runner.os == 'Linux'
+        run: |
+          mkdir checks
+          for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
+            name=${image/:/-}
+            (
+              if docker run --rm --shm-size=1g -v "$PWD:/work:ro" -v "$PWD/checks:/checks" "$image" \
+                sh /work/scripts/check-deb.sh /work/out/BroApp-Linux.deb "/checks/$name.png" > "checks/$name.log" 2>&1
+              then touch "checks/$name.ok"; fi
+            ) &
+          done
+          wait
+          failed=0
+          for log in checks/*.log; do
+            name=$(basename "$log" .log)
+            if [ -e "checks/$name.ok" ]; then
+              echo "$name: opens"
+            else
+              echo "::error::The package doesn't work on $name"
+              tail -40 "$log"
+              failed=1
+            fi
+          done
+          exit $failed
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux' && !cancelled()
+        with:
+          name: linux-checks
+          path: checks
+          retention-days: 5
+
       - uses: actions/upload-artifact@v7
         with:
           name: BroApp-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
-
-  # Installs the package on each system it's meant for, and opens the app.
-  linux-package:
-    name: Package on ${{ matrix.image }}
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: BroApp-Linux
-          path: out
-      - run: |
-          docker run --rm --shm-size=1g -v "$PWD:/work" -w /work "$IMAGE" sh scripts/check-deb.sh out/BroApp-Linux.deb
-        env:
-          IMAGE: ${{ matrix.image }}
-      - name: Name the screenshot
-        if: always()
-        run: echo "SHOT=$(echo "$IMAGE" | tr -d ':.')" >> "$GITHUB_ENV"
-        env:
-          IMAGE: ${{ matrix.image }}
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: check-${{ env.SHOT }}
-          path: check.png
-          retention-days: 5
