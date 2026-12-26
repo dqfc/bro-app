@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bro app: chat, calls and screen sharing for your group</title>
+    <meta name="description" content="Bro app gives your group text channels, voice and video calls, and screen sharing, on every device you own." />
+    <meta property="og:title" content="Bro app" />
+    <meta property="og:description" content="Text channels, calls and screen sharing for your group." />
+    <meta name="theme-color" content="#0d3b22" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+  </head>
+  <body class="landing">
+    <div class="hero">
+      <header class="site-head">
+        <a class="brand" href="/"><img src="/icon.svg" width="38" height="38" alt="" />Bro app</a>
+        <nav>
+          <a href="#download">Download</a>
+          <a href="/docs/">API docs</a>
+          <a class="open" href="/app/">Open app</a>
+        </nav>
+      </header>
+      <div class="pitch">
+        <h1>One place for the whole group</h1>
+        <p>Bro app has channels to talk in, calls you can drop into, and room for every photo, clip and file you send each other.</p>
+        <div class="actions">
+          <a class="cta" href="/app/">Open in your browser</a>
+          <a class="cta second" href="#download" id="suggested">Download Bro app</a>
+        </div>
+      </div>
+      <img class="shot" src="/screenshot.webp" width="1360" height="850" alt="Bro app showing a text channel, with three people in a voice call in the sidebar" />
+    </div>
+
+    <main>
+      <section class="feature">
+        <h2>Voice channels stay open</h2>
+        <p>Nobody has to schedule anything. Click a channel to join, and anyone who's around can hop in. Turn on your camera, share your screen, and set how loud each person is.</p>
+      </section>
+      <section class="feature">
+        <h2>Everything you've said is still there</h2>
+        <p>Search the full history, pin what matters, reply to a message from last month. Send files up to 50 MB, and get unread counts that match on every device.</p>
+      </section>
+      <section class="feature">
+        <h2>Add your own bots</h2>
+        <p>Post build results through a webhook, or write a bot with slash commands. The <a href="/docs/">API docs</a> have a complete one you can copy.</p>
+      </section>
+
+      <section class="download" id="download">
+        <h2>Get Bro app</h2>
+        <p id="release-note">Pick your device. You'll need an invite link from someone who's already in.</p>
+        <ul>
+          <li data-os="windows">
+            <h3>Windows</h3>
+            <p>Windows may warn that the publisher is unknown. Choose <b>More info</b>, then <b>Run anyway</b>.</p>
+            <div><a data-file="BroApp-Windows.exe">Download installer</a></div>
+          </li>
+          <li data-os="mac">
+            <h3>macOS</h3>
+            <p>For Apple silicon and Intel. After the first try, allow it in <b>System Settings</b>, under <b>Privacy &amp; Security</b>.</p>
+            <div><a data-file="BroApp-macOS.dmg">Download disk image</a></div>
+          </li>
+          <li data-os="linux">
+            <h3>Linux</h3>
+            <p>The AppImage runs on most distributions. Use the package on Debian and Ubuntu.</p>
+            <div><a data-file="BroApp-Linux.AppImage">Download AppImage</a><a data-file="BroApp-Linux.deb">Download .deb</a></div>
+          </li>
+          <li data-os="android">
+            <h3>Android</h3>
+            <p>Open the file on your phone, and allow installs from your browser if it asks.</p>
+            <div><a data-file="BroApp-Android.apk">Download APK</a></div>
+          </li>
+          <li data-os="ios">
+            <h3>iPhone and iPad</h3>
+            <p>Easiest: open the app in Safari, tap Share, then <b>Add to Home Screen</b>. The IPA is unsigned, so it needs a sideloading tool such as AltStore.</p>
+            <div><a href="/app/" class="ready">Open in Safari</a><a data-file="BroApp-iOS.ipa">Download IPA</a></div>
+          </li>
+        </ul>
+      </section>
+    </main>
+    <footer class="site-foot">
+      <span>Bro app</span>
+      <a href="/docs/">API docs</a>
+      <a href="https://github.com/dqfc/bro-app">Source code</a>
+    </footer>
+    <script type="module" src="/src/landing.ts"></script>
+  </body>
+</html>

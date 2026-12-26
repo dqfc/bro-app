@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { createServer as createNetServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,12 +11,51 @@ const S3_PORT = 8798;
 let worker: ChildProcess;
 let s3: Server;
 let state: string;
+let mail: NetServer;
+
+/** Accepts mail over plain SMTP. Read it back from the storage server's /_mail. */
+const inbox: string[] = [];
+function fakeSmtp(): NetServer {
+  return createNetServer((socket) => {
+    let data = "";
+    let inBody = false;
+    let login = 0;
+    socket.on("error", () => {});
+    socket.write("220 test ESMTP\r\n");
+    socket.on("data", (chunk) => {
+      data += chunk.toString();
+      for (;;) {
+        if (inBody) {
+          const end = data.indexOf("\r\n.\r\n");
+          if (end < 0) return;
+          inbox.push(data.slice(0, end));
+          data = data.slice(end + 5);
+          inBody = false;
+          socket.write("250 OK\r\n");
+          continue;
+        }
+        const end = data.indexOf("\r\n");
+        if (end < 0) return;
+        const line = data.slice(0, end);
+        data = data.slice(end + 2);
+        if (login === 1) socket.write("334 UGFzc3dvcmQ6\r\n"), login++;
+        else if (login === 2) socket.write(atob(line) === "hunter2" ? "235 OK\r\n" : "535 No\r\n"), login++;
+        else if (line.startsWith("EHLO")) socket.write("250-test\r\n250 AUTH LOGIN\r\n");
+        else if (line === "AUTH LOGIN") socket.write("334 VXNlcm5hbWU6\r\n"), login++;
+        else if (line === "DATA") socket.write("354 Go\r\n"), (inBody = true);
+        else if (line === "QUIT") socket.end("221 Bye\r\n");
+        else socket.write("250 OK\r\n");
+      }
+    });
+  });
+}
 
 /** Just enough of S3 to store, range-read and delete objects. */
 function fakeS3(): Server {
   const objects = new Map<string, Buffer>();
   return createServer((req, res) => {
     const key = req.url!;
+    if (key === "/_mail") return void res.end(JSON.stringify(inbox));
     if (key === "/_keys") return void res.end(JSON.stringify([...objects.keys()]));
     if (!req.headers.authorization?.startsWith("AWS4-HMAC-SHA256")) return void res.writeHead(403).end();
     if (req.method === "PUT") {
@@ -46,9 +86,14 @@ function fakeS3(): Server {
 export async function setup() {
   s3 = fakeS3();
   await new Promise<void>((ok) => s3.listen(S3_PORT, "127.0.0.1", ok));
+  mail = fakeSmtp();
+  await new Promise<void>((ok) => mail.listen(8797, "127.0.0.1", ok));
   state = mkdtempSync(join(tmpdir(), "bro-test-"));
   const vars = {
     OWNER_SETUP_CODE: "let-me-in",
+    SMTP_SERVER: "127.0.0.1:8797",
+    SMTP_EMAIL: "bro@example.com",
+    SMTP_PASSWORD: "hunter2",
     E2_ENDPOINT: `http://127.0.0.1:${S3_PORT}`,
     E2_REGION: "us-west-4",
     E2_BUCKET: "bro",
@@ -78,5 +123,6 @@ export async function setup() {
 export async function teardown() {
   if (worker?.pid) process.kill(-worker.pid, "SIGTERM");
   s3?.close();
+  mail?.close();
   if (state) rmSync(state, { recursive: true, force: true });
 }

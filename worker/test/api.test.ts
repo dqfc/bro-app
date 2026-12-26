@@ -60,7 +60,11 @@ let lounge: Channel;
 const id = (c: Client) => c.ready.me.id;
 
 beforeAll(async () => {
-  expect((await call("GET", "auth/status")).data).toEqual({ needsSetup: true, setupReady: true });
+  expect((await call("GET", "auth/status")).data).toEqual({
+    needsSetup: true,
+    setupReady: true,
+    emailEnabled: true,
+  });
   const account = { username: "Olive", password: "correct horse", displayName: "Olive" };
   expect((await call("POST", "auth/setup", { code: "nope", ...account })).status).toBe(403);
   owner = (await call("POST", "auth/setup", { code: "let-me-in", ...account })).data.token;
@@ -112,6 +116,41 @@ describe("accounts", () => {
     expect((await call("GET", "ice", undefined, sam)).status).toBe(401);
     sam = reset.data.token;
     samWs = await new Client(sam).open();
+  });
+});
+
+describe("email", () => {
+  const inbox = async () => (await (await fetch("http://127.0.0.1:8798/_mail")).json()) as string[];
+  /** Pulls the secret link out of the newest email. */
+  const link = (mail: string, kind: string) => {
+    const text = Buffer.from(mail.split("base64\r\n\r\n")[1]!.split("--")[0]!, "base64").toString();
+    return new RegExp(`/app/#/${kind}/([\\w-]+)`).exec(text)![1]!;
+  };
+
+  it("confirms an address, then resets a password with it", async () => {
+    expect((await call("POST", "me/email", { email: "sam@example.com", password: "wrong" }, sam)).status).toBe(403);
+    // Nothing is confirmed yet, so this quietly does nothing.
+    expect((await call("POST", "auth/forgot", { account: "sam" })).data).toEqual({ ok: true });
+    const set = await call("POST", "me/email", { email: "Sam@Example.com", password: "a whole new one" }, sam);
+    expect(set.data).toEqual({ sent: true });
+    const [mail, ...rest] = await inbox();
+    expect(rest).toEqual([]);
+    expect(mail).toContain("To: <sam@example.com>");
+    const token = link(mail!, "verify");
+    expect((await call("POST", "auth/verify-email", { token })).data).toEqual({ email: "sam@example.com" });
+    expect((await call("POST", "auth/verify-email", { token })).status).toBe(400);
+
+    expect((await call("POST", "auth/forgot", { account: "nobody" })).data).toEqual({ ok: true });
+    await call("POST", "auth/forgot", { account: "sam@example.com" });
+    await expect.poll(async () => (await inbox()).length).toBe(2);
+    const reset = await call("POST", "auth/reset", { token: link((await inbox())[1]!, "reset"), password: "a whole new one" });
+    expect(reset.status).toBe(200);
+    sam = reset.data.token;
+    samWs = await new Client(sam).open();
+    expect(samWs.ready).toMatchObject({ email: "sam@example.com", emailEnabled: true });
+    // Other people never see it.
+    expect(JSON.stringify(ownerWs.events)).not.toContain("sam@example.com");
+    expect(JSON.stringify((await call("GET", "users", undefined, owner)).data)).not.toContain("sam@example.com");
   });
 });
 

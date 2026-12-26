@@ -26,6 +26,7 @@ import {
 import { parseCommands, parseEmbeds, webImage } from "./embeds";
 import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
+import { hasEmail, sendLinkEmail } from "./smtp";
 import { sendFcm, sendWebPush, type PushPayload, type WebSubscription } from "./push";
 import { e2Delete, hasE2 } from "./storage";
 import { HttpError, hashPassword, hmac, json, newId, randomToken, safeEqual, sha256 } from "./util";
@@ -52,6 +53,7 @@ interface UserRow extends Row {
   disabled: number;
   is_bot: number;
   bot_owner: string | null;
+  email: string | null;
   commands: string | null;
   created_at: number;
 }
@@ -214,7 +216,7 @@ export class Hub extends DurableObject<Env> {
     const ip = req.headers.get("cf-connecting-ip") ?? "local";
 
     // Open routes
-    if (p[0] === "auth") return this.authRoute(req, p, body, ip);
+    if (p[0] === "auth") return this.authRoute(req, p, body, ip, url.origin);
     if (key === "GET invites" && p.length === 2) return json(this.describeInvite(p[1]!));
 
     if (p[0] === "webhooks" && p.length >= 3) return this.webhookRoute(req, p, body);
@@ -233,6 +235,7 @@ export class Hub extends DurableObject<Env> {
       case "PATCH me":
         return this.updateUser(c, c.user, c.user.id);
       case "POST me":
+        if (p[1] === "email" && !session.user.is_bot) return this.changeEmail(c);
         return this.changePassword(c);
       case "GET ice":
         return json({ iceServers: await this.iceServers() });
@@ -297,11 +300,13 @@ export class Hub extends DurableObject<Env> {
 
   // ------------------------------------------------------------------- auth
 
-  private async authRoute(req: Request, p: string[], body: Record<string, unknown>, ip: string): Promise<Response> {
+  private async authRoute(req: Request, p: string[], body: Record<string, unknown>, ip: string, origin: string): Promise<Response> {
     const action = `${req.method} ${p[1] ?? ""}`;
     const hasUsers = () => !!this.one("SELECT 1 AS x FROM users LIMIT 1");
 
-    if (action === "GET status") return json({ needsSetup: !hasUsers(), setupReady: !!this.env.OWNER_SETUP_CODE });
+    if (action === "GET status") {
+      return json({ needsSetup: !hasUsers(), setupReady: !!this.env.OWNER_SETUP_CODE, emailEnabled: hasEmail(this.env) });
+    }
 
     if (action === "POST setup") {
       this.limit(`setup:${ip}`, 10, 15 * 60_000);
@@ -346,6 +351,35 @@ export class Hub extends DurableObject<Env> {
       return json({ token: await this.createSession(user.id) });
     }
 
+    if (action === "POST forgot") {
+      if (!hasEmail(this.env)) throw new HttpError(503, "Email isn't set up. Ask the app owner for a reset link.");
+      this.limit(`forgot:${ip}`, 5, 15 * 60_000);
+      const who = str(body.account, "Username or email", 1, 254).toLowerCase().trim();
+      const user = this.one<UserRow>(
+        "SELECT * FROM users WHERE (username = ?1 OR email = ?1) AND email IS NOT NULL AND disabled = 0",
+        who,
+      );
+      // Sent in the background, so the reply is the same either way.
+      if (user) this.ctx.waitUntil(this.emailReset(user, origin));
+      return json({ ok: true });
+    }
+
+    if (action === "POST verify-email") {
+      this.limit(`verify:${ip}`, 20, 15 * 60_000);
+      const check = this.one<{ user_id: string; email: string }>(
+        "SELECT user_id, email FROM email_checks WHERE token_hash = ? AND expires_at > ?",
+        await sha256(str(body.token, "Link", 1, 200)),
+        Date.now(),
+      );
+      if (!check) throw new HttpError(400, "This link has expired or was already used");
+      if (this.one("SELECT 1 AS x FROM users WHERE email = ? AND id <> ?", check.email, check.user_id)) {
+        throw new HttpError(409, "That email is already used by another account");
+      }
+      this.run("UPDATE users SET email = ? WHERE id = ?", check.email, check.user_id);
+      this.run("DELETE FROM email_checks WHERE user_id = ?", check.user_id);
+      return json({ email: check.email });
+    }
+
     if (action === "POST reset") {
       this.limit(`reset:${ip}`, 10, 15 * 60_000);
       const hash = await sha256(str(body.token, "Reset link", 1, 200));
@@ -368,6 +402,64 @@ export class Hub extends DurableObject<Env> {
     }
 
     throw new HttpError(404, "Not found");
+  }
+
+  private async createReset(userId: string, lifetime: number): Promise<string> {
+    const token = randomToken();
+    const hash = await sha256(token);
+    this.run("DELETE FROM resets WHERE user_id = ?", userId);
+    this.run("INSERT INTO resets VALUES (?, ?, ?)", hash, userId, Date.now() + lifetime);
+    return token;
+  }
+
+  private async emailReset(user: UserRow, origin: string) {
+    try {
+      this.limit(`forgot-user:${user.id}`, 3, 60 * 60_000);
+      const token = await this.createReset(user.id, 60 * 60_000);
+      await sendLinkEmail(this.env, user.email!, {
+        subject: "Reset your Bro app password",
+        intro: `Hi ${user.display_name}, use this link to choose a new password.`,
+        button: "Choose a new password",
+        link: `${origin}/app/#/reset/${token}`,
+        outro: "The link works once and expires in an hour. If you didn't ask for it, you can ignore this email.",
+      });
+    } catch (err) {
+      console.error("Couldn't send a reset email", err);
+    }
+  }
+
+  /** Sends a confirmation link, or removes the address when it's empty. */
+  private async changeEmail(c: Ctx): Promise<Response> {
+    const { user, body } = c;
+    const email = str(body.email ?? "", "Email", 0, 254).toLowerCase().trim();
+    this.limit(`email-pw:${user.id}`, 10, 15 * 60_000);
+    // A borrowed, unlocked device shouldn't be enough to take over an account.
+    const hash = await hashPassword(str(body.password, "Password", 1, 200), user.pw_salt);
+    if (!safeEqual(hash, user.pw_hash)) throw new HttpError(403, "Your password is wrong");
+    if (!email) {
+      this.run("UPDATE users SET email = NULL WHERE id = ?", user.id);
+      return json({ email: null });
+    }
+    if (!hasEmail(this.env)) throw new HttpError(503, "Email isn't set up on this server");
+    if (!/^[^\s<>@,;:"\\]+@[^\s<>@,;:"\\]+\.[^\s<>@,;:"\\]+$/.test(email)) throw new HttpError(400, "That doesn't look like an email address");
+    this.limit(`email:${user.id}`, 5, 60 * 60_000);
+    const token = randomToken();
+    const tokenHash = await sha256(token);
+    this.run("DELETE FROM email_checks WHERE user_id = ?", user.id);
+    this.run("INSERT INTO email_checks VALUES (?, ?, ?, ?)", tokenHash, user.id, email, Date.now() + DAY);
+    try {
+      await sendLinkEmail(this.env, email, {
+        subject: "Confirm your email for Bro app",
+        intro: `Hi ${user.display_name}, confirm this address so you can reset your password if you forget it.`,
+        button: "Confirm email",
+        link: `${c.url.origin}/app/#/verify/${token}`,
+        outro: "The link expires in a day. If you didn't ask for it, you can ignore this email.",
+      });
+    } catch (err) {
+      console.error("Couldn't send a confirmation email", err);
+      throw new HttpError(502, "The confirmation email couldn't be sent. Check the address, or the server's SMTP settings.");
+    }
+    return json({ sent: true });
   }
 
   private async createUser(body: Record<string, unknown>, asOwner: boolean): Promise<UserRow | null> {
@@ -1518,10 +1610,7 @@ export class Hub extends DurableObject<Env> {
     const target = p[1] === "users" ? this.getUser(p[2] ?? "") : null;
     if (action === "POST users" && target && p[3] === "reset") {
       if (target.is_bot) throw new HttpError(400, "Bots don't have passwords");
-      const token = randomToken();
-      this.run("DELETE FROM resets WHERE user_id = ?", target.id);
-      this.run("INSERT INTO resets VALUES (?, ?, ?)", await sha256(token), target.id, Date.now() + DAY);
-      return json({ token });
+      return json({ token: await this.createReset(target.id, DAY) });
     }
     if (action === "PATCH users" && target) {
       if (target.id === user.id) throw new HttpError(400, "You can't turn off your own account");
@@ -1808,6 +1897,8 @@ export class Hub extends DurableObject<Env> {
         presence,
         voice: conns.filter(({ conn: x }) => x.voice && visible.has(x.voice.channelId)).map(({ conn: x }) => toVoice(x)),
         fileTicket: ticket,
+        email: user.email,
+        emailEnabled: hasEmail(this.env),
         vapidPublicKey: (this.env.VAPID_PRIVATE_KEY && this.env.VAPID_PUBLIC_KEY?.trim()) || null,
       },
     });
@@ -1935,6 +2026,7 @@ export class Hub extends DurableObject<Env> {
       );
     }
     this.run("DELETE FROM resets WHERE expires_at < ?", now);
+    this.run("DELETE FROM email_checks WHERE expires_at < ?", now);
     this.run("DELETE FROM invites WHERE expires_at < ?", now);
   }
 }

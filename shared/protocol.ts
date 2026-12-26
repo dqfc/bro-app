@@ -177,6 +177,9 @@ export interface ReadyPayload {
   /** Appended to e2 file links, because media tags can't send headers. */
   fileTicket: string;
   vapidPublicKey: string | null;
+  /** Only ever sent to its owner. */
+  email: string | null;
+  emailEnabled: boolean;
 }
 
 export interface SignalData {

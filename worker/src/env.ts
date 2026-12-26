@@ -21,6 +21,11 @@ export interface Env {
   METERED_DOMAIN?: string;
   METERED_API_KEY?: string;
 
+  // Email, for password resets
+  SMTP_SERVER?: string;
+  SMTP_EMAIL?: string;
+  SMTP_PASSWORD?: string;
+
   // Optional push notifications
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;

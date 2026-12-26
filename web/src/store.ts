@@ -1,0 +1,269 @@
+import { create } from "zustand";
+import type {
+  Attachment,
+  Channel,
+  Message,
+  PresenceStatus,
+  ReadState,
+  ReadyPayload,
+  Role,
+  Server,
+  User,
+  VoiceState,
+} from "../../shared/protocol";
+import { load, save } from "./platform";
+
+export interface MessageList {
+  items: Message[];
+  hasBefore: boolean;
+  hasAfter: boolean;
+}
+
+export interface PendingMessage {
+  nonce: string;
+  content: string;
+  attachments: Attachment[];
+  replyTo: number | null;
+  createdAt: number;
+  error: string | null;
+}
+
+export type Modal =
+  | { kind: "add-server" }
+  | { kind: "server-settings"; serverId: string; tab?: string }
+  | { kind: "create-channel"; serverId: string; type: "text" | "voice" }
+  | { kind: "edit-channel"; channelId: string }
+  | { kind: "invite"; serverId: string }
+  | { kind: "settings"; tab?: string }
+  | { kind: "profile"; userId: string }
+  | { kind: "new-dm" }
+  | { kind: "image"; src: string; name: string }
+  | { kind: "confirm"; title: string; body: string; action: string; run: () => Promise<unknown> };
+
+export interface Prefs {
+  theme: "system" | "dark" | "light";
+  inputMode: "voice" | "ptt";
+  /** KeyboardEvent.code */
+  pttKey: string;
+  micId: string;
+  speakerId: string;
+  noiseSuppression: boolean;
+  echoCancellation: boolean;
+  sounds: boolean;
+  desktopNotifications: boolean;
+  /** Per person playback volume, 0 to 1. */
+  volumes: Record<string, number>;
+}
+
+const DEFAULT_PREFS: Prefs = {
+  theme: "system",
+  inputMode: "voice",
+  pttKey: "F8",
+  micId: "",
+  speakerId: "",
+  noiseSuppression: true,
+  echoCancellation: true,
+  sounds: true,
+  desktopNotifications: true,
+  volumes: {},
+};
+
+export interface State {
+  phase: "logged-out" | "connecting" | "ready";
+  /** False while the socket is down after having been ready. */
+  online: boolean;
+  connId: string;
+  me: User | null;
+  users: Record<string, User>;
+  servers: Server[];
+  dms: Channel[];
+  reads: Record<string, ReadState>;
+  presence: Record<string, PresenceStatus>;
+  myStatus: PresenceStatus;
+  voice: VoiceState[];
+  fileTicket: string;
+  vapidPublicKey: string | null;
+  email: string | null;
+  emailEnabled: boolean;
+
+  serverId: string | null; // null means direct messages
+  channelId: string | null;
+  /** Remembers where you were in each server. */
+  lastChannel: Record<string, string>;
+  /** Message to scroll to and highlight. */
+  jumpTo: number | null;
+
+  messages: Record<string, MessageList>;
+  pending: Record<string, PendingMessage[]>;
+  drafts: Record<string, string>;
+  typing: Record<string, Record<string, number>>;
+  replyingTo: Record<string, Message | undefined>;
+
+  ringing: { channelId: string; fromUserId: string } | null;
+  modal: Modal | null;
+  /** Which full-width pane phones show. */
+  drawer: boolean;
+  showMembers: boolean;
+  sidePanel: "pins" | "search" | null;
+  toast: { id: number; text: string; bad: boolean } | null;
+  prefs: Prefs;
+}
+
+export const useStore = create<State>()(() => ({
+  phase: "logged-out",
+  online: true,
+  connId: "",
+  me: null,
+  users: {},
+  servers: [],
+  dms: [],
+  reads: {},
+  presence: {},
+  myStatus: load<PresenceStatus>("status", "online"),
+  voice: [],
+  fileTicket: "",
+  vapidPublicKey: null,
+  email: null,
+  emailEnabled: false,
+  serverId: load<string | null>("serverId", null),
+  channelId: load<string | null>("channelId", null),
+  lastChannel: load("lastChannel", {}),
+  jumpTo: null,
+  messages: {},
+  pending: {},
+  drafts: load("drafts", {}),
+  typing: {},
+  replyingTo: {},
+  ringing: null,
+  modal: null,
+  drawer: false,
+  showMembers: load("showMembers", true),
+  sidePanel: null,
+  toast: null,
+  prefs: { ...DEFAULT_PREFS, ...load<Partial<Prefs>>("prefs", {}) },
+}));
+
+export const get = useStore.getState;
+export const set = useStore.setState;
+
+// ------------------------------------------------------------------ actions
+
+let toastId = 0;
+export function toast(text: string, bad = false) {
+  const id = ++toastId;
+  set({ toast: { id, text, bad } });
+  setTimeout(() => get().toast?.id === id && set({ toast: null }), 4000);
+}
+
+export function setPrefs(patch: Partial<Prefs>) {
+  const prefs = { ...get().prefs, ...patch };
+  save("prefs", prefs);
+  set({ prefs });
+}
+
+export const openModal = (modal: Modal | null) => set({ modal });
+
+export function applyReady(d: ReadyPayload) {
+  const users = Object.fromEntries(d.users.map((u) => [u.id, u]));
+  set({
+    phase: "ready",
+    online: true,
+    connId: d.connId,
+    me: d.me,
+    users,
+    servers: d.servers,
+    dms: d.dms,
+    reads: Object.fromEntries(d.reads.map((r) => [r.channelId, r])),
+    presence: d.presence,
+    voice: d.voice,
+    fileTicket: d.fileTicket,
+    vapidPublicKey: d.vapidPublicKey,
+    email: d.email,
+    emailEnabled: d.emailEnabled,
+    // Anything cached may be out of date after a reconnect.
+    messages: {},
+    typing: {},
+  });
+  // Drop back somewhere sensible if the last place is gone.
+  const { channelId, serverId } = get();
+  if (channelId && findChannel(channelId)) return;
+  if (serverId && d.servers.some((s) => s.id === serverId)) selectServer(serverId);
+  else if (d.servers[0]) selectServer(d.servers[0].id);
+  else set({ serverId: null, channelId: null });
+}
+
+export function selectChannel(channelId: string, jumpTo: number | null = null) {
+  const ch = findChannel(channelId);
+  if (!ch) return;
+  const serverId = ch.serverId;
+  const lastChannel = { ...get().lastChannel, [serverId ?? "dms"]: channelId };
+  save("lastChannel", lastChannel);
+  save("channelId", channelId);
+  save("serverId", serverId);
+  set({ serverId, channelId, lastChannel, jumpTo, drawer: false, sidePanel: jumpTo ? get().sidePanel : null });
+}
+
+export function selectServer(serverId: string | null) {
+  const { servers, dms, lastChannel } = get();
+  const remembered = lastChannel[serverId ?? "dms"];
+  const channels = serverId ? (servers.find((s) => s.id === serverId)?.channels ?? []) : dms;
+  const next =
+    channels.find((c) => c.id === remembered) ?? channels.find((c) => c.type !== "voice") ?? channels[0];
+  if (next) {
+    const { drawer } = get();
+    selectChannel(next.id);
+    // Picking a server keeps the drawer open, so you can then pick a channel.
+    set({ drawer });
+  } else {
+    save("serverId", serverId);
+    save("channelId", null);
+    set({ serverId, channelId: null });
+  }
+}
+
+export function setDraft(channelId: string, text: string) {
+  const drafts = { ...get().drafts };
+  if (text) drafts[channelId] = text;
+  else delete drafts[channelId];
+  save("drafts", drafts);
+  set({ drafts });
+}
+
+// ---------------------------------------------------------------- selectors
+
+export function findChannel(id: string | null, s: State = get()): Channel | null {
+  if (!id) return null;
+  for (const server of s.servers) {
+    const ch = server.channels.find((c) => c.id === id);
+    if (ch) return ch;
+  }
+  return s.dms.find((c) => c.id === id) ?? null;
+}
+
+export function dmName(ch: Channel, s: State = get()): string {
+  if (ch.name) return ch.name;
+  const others = (ch.memberIds ?? []).filter((id) => id !== s.me?.id);
+  return others.map((id) => s.users[id]?.displayName ?? "Unknown").join(", ") || "Just you";
+}
+
+export function channelTitle(ch: Channel, s: State = get()): string {
+  return ch.type === "dm" ? dmName(ch, s) : ch.name;
+}
+
+export function channelMembers(ch: Channel, s: State = get()): string[] {
+  if (ch.memberIds) return ch.memberIds;
+  return s.servers.find((x) => x.id === ch.serverId)?.members.map((m) => m.userId) ?? [];
+}
+
+export function myRole(serverId: string | null, s: State = get()): Role | null {
+  return s.servers.find((x) => x.id === serverId)?.members.find((m) => m.userId === s.me?.id)?.role ?? null;
+}
+export const canManage = (serverId: string | null, s: State = get()) => {
+  const role = myRole(serverId, s);
+  return role === "owner" || role === "admin";
+};
+
+export const isUnread = (ch: Channel, s: State = get()) => ch.lastMessageId > (s.reads[ch.id]?.lastReadId ?? 0);
+export const mentionsIn = (ch: Channel, s: State = get()) => (isUnread(ch, s) ? (s.reads[ch.id]?.mentionCount ?? 0) : 0);
+export const totalMentions = (s: State = get()) =>
+  [...s.dms, ...s.servers.flatMap((x) => x.channels)].reduce((n, ch) => n + mentionsIn(ch, s), 0);

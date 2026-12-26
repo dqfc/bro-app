@@ -1,0 +1,238 @@
+import { Fragment, useState, type ReactNode } from "react";
+import { openExternal } from "./platform";
+import { get, openModal } from "./store";
+
+/**
+ * A small chat-flavoured markdown renderer. It builds React elements and never
+ * HTML strings, so message text can't inject markup.
+ */
+
+const LINK = /https?:\/\/[^\s<>]+/g;
+
+function trimUrl(url: string): string {
+  // Leave trailing punctuation outside the link, but keep balanced brackets.
+  let out = url.replace(/[.,!?;:'"]+$/, "");
+  while (out.endsWith(")") && out.split("(").length < out.split(")").length) out = out.slice(0, -1).replace(/[.,!?;:'"]+$/, "");
+  return out;
+}
+
+export function Link({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={(e) => {
+        e.preventDefault();
+        void openExternal(href);
+      }}
+    >
+      {children}
+    </a>
+  );
+}
+
+function Spoiler({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      className={open ? "spoiler open" : "spoiler"}
+      role="button"
+      tabIndex={0}
+      aria-label={open ? undefined : "Spoiler, press to show"}
+      onClick={() => setOpen(true)}
+      onKeyDown={(e) => e.key === "Enter" && setOpen(true)}
+    >
+      <span aria-hidden={!open}>{children}</span>
+    </span>
+  );
+}
+
+function Mention({ name }: { name: string }) {
+  const lower = name.toLowerCase();
+  if (lower === "everyone") return <span className="mention">@everyone</span>;
+  const user = Object.values(get().users).find((u) => u.username === lower);
+  if (!user) return <>@{name}</>;
+  return (
+    <button
+      type="button"
+      className={user.id === get().me?.id ? "mention me" : "mention"}
+      onClick={() => openModal({ kind: "profile", userId: user.id })}
+    >
+      @{user.displayName}
+    </button>
+  );
+}
+
+interface Rule {
+  re: RegExp;
+  render: (m: RegExpExecArray, key: number) => ReactNode;
+}
+
+const RULES: Rule[] = [
+  { re: /\\([\\`*_~|>#\-[\]()])/g, render: (m) => m[1] },
+  { re: /`([^`\n]+)`/g, render: (m, k) => <code key={k}>{m[1]}</code> },
+  {
+    re: /\[([^\]\n]+)\]\((https?:\/\/[^\s<>()]+)\)/g,
+    render: (m, k) => (
+      <Link key={k} href={m[2]!}>
+        {m[1]}
+      </Link>
+    ),
+  },
+  {
+    re: LINK,
+    render: (m, k) => {
+      const url = trimUrl(m[0]);
+      return (
+        <Fragment key={k}>
+          <Link href={url}>{url}</Link>
+          {m[0].slice(url.length)}
+        </Fragment>
+      );
+    },
+  },
+  { re: /\|\|([\s\S]+?)\|\|/g, render: (m, k) => <Spoiler key={k}>{inline(m[1]!)}</Spoiler> },
+  { re: /\*\*([\s\S]+?)\*\*(?!\*)/g, render: (m, k) => <strong key={k}>{inline(m[1]!)}</strong> },
+  { re: /__([\s\S]+?)__(?!_)/g, render: (m, k) => <u key={k}>{inline(m[1]!)}</u> },
+  { re: /~~([\s\S]+?)~~/g, render: (m, k) => <s key={k}>{inline(m[1]!)}</s> },
+  { re: /\*(?=\S)([^*\n]*?[^*\s])\*/g, render: (m, k) => <em key={k}>{inline(m[1]!)}</em> },
+  { re: /(?<!\w)_(?=\S)([^_\n]*?[^_\s])_(?!\w)/g, render: (m, k) => <em key={k}>{inline(m[1]!)}</em> },
+  { re: /(?<![\w@])@([a-z0-9_]{2,24})\b/gi, render: (m, k) => <Mention key={k} name={m[1]!} /> },
+];
+
+export function inline(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let at = 0;
+  while (at < text.length) {
+    // Take whichever rule matches earliest. Ties go to the first rule listed.
+    let best: { m: RegExpExecArray; rule: Rule } | null = null;
+    for (const rule of RULES) {
+      rule.re.lastIndex = at;
+      const m = rule.re.exec(text);
+      if (m && (!best || m.index < best.m.index)) best = { m, rule };
+    }
+    if (!best) break;
+    if (best.m.index > at) out.push(text.slice(at, best.m.index));
+    at = best.m.index + best.m[0].length;
+    out.push(best.rule.render(best.m, out.length));
+  }
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}
+
+export type Block =
+  | { t: "code"; lang: string; text: string }
+  | { t: "heading"; level: number; text: string }
+  | { t: "quote"; text: string }
+  | { t: "list"; ordered: boolean; start: number; items: string[] }
+  | { t: "text"; text: string };
+
+export function parseBlocks(source: string): Block[] {
+  const blocks: Block[] = [];
+  const push = (text: string) => {
+    let para: string[] = [];
+    const flush = () => {
+      const joined = para.join("\n").replace(/^\n+|\n+$/g, "");
+      if (joined) blocks.push({ t: "text", text: joined });
+      para = [];
+    };
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]!;
+      const heading = /^(#{1,3}) (.+)/.exec(line);
+      if (heading) {
+        flush();
+        blocks.push({ t: "heading", level: heading[1]!.length, text: heading[2]! });
+        continue;
+      }
+      if (/^> ?/.test(line) && (line.startsWith("> ") || line === ">")) {
+        flush();
+        const quote: string[] = [];
+        while (i < lines.length && /^>( |$)/.test(lines[i]!)) quote.push(lines[i++]!.replace(/^> ?/, ""));
+        i--;
+        blocks.push({ t: "quote", text: quote.join("\n") });
+        continue;
+      }
+      const item = /^\s{0,3}(?:([-*])|(\d{1,9})\.) (.+)/.exec(line);
+      if (item) {
+        flush();
+        const ordered = !!item[2];
+        const re = ordered ? /^\s{0,3}\d{1,9}\. (.+)/ : /^\s{0,3}[-*] (.+)/;
+        const items: string[] = [];
+        let m: RegExpExecArray | null;
+        while (i < lines.length && (m = re.exec(lines[i]!))) {
+          items.push(m[1]!);
+          i++;
+        }
+        i--;
+        blocks.push({ t: "list", ordered, start: Number(item[2]) || 1, items });
+        continue;
+      }
+      para.push(line);
+    }
+    flush();
+  };
+
+  let at = 0;
+  for (const m of source.matchAll(/```(?:([\w+#-]*)\n)?([\s\S]*?)```/g)) {
+    if (!m[2]!.trim()) continue;
+    push(source.slice(at, m.index));
+    blocks.push({ t: "code", lang: m[1] ?? "", text: m[2]!.replace(/\n$/, "") });
+    at = m.index + m[0].length;
+  }
+  push(source.slice(at));
+  return blocks;
+}
+
+const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f\s]+$/u;
+
+export function Markdown({ text }: { text: string }) {
+  if (text.length <= 60 && EMOJI_ONLY.test(text)) return <div className="md jumbo">{text}</div>;
+  return (
+    <div className="md">
+      {parseBlocks(text).map((b, i) => {
+        switch (b.t) {
+          case "code":
+            return (
+              <pre key={i}>
+                <code>{b.text}</code>
+              </pre>
+            );
+          case "heading":
+            return (
+              <p key={i} className={`h h${b.level}`}>
+                {inline(b.text)}
+              </p>
+            );
+          case "quote":
+            return <blockquote key={i}>{inline(b.text)}</blockquote>;
+          case "list": {
+            const items = b.items.map((x, n) => <li key={n}>{inline(x)}</li>);
+            return b.ordered ? (
+              <ol key={i} start={b.start}>
+                {items}
+              </ol>
+            ) : (
+              <ul key={i}>{items}</ul>
+            );
+          }
+          case "text":
+            return <p key={i}>{inline(b.text)}</p>;
+        }
+      })}
+    </div>
+  );
+}
+
+/** One-line plain text for previews. */
+export const plain = (text: string) =>
+  text
+    .replace(/```[\w+#-]*\n?|```/g, "")
+    .replace(/\|\|[\s\S]+?\|\|/g, "[spoiler]")
+    .replace(/\[([^\]\n]+)\]\(https?:[^)]+\)/g, "$1")
+    .replace(/(\*\*|__|~~|`)/g, "")
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
+    .replace(/^\s*(?:[-*]|#{1,3}|>)\s+/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();

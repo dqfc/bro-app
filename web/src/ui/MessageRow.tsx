@@ -1,0 +1,351 @@
+import { CornerUpLeft, Download, File as FileIcon, MoreHorizontal, Pencil, Pin, SmilePlus } from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
+import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
+import { api } from "../api";
+import { Markdown, inline, Link, plain } from "../markdown";
+import { formatBytes, mediaUrl } from "../media";
+import { canManage, openModal, selectChannel, set, useStore, type PendingMessage } from "../store";
+import { EmojiPicker } from "./EmojiPicker";
+import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
+
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
+const SHORT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+export function When({ at, short }: { at: number; short?: boolean }) {
+  return (
+    <time dateTime={new Date(at).toISOString()} title={FULL.format(at)}>
+      {(short ? SHORT : TIME).format(at)}
+    </time>
+  );
+}
+
+const Tag = ({ children }: { children: string }) => <span className="tag">{children}</span>;
+
+export function Author({ message }: { message: Message }) {
+  const user = useStore((s) => s.users[message.authorId]);
+  if (message.webhook) {
+    return (
+      <span className="author">
+        {message.webhook.name} <Tag>Webhook</Tag>
+      </span>
+    );
+  }
+  return (
+    <button type="button" className="author" onClick={() => openModal({ kind: "profile", userId: message.authorId })}>
+      {user?.displayName ?? "Unknown"} {user?.isBot && <Tag>Bot</Tag>}
+    </button>
+  );
+}
+
+export function AuthorPicture({ message, size = 40 }: { message: Message; size?: number }) {
+  const user = useStore((s) => s.users[message.authorId]);
+  if (message.webhook) {
+    return (
+      <span className="avatar" style={{ "--size": `${size}px` } as React.CSSProperties}>
+        <Picture id={message.webhook.name} name={message.webhook.name} url={message.webhook.avatarUrl} />
+      </span>
+    );
+  }
+  return <Avatar user={user} size={size} />;
+}
+
+export const MessageRow = memo(function MessageRow({ message: m, channel, head }: { message: Message; channel: Channel; head: boolean }) {
+  const me = useStore((s) => s.me);
+  const manage = useStore((s) => canManage(channel.serverId, s));
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<"emoji" | "menu" | null>(null);
+  const ref = useDismiss(open !== null, () => setOpen(null));
+  const mine = m.authorId === me?.id;
+  const path = `channels/${m.channelId}/messages/${m.id}`;
+  const canPin = manage || !channel.serverId;
+
+  const react = (emoji: string) => {
+    setOpen(null);
+    const on = m.reactions.find((r) => r.emoji === emoji)?.userIds.includes(me!.id);
+    void attempt(api(on ? "DELETE" : "PUT", `${path}/reactions/${encodeURIComponent(emoji)}`, on ? undefined : {}));
+  };
+  const remove = (e?: React.MouseEvent) => {
+    setOpen(null);
+    // Shift skips the question.
+    if (e?.shiftKey) return void attempt(api("DELETE", path));
+    openModal({
+      kind: "confirm",
+      title: "Delete this message?",
+      body: m.attachments.some((a) => !a.url.startsWith("/api/"))
+        ? "It'll be gone for everyone here. The image itself may stay on freeimage.host for anyone who has its link."
+        : "It'll be gone for everyone.",
+      action: "Delete message",
+      run: () => api("DELETE", path),
+    });
+  };
+  const reply = () => {
+    set((s) => ({ replyingTo: { ...s.replyingTo, [m.channelId]: m } }));
+    document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+  };
+
+  return (
+    <article
+      data-id={m.id}
+      className={`msg ${head ? "head" : ""} ${me && m.mentions.includes(me.id) ? "pinged" : ""} ${open ? "open" : ""}`}
+      onContextMenu={(e) => {
+        // Long press on a phone opens the actions. Text and links keep theirs.
+        if (!matchMedia("(pointer: coarse)").matches || (e.target as Element).closest("a, img, video")) return;
+        e.preventDefault();
+        setOpen("menu");
+      }}
+    >
+      {(m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
+      <div className="gutter">{head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
+      <div className="msg-main">
+        {head && (
+          <header>
+            <Author message={m} />
+            <When at={m.createdAt} />
+            {m.pinned && <Pin className="pinned" aria-label="Pinned" />}
+          </header>
+        )}
+        {editing ? (
+          <EditBox message={m} path={path} onDone={() => setEditing(false)} />
+        ) : (
+          m.content && (
+            <div className="content">
+              <Markdown text={m.content} />
+              {m.editedAt && (
+                <span className="edited" title={FULL.format(m.editedAt)}>
+                  edited
+                </span>
+              )}
+            </div>
+          )
+        )}
+        <Attachments items={m.attachments} />
+        {m.embeds.map((e, i) => (
+          <EmbedCard key={i} embed={e} />
+        ))}
+        {m.reactions.length > 0 && (
+          <div className="reactions">
+            {m.reactions.map((r) => (
+              <ReactionPill key={r.emoji} emoji={r.emoji} userIds={r.userIds} mine={r.userIds.includes(me?.id ?? "")} onClick={() => react(r.emoji)} />
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="msg-actions" ref={ref}>
+        <IconButton label="Add reaction" aria-expanded={open === "emoji"} onClick={() => setOpen(open === "emoji" ? null : "emoji")}>
+          <SmilePlus />
+        </IconButton>
+        <IconButton label="Reply" onClick={reply}>
+          <CornerUpLeft />
+        </IconButton>
+        {mine && (
+          <IconButton label="Edit" onClick={() => setEditing(true)}>
+            <Pencil />
+          </IconButton>
+        )}
+        <IconButton label="More" aria-expanded={open === "menu"} onClick={() => setOpen(open === "menu" ? null : "menu")}>
+          <MoreHorizontal />
+        </IconButton>
+        {open === "emoji" && <EmojiPicker onPick={react} />}
+        {open === "menu" && (
+          <div className="menu right" role="menu" onClick={(e) => (e.target as Element).closest("button") && setOpen(null)}>
+            <button type="button" role="menuitem" onClick={reply}>
+              Reply
+            </button>
+            {m.content && (
+              <button type="button" role="menuitem" onClick={() => copy(m.content, "Message copied")}>
+                Copy text
+              </button>
+            )}
+            {mine && (
+              <button type="button" role="menuitem" onClick={() => setEditing(true)}>
+                Edit
+              </button>
+            )}
+            {canPin && (
+              <button type="button" role="menuitem" onClick={() => void attempt(api(m.pinned ? "DELETE" : "PUT", `${path}/pin`, m.pinned ? undefined : {}))}>
+                {m.pinned ? "Unpin" : "Pin"}
+              </button>
+            )}
+            <button type="button" role="menuitem" onClick={() => copy(String(m.id), "Message ID copied")}>
+              Copy ID
+            </button>
+            {(mine || manage) && (
+              <button type="button" role="menuitem" className="danger" onClick={remove}>
+                Delete
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+});
+
+function ReactionPill({ emoji, userIds, mine, onClick }: { emoji: string; userIds: string[]; mine: boolean; onClick: () => void }) {
+  const users = useStore((s) => s.users);
+  const names = userIds.map((id) => users[id]?.displayName ?? "Unknown").join(", ");
+  return (
+    <button type="button" className={mine ? "reaction on" : "reaction"} aria-pressed={mine} title={names} aria-label={`${emoji}, ${names}`} onClick={onClick}>
+      <span>{emoji}</span> {userIds.length}
+    </button>
+  );
+}
+
+function ReplyLine({ message }: { message: Message }) {
+  const r = message.replyTo;
+  const user = useStore((s) => (r ? s.users[r.authorId] : undefined));
+  if (!r) return <div className="reply-line gone">Original message was deleted</div>;
+  return (
+    <button type="button" className="reply-line" onClick={() => selectChannel(message.channelId, r.id)}>
+      <strong>{r.webhookName ?? user?.displayName ?? "Unknown"}</strong>
+      <span>{plain(r.content) || (r.hasAttachments ? "Sent a file" : "Sent a message")}</span>
+    </button>
+  );
+}
+
+function EditBox({ message, path, onDone }: { message: Message; path: string; onDone: () => void }) {
+  const [text, setText] = useState(message.content);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  const save = () => {
+    const next = text.trim();
+    if (next === message.content) return onDone();
+    if (!next && !message.attachments.length) return;
+    void attempt(api("PATCH", path, { content: next }).then(onDone));
+  };
+  return (
+    <div className="edit-box">
+      <textarea
+        ref={ref}
+        className="input grow"
+        value={text}
+        aria-label="Edit message"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onDone();
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            save();
+          }
+        }}
+      />
+      <div>
+        <button type="button" className="link" onClick={save}>
+          Save
+        </button>
+        <button type="button" className="link" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Reserves the right space before media loads, so the chat doesn't jump. */
+function box(a: Attachment, maxW = 420, maxH = 340): React.CSSProperties {
+  if (!a.width || !a.height) return { maxWidth: maxW, maxHeight: maxH };
+  const scale = Math.min(1, maxW / a.width, maxH / a.height);
+  return { width: Math.round(a.width * scale), aspectRatio: `${a.width} / ${a.height}` };
+}
+
+function Attachments({ items }: { items: Attachment[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="attachments">
+      {items.map((a) => (
+        <AttachmentView key={a.id} a={a} />
+      ))}
+    </div>
+  );
+}
+
+function AttachmentView({ a }: { a: Attachment }) {
+  const [broken, setBroken] = useState(false);
+  const src = mediaUrl(a.url);
+  if (!broken && /^image\/(?!svg)/.test(a.type)) {
+    return (
+      <button type="button" className="media" style={box(a)} onClick={() => openModal({ kind: "image", src: src!, name: a.name })}>
+        <img src={a.type === "image/gif" ? src : (mediaUrl(a.thumbUrl) ?? src)} alt={a.name} loading="lazy" onError={() => setBroken(true)} />
+      </button>
+    );
+  }
+  if (!broken && a.type.startsWith("video/")) {
+    return <video className="media" style={box(a)} src={src} controls preload="metadata" playsInline onError={() => setBroken(true)} />;
+  }
+  return (
+    <div className="file">
+      <FileIcon aria-hidden />
+      <span className="file-text">
+        <strong>{a.name}</strong>
+        <small>
+          {formatBytes(a.size)}
+          {broken && a.type.startsWith("video/") && ". This format can't play here, but you can download it."}
+        </small>
+      </span>
+      <a className="icon-btn" href={mediaUrl(a.url, true)} download={a.name} target="_blank" rel="noopener noreferrer" aria-label={`Download ${a.name}`} title="Download">
+        <Download />
+      </a>
+      {!broken && a.type.startsWith("audio/") && <audio src={src} controls preload="none" onError={() => setBroken(true)} />}
+    </div>
+  );
+}
+
+function EmbedCard({ embed: e }: { embed: Embed }) {
+  return (
+    <div className="embed" style={e.color ? ({ "--bar": e.color } as React.CSSProperties) : undefined}>
+      {e.title && <strong className="embed-title">{e.url ? <Link href={e.url}>{e.title}</Link> : e.title}</strong>}
+      {e.description && <Markdown text={e.description} />}
+      {e.fields && (
+        <dl>
+          {e.fields.map((f, i) => (
+            <div key={i} className={f.inline ? "inline" : ""}>
+              <dt>{f.name}</dt>
+              <dd>{inline(f.value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {e.imageUrl && <img src={e.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+      {e.footer && <small>{e.footer}</small>}
+    </div>
+  );
+}
+
+export function PendingRow({ message: p, onRetry, onDiscard }: { message: PendingMessage; onRetry: () => void; onDiscard: () => void }) {
+  const me = useStore((s) => s.me);
+  return (
+    <article className={`msg head pending ${p.error ? "failed" : ""}`}>
+      <div className="gutter">
+        <Avatar user={me ?? undefined} size={40} />
+      </div>
+      <div className="msg-main">
+        <header>
+          <span className="author">{me?.displayName}</span>
+          <span className="sending">{p.error ? "" : "Sending"}</span>
+        </header>
+        {p.content && (
+          <div className="content">
+            <Markdown text={p.content} />
+          </div>
+        )}
+        <Attachments items={p.attachments} />
+        {p.error && (
+          <p className="error" role="alert">
+            {p.error}{" "}
+            <button type="button" className="link" onClick={onRetry}>
+              Try again
+            </button>{" "}
+            <button type="button" className="link" onClick={onDiscard}>
+              Discard
+            </button>
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}

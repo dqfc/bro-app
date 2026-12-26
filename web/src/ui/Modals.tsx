@@ -1,0 +1,424 @@
+import { Check, MessageCircle } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import type { Channel, Invite, Server, User } from "../../../shared/protocol";
+import { api } from "../api";
+import { apiBase } from "../platform";
+import { openDm } from "../socket";
+import { canManage, findChannel, openModal, selectChannel, selectServer, setPrefs, useStore, type Modal } from "../store";
+import { inviteCode } from "./Auth";
+import { Avatar, Button, copy, Dialog, ErrorText, Field, STATUS_LABEL, useAction } from "./kit";
+import { ServerSettings } from "./ServerSettings";
+import { Settings } from "./Settings";
+
+const close = () => openModal(null);
+
+export function Modals() {
+  const modal = useStore((s) => s.modal);
+  if (!modal) return null;
+  return <Current key={JSON.stringify(modal)} modal={modal} />;
+}
+
+function Current({ modal }: { modal: Modal }) {
+  const server = useStore((s) => ("serverId" in modal ? s.servers.find((x) => x.id === modal.serverId) : undefined));
+  const channel = useStore((s) => (modal.kind === "edit-channel" ? findChannel(modal.channelId, s) : null));
+  const user = useStore((s) => (modal.kind === "profile" ? s.users[modal.userId] : undefined));
+  switch (modal.kind) {
+    case "add-server":
+      return <AddServer />;
+    case "server-settings":
+      return server ? <ServerSettings server={server} tab={modal.tab} onClose={close} /> : null;
+    case "create-channel":
+      return server ? <CreateChannel server={server} type={modal.type} /> : null;
+    case "edit-channel":
+      return channel ? <EditChannel channel={channel} /> : null;
+    case "invite":
+      return server ? <InvitePeople server={server} /> : null;
+    case "settings":
+      return <Settings tab={modal.tab} onClose={close} />;
+    case "profile":
+      return user ? <Profile user={user} /> : null;
+    case "new-dm":
+      return <NewDm />;
+    case "image":
+      return (
+        <Dialog title={modal.name} bare onClose={close}>
+          <img className="lightbox" src={modal.src} alt={modal.name} onClick={close} />
+          <a className="lightbox-link" href={modal.src} target="_blank" rel="noopener noreferrer">
+            Open original
+          </a>
+        </Dialog>
+      );
+    case "confirm":
+      return <Confirm modal={modal} />;
+  }
+}
+
+function Confirm({ modal }: { modal: Extract<Modal, { kind: "confirm" }> }) {
+  const { busy, error, run } = useAction();
+  return (
+    <Dialog title={modal.title} onClose={close}>
+      <p>{modal.body}</p>
+      <ErrorText>{error}</ErrorText>
+      <footer className="dialog-foot">
+        <Button onClick={close}>Cancel</Button>
+        <Button look="danger" busy={busy} autoFocus onClick={async () => (await run(modal.run)) && close()}>
+          {modal.action}
+        </Button>
+      </footer>
+    </Dialog>
+  );
+}
+
+function AddServer() {
+  const create = useAction();
+  const join = useAction();
+  const text = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    return String(new FormData(e.currentTarget).get("value")).trim();
+  };
+  return (
+    <Dialog title="Add a server" onClose={close}>
+      <form
+        onSubmit={(e) => {
+          const name = text(e);
+          void create.run(async () => {
+            const s = await api<Server>("POST", "servers", { name });
+            close();
+            // The new server arrives over the socket a moment later.
+            waitFor(() => useStore.getState().servers.some((x) => x.id === s.id), () => selectServer(s.id));
+          });
+        }}
+      >
+        <Field label="Create your own">
+          <span className="input-row">
+            <input className="input" name="value" required maxLength={50} placeholder="Server name" />
+            <Button type="submit" look="primary" busy={create.busy}>
+              Create
+            </Button>
+          </span>
+        </Field>
+        <ErrorText>{create.error}</ErrorText>
+      </form>
+      <form
+        onSubmit={(e) => {
+          const code = inviteCode(text(e));
+          void join.run(async () => {
+            const { serverId } = await api<{ serverId: string }>("POST", `invites/${encodeURIComponent(code)}/join`, {});
+            close();
+            waitFor(() => useStore.getState().servers.some((x) => x.id === serverId), () => selectServer(serverId));
+          });
+        }}
+      >
+        <Field label="Join with an invite">
+          <span className="input-row">
+            <input className="input" name="value" required placeholder="Invite link or code" autoComplete="off" />
+            <Button type="submit" busy={join.busy}>
+              Join
+            </Button>
+          </span>
+        </Field>
+        <ErrorText>{join.error}</ErrorText>
+      </form>
+    </Dialog>
+  );
+}
+
+function waitFor(ready: () => boolean, then: () => void) {
+  if (ready()) return then();
+  const stop = useStore.subscribe(() => {
+    if (!ready()) return;
+    stop();
+    then();
+  });
+  setTimeout(stop, 10_000);
+}
+
+function CreateChannel({ server, type }: { server: Server; type: "text" | "voice" }) {
+  const { busy, error, run } = useAction();
+  const [kind, setKind] = useState(type);
+  return (
+    <Dialog title="Create a channel" onClose={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const name = String(new FormData(e.currentTarget).get("name"));
+          void run(async () => {
+            const { id } = await api<{ id: string }>("POST", `servers/${server.id}/channels`, { name, type: kind });
+            close();
+            if (kind === "text") waitFor(() => !!findChannel(id), () => selectChannel(id));
+          });
+        }}
+      >
+        <div className="segmented" role="radiogroup" aria-label="Channel type">
+          {(["text", "voice"] as const).map((k) => (
+            <button type="button" role="radio" key={k} aria-checked={kind === k} onClick={() => setKind(k)}>
+              {k === "text" ? "Text" : "Voice"}
+            </button>
+          ))}
+        </div>
+        <Field label="Name">
+          <input className="input" name="name" required maxLength={40} autoFocus placeholder={kind === "text" ? "movie-night" : "Game room"} />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <footer className="dialog-foot">
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" look="primary" busy={busy}>
+            Create channel
+          </Button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditChannel({ channel }: { channel: Channel }) {
+  const { busy, error, run } = useAction();
+  return (
+    <Dialog title="Edit channel" onClose={close}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = Object.fromEntries(new FormData(e.currentTarget));
+          void run(async () => {
+            await api("PATCH", `channels/${channel.id}`, d);
+            close();
+          });
+        }}
+      >
+        <Field label="Name">
+          <input className="input" name="name" required maxLength={40} defaultValue={channel.name} />
+        </Field>
+        {channel.type === "text" && (
+          <Field label="Topic" hint="Shown at the top of the channel">
+            <input className="input" name="topic" maxLength={300} defaultValue={channel.topic} />
+          </Field>
+        )}
+        <ErrorText>{error}</ErrorText>
+        <footer className="dialog-foot">
+          <Button
+            look="danger"
+            className="left"
+            onClick={() =>
+              openModal({
+                kind: "confirm",
+                title: `Delete ${channel.name}?`,
+                body: channel.type === "text" ? "Every message and file in it will be gone for good." : "Anyone in it will be disconnected.",
+                action: "Delete channel",
+                run: () => api("DELETE", `channels/${channel.id}`),
+              })
+            }
+          >
+            Delete
+          </Button>
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" look="primary" busy={busy}>
+            Save
+          </Button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+
+export const inviteLink = (code: string) => `${apiBase()}/app/#/invite/${code}`;
+
+export function InviteForm({ server, onMade }: { server: Server; onMade?: () => void }) {
+  const { busy, error, run } = useAction();
+  const [made, setMade] = useState<Invite | null>(null);
+  const [days, setDays] = useState("7");
+  const [uses, setUses] = useState("10");
+  if (made) {
+    return (
+      <Field label="Invite link" hint="Anyone with this link can make an account and join.">
+        <span className="input-row">
+          <input className="input" readOnly value={inviteLink(made.code)} onFocus={(e) => e.target.select()} />
+          <Button look="primary" onClick={() => copy(inviteLink(made.code), "Invite link copied")}>
+            Copy
+          </Button>
+        </span>
+      </Field>
+    );
+  }
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(async () => {
+          setMade(
+            await api<Invite>("POST", `servers/${server.id}/invites`, {
+              days: Number(days) || null,
+              maxUses: Number(uses) || null,
+            }),
+          );
+          onMade?.();
+        });
+      }}
+    >
+      <div className="two">
+        <Field label="Expires">
+          <select className="input" value={days} onChange={(e) => setDays(e.target.value)}>
+            <option value="1">In a day</option>
+            <option value="7">In a week</option>
+            <option value="30">In a month</option>
+            <option value="0">Never</option>
+          </select>
+        </Field>
+        <Field label="Can be used">
+          <select className="input" value={uses} onChange={(e) => setUses(e.target.value)}>
+            <option value="1">Once</option>
+            <option value="10">10 times</option>
+            <option value="0">Any number of times</option>
+          </select>
+        </Field>
+      </div>
+      <ErrorText>{error}</ErrorText>
+      <Button type="submit" look="primary" busy={busy}>
+        Create invite link
+      </Button>
+    </form>
+  );
+}
+
+const InvitePeople = ({ server }: { server: Server }) => (
+  <Dialog title={`Invite people to ${server.name}`} onClose={close}>
+    <InviteForm server={server} />
+  </Dialog>
+);
+
+function Profile({ user }: { user: User }) {
+  const me = useStore((s) => s.me);
+  const status = useStore((s) => s.presence[user.id] ?? "offline");
+  const volume = useStore((s) => s.prefs.volumes[user.id] ?? 1);
+  const servers = useStore((s) => s.servers);
+  const owner = useStore((s) => (user.botOwnerId ? s.users[user.botOwnerId] : undefined));
+  const { busy, error, run } = useAction();
+  const shared = servers.filter((s) => s.members.some((m) => m.userId === user.id));
+  const mine = user.id === me?.id;
+  const canAdd = user.isBot && user.botOwnerId === me?.id ? servers.filter((s) => canManage(s.id) && !shared.includes(s)) : [];
+  return (
+    <Dialog title={user.displayName} onClose={close}>
+      <div className="profile">
+        <Avatar user={user} size={88} presence />
+        <div>
+          <p className="muted">
+            @{user.username} {user.isBot && <span className="tag">Bot</span>}
+          </p>
+          <p>{user.disabled ? "Account turned off" : STATUS_LABEL[status]}</p>
+          {user.statusText && <p>{user.statusText}</p>}
+        </div>
+      </div>
+      {user.bio && <p className="bio">{user.bio}</p>}
+      {owner && <p className="muted">Made by {owner.displayName}</p>}
+      {shared.length > 0 && !mine && <p className="muted">You're both in {shared.map((s) => s.name).join(", ")}</p>}
+      {user.commands.length > 0 && (
+        <div className="commands">
+          {user.commands.map((c) => (
+            <p key={c.name}>
+              <code>
+                /{c.name} {c.usage}
+              </code>{" "}
+              {c.description}
+            </p>
+          ))}
+        </div>
+      )}
+      {!mine && !user.isBot && (
+        <Field label={`Call volume: ${Math.round(volume * 100)}%`}>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => setPrefs({ volumes: { ...useStore.getState().prefs.volumes, [user.id]: Number(e.target.value) } })}
+          />
+        </Field>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <footer className="dialog-foot">
+        {canAdd.map((s) => (
+          <Button key={s.id} busy={busy} onClick={() => run(() => api("POST", `servers/${s.id}/bots`, { botId: user.id }))}>
+            Add to {s.name}
+          </Button>
+        ))}
+        {mine ? (
+          <Button look="primary" onClick={() => openModal({ kind: "settings", tab: "Profile" })}>
+            Edit profile
+          </Button>
+        ) : (
+          !user.disabled && (
+            <Button
+              look="primary"
+              busy={busy}
+              onClick={() =>
+                run(async () => {
+                  await openDm([user.id]);
+                  close();
+                })
+              }
+            >
+              <MessageCircle /> Message
+            </Button>
+          )
+        )}
+      </footer>
+    </Dialog>
+  );
+}
+
+function NewDm() {
+  const users = useStore((s) => s.users);
+  const me = useStore((s) => s.me);
+  const [picked, setPicked] = useState<string[]>([]);
+  const { busy, error, run } = useAction();
+  const people = Object.values(users)
+    .filter((u) => u.id !== me?.id && !u.disabled)
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return (
+    <Dialog title="New message" onClose={close}>
+      {people.length ? (
+        <div className="pick-list" role="group" aria-label="People">
+          {people.map((u) => {
+            const on = picked.includes(u.id);
+            return (
+              <button
+                type="button"
+                key={u.id}
+                role="checkbox"
+                aria-checked={on}
+                className={on ? "person on" : "person"}
+                onClick={() => setPicked(on ? picked.filter((x) => x !== u.id) : [...picked, u.id])}
+              >
+                <Avatar user={u} size={34} presence />
+                <span className="dm-text">
+                  <span>{u.displayName}</span>
+                  <small>@{u.username}</small>
+                </span>
+                {on && <Check />}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="muted">Nobody else has joined yet. Invite someone to your server first.</p>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <footer className="dialog-foot">
+        <Button onClick={close}>Cancel</Button>
+        <Button
+          look="primary"
+          disabled={!picked.length}
+          busy={busy}
+          onClick={() =>
+            run(async () => {
+              await openDm(picked);
+              close();
+            })
+          }
+        >
+          {picked.length > 1 ? "Start group" : "Message"}
+        </Button>
+      </footer>
+    </Dialog>
+  );
+}

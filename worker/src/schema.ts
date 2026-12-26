@@ -6,7 +6,7 @@ export const MIGRATIONS: string[][] = [
       pw_hash TEXT NOT NULL, pw_salt TEXT NOT NULL,
       avatar_url TEXT, avatar_file TEXT, bio TEXT NOT NULL DEFAULT '', status_text TEXT NOT NULL DEFAULT '',
       is_app_owner INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0,
-      is_bot INTEGER NOT NULL DEFAULT 0, bot_owner TEXT, commands TEXT, created_at INTEGER NOT NULL)`,
+      is_bot INTEGER NOT NULL DEFAULT 0, email TEXT UNIQUE, bot_owner TEXT, commands TEXT, created_at INTEGER NOT NULL)`,
     `CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
     `CREATE INDEX sessions_user ON sessions(user_id)`,
     `CREATE TABLE servers (
@@ -58,6 +58,9 @@ export const MIGRATIONS: string[][] = [
       name TEXT NOT NULL, avatar_url TEXT, token TEXT NOT NULL, created_at INTEGER NOT NULL)`,
     `CREATE INDEX webhooks_channel ON webhooks(channel_id)`,
     `CREATE TABLE resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+    // An address only moves onto the account once its link has been opened.
+    `CREATE TABLE email_checks (
+      token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, email TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
     `CREATE TABLE push_subs (
       id TEXT PRIMARY KEY, user_id TEXT NOT NULL, session_hash TEXT NOT NULL, kind TEXT NOT NULL,
       data TEXT NOT NULL, created_at INTEGER NOT NULL)`,
