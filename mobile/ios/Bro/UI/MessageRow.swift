@@ -12,7 +12,11 @@ struct MarkdownText: View {
         }
         .tint(.accentText)
         .environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == "bro" else { return .systemAction }
+            guard url.scheme == "bro" else {
+                guard let code = invites(in: url.absoluteString).first else { return .systemAction }
+                Store.shared.sheet = .join(code)
+                return .handled
+            }
             if url.host == "spoiler" { shown = true }
             if url.host == "user" { Store.shared.sheet = .profile(url.lastPathComponent) }
             return .handled
@@ -23,10 +27,10 @@ struct MarkdownText: View {
         let body: Font = small ? .subheadline : .body
         switch block {
         case .jumbo(let emoji): Text(emoji).font(.system(size: 40))
-        case .text(let parts): Text(styled(parts)).font(body)
-        case .heading(let level, let parts): Text(styled(parts)).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+        case .text(let parts): rich(styled(parts), size: isOnlyEmoji(parts) ? 48 : small ? 19 : 22).font(body)
+        case .heading(let level, let parts): rich(styled(parts)).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
         case .quote(let parts):
-            Text(styled(parts)).font(body)
+            rich(styled(parts)).font(body)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Capsule().fill(Color.soft.opacity(0.5)).frame(width: 3) }
         case .code(let code):
@@ -37,12 +41,48 @@ struct MarkdownText: View {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(ordered ? "\(start + i)." : "•").foregroundStyle(Color.soft)
-                        Text(styled(item))
+                        rich(styled(item))
                     }
                     .font(body)
                 }
             }
         }
+    }
+
+    /** Marks where a custom emoji goes, one character for each. */
+    private enum EmojiKey: AttributedStringKey {
+        typealias Value = String
+        static let name = "bro.emoji"
+    }
+
+    private func isOnlyEmoji(_ parts: [Markdown.Inline]) -> Bool {
+        parts.count <= 20 && parts.allSatisfy { part in
+            switch part {
+            case .emoji(let name): return Store.shared.emoji(name) != nil
+            case .text(let s): return s.allSatisfy(\.isWhitespace)
+            default: return false
+            }
+        }
+    }
+
+    /** Text with its custom emoji drawn in, or their names while they load. */
+    private func rich(_ source: AttributedString, size: CGFloat = 22) -> Text {
+        var out = Text("")
+        for run in source.runs {
+            guard let name = run[EmojiKey.self], let custom = Store.shared.emoji(name) else {
+                out = out + Text(AttributedString(source[run.range]))
+                continue
+            }
+            // Neighbours that are the same are one run.
+            for _ in source[run.range].characters {
+                if let image = EmojiImages.shared.image(custom, size) {
+                    out = out + Text(Image(uiImage: image)).baselineOffset(-size * 0.2)
+                } else {
+                    out = out + Text(":\(custom.name):")
+                }
+            }
+        }
+        return out
     }
 
     private func styled(_ parts: [Markdown.Inline]) -> AttributedString {
@@ -58,6 +98,15 @@ struct MarkdownText: View {
             out.backgroundColor = .field
             return out
         case .link(let label, let url):
+            if let file = Store.shared.ownFile(url) {
+                var out = AttributedString(label == url ? file.name : label)
+                out.inlinePresentationIntent = .stronglyEmphasized
+                out.foregroundColor = .accentText
+                out.backgroundColor = Color.go.opacity(0.14)
+                // Opens with your own access, whoever sent the link.
+                out.link = Store.shared.media(file.path)
+                return out
+            }
             var out = AttributedString(label)
             out.link = URL(string: url)
             out.underlineStyle = .single
@@ -82,6 +131,11 @@ struct MarkdownText: View {
                 out.foregroundColor = .soft
                 out.link = URL(string: "bro://spoiler/show")
             }
+            return out
+        case .emoji(let name):
+            guard Store.shared.emoji(name) != nil else { return AttributedString(":\(name):") }
+            var out = AttributedString("\u{FFFC}")
+            out[EmojiKey.self] = name.lowercased()
             return out
         case .mention(let name):
             let lower = name.lowercased()
@@ -133,6 +187,26 @@ struct MessageRow: View {
     @State private var store = Store.shared
 
     var body: some View {
+        if message.system != nil { event } else { row }
+    }
+
+    /** Something that happened, such as someone joining. */
+    private var event: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "arrow.right.circle").foregroundStyle(Color.go).frame(width: 40)
+            (Text(store.name(message.authorId)).fontWeight(.semibold).foregroundStyle(Color.ink) + Text(" \(message.content)  ") + Text(message.date, style: .time).font(.caption))
+                .font(.subheadline)
+                .foregroundStyle(Color.soft)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .onTapGesture { store.sheet = .profile(message.authorId) }
+        .onLongPressGesture(minimumDuration: 0.35) { store.sheet = .message(message) }
+    }
+
+    private var row: some View {
         let pinged = store.me.map { message.mentions.contains($0.id) } ?? false
         VStack(alignment: .leading, spacing: 3) {
             if message.replyTo != nil || message.replyDeleted { reply }
@@ -148,9 +222,15 @@ struct MessageRow: View {
                 .frame(width: 40)
                 VStack(alignment: .leading, spacing: 4) {
                     if head { header }
+                    if let from = message.forwarded {
+                        Label("Forwarded from \(from.authorId.flatMap { store.users[$0]?.displayName } ?? from.name)", systemImage: "arrowshape.turn.up.right.fill")
+                            .font(.caption)
+                            .foregroundStyle(Color.soft)
+                    }
                     if !message.content.isEmpty { MarkdownText(text: message.content) }
                     if message.editedAt != nil { Text("edited").font(.caption2).foregroundStyle(Color.soft) }
-                    ForEach(message.attachments) { AttachmentView(attachment: $0) }
+                    ForEach(invites(in: message.content), id: \.self) { InviteCard(code: $0) }
+                    ForEach(message.attachments) { AttachmentView(attachment: $0, message: message) }
                     ForEach(Array(message.embeds.enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed) }
                     if !message.reactions.isEmpty { reactions }
                 }
@@ -208,7 +288,7 @@ struct MessageRow: View {
                 let mine = r.userIds.contains(store.me?.id ?? "")
                 Button { store.react(message, r.emoji) } label: {
                     HStack(spacing: 5) {
-                        Text(r.emoji)
+                        EmojiView(emoji: r.emoji, size: 17)
                         Text("\(r.userIds.count)").font(.footnote.weight(.semibold))
                     }
                     .padding(.horizontal, 9)
@@ -296,6 +376,7 @@ struct PendingRow: View {
 
 private struct AttachmentView: View {
     var attachment: Attachment
+    var message: Message
     @State private var open = false
     @State private var shared: SharedFile?
     @State private var action = Action()
@@ -310,7 +391,7 @@ private struct AttachmentView: View {
     var body: some View {
         Group {
             if attachment.isImage {
-                Button { open = true } label: {
+                press {
                     RemoteImage(url: Store.shared.media(attachment.type == "image/gif" ? attachment.url : attachment.thumbUrl ?? attachment.url)) { failed in
                         ZStack {
                             Color.field
@@ -322,7 +403,7 @@ private struct AttachmentView: View {
                 }
                 .accessibilityLabel(attachment.name)
             } else if attachment.isVideo {
-                Button { open = true } label: {
+                press {
                     ZStack {
                         VideoThumb(attachment: attachment)
                         Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle())
@@ -338,6 +419,22 @@ private struct AttachmentView: View {
         .buttonStyle(.plain)
         .fullScreenCover(isPresented: $open) { MediaViewer(attachment: attachment) }
         .sheet(item: $shared) { ShareSheet(url: $0.url) }
+    }
+
+    private func hold() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        Store.shared.sheet = .file(attachment, message)
+    }
+
+    /** Opens when tapped, and offers its link when held. */
+    private func press(@ViewBuilder _ label: () -> some View) -> some View {
+        label()
+            .contentShape(Rectangle())
+            .onTapGesture { open = true }
+            .onLongPressGesture(minimumDuration: 0.35, perform: hold)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(named: "File options", hold)
     }
 
     private var file: some View {
@@ -365,6 +462,10 @@ private struct AttachmentView: View {
         .padding(10)
         .frame(maxWidth: 320)
         .background(Color.field, in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .onLongPressGesture(minimumDuration: 0.35, perform: hold)
+        .accessibilityAction(named: "File options", hold)
     }
 }
 
@@ -401,8 +502,17 @@ private struct AudioPlayer: View {
     @State private var playing = false
     @State private var position = 0.0
     @State private var length = 0.0
+    @State private var failed = false
 
     var body: some View {
+        if failed {
+            Text("This format can't play here, but you can download it.").font(.footnote).foregroundStyle(Color.soft)
+        } else {
+            controls
+        }
+    }
+
+    private var controls: some View {
         HStack(spacing: 10) {
             Button {
                 let current = player ?? AVPlayer(url: url)
@@ -422,6 +532,10 @@ private struct AudioPlayer: View {
         }
         .task(id: playing) {
             while playing && !Task.isCancelled {
+                if player?.currentItem?.status == .failed {
+                    playing = false
+                    failed = true
+                }
                 position = player?.currentTime().seconds ?? 0
                 let total = player?.currentItem?.duration.seconds ?? 0
                 length = total.isFinite ? total : 0

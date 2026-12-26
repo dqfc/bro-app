@@ -74,4 +74,21 @@ export const MIGRATIONS: string[][] = [
       PRIMARY KEY (from_id, to_id)) WITHOUT ROWID`,
     `CREATE INDEX friends_to ON friends(to_id)`,
   ],
+  [
+    // Set on messages the app posts itself, such as "join". The author is who it's about.
+    `ALTER TABLE messages ADD COLUMN system TEXT`,
+    // Who first wrote a forwarded message. The name is kept for people the reader can't see, and webhooks.
+    `ALTER TABLE messages ADD COLUMN forward_author TEXT`,
+    `ALTER TABLE messages ADD COLUMN forward_name TEXT`,
+    // What someone calls a friend. Only they see it.
+    `CREATE TABLE nicknames (
+      user_id TEXT NOT NULL, friend_id TEXT NOT NULL, nickname TEXT NOT NULL,
+      PRIMARY KEY (user_id, friend_id)) WITHOUT ROWID`,
+    `ALTER TABLE users ADD COLUMN pronouns TEXT NOT NULL DEFAULT ''`,
+    `ALTER TABLE users ADD COLUMN banner_url TEXT`,
+    `ALTER TABLE users ADD COLUMN banner_file TEXT`,
+    `CREATE TABLE emojis (
+      id TEXT PRIMARY KEY, server_id TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, file_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL, UNIQUE (server_id, name))`,
+  ],
 ];

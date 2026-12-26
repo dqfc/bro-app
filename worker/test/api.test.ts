@@ -76,11 +76,21 @@ beforeAll(async () => {
   lounge = server.channels.find((c) => c.type === "voice")!;
 
   const invite = (await call("POST", `servers/${server.id}/invites`, { maxUses: 1 }, owner)).data.code;
-  expect((await call("GET", `invites/${invite}`)).data).toMatchObject({ serverName: "Bro app", inviter: "Olive" });
+  expect((await call("GET", `invites/${invite}`)).data).toEqual({
+    code: invite,
+    serverId: server.id,
+    serverName: "Bro app",
+    iconUrl: null,
+    memberCount: 1,
+    inviter: "Olive",
+  });
   const join = await call("POST", "auth/register", { invite, username: "sam", password: "battery staple" });
   sam = join.data.token;
   samWs = await new Client(sam).open();
   await ownerWs.next("server_upsert", (e) => e.d.members.length === 2);
+  const hello = await ownerWs.next("message_create", (e) => e.d.system === "join");
+  expect(hello.d).toMatchObject({ channelId: general.id, authorId: id(samWs), content: "joined the server" });
+  expect((await call("PATCH", `channels/${general.id}/messages/${hello.d.id}`, { content: "x" }, sam)).status).toBe(403);
   // Single use, so it's spent now.
   expect((await call("POST", "auth/register", { invite, username: "eve", password: "battery staple" })).status).toBe(404);
 });
@@ -411,6 +421,12 @@ describe("friends", () => {
     expect(again.ready.friends).toEqual([{ userId: samId, state: "friend" }]);
     again.close();
 
+    expect((await call("PATCH", `friends/${samId}`, { nickname: " Sammy " }, owner)).data).toEqual({ userId: samId, state: "friend", nickname: "Sammy" });
+    await ownerWs.next("friend_update", (e) => e.d.nickname === "Sammy");
+    expect((await call("GET", "friends", undefined, sam)).data).toEqual([{ userId: olive, state: "friend" }]);
+    expect((await call("PATCH", `friends/${samId}`, { nickname: "" }, owner)).data).toEqual({ userId: samId, state: "friend" });
+    expect((await call("PATCH", "friends/nobody", { nickname: "x" }, owner)).status).toBe(404);
+
     expect((await call("DELETE", `friends/${samId}`, undefined, owner)).status).toBe(200);
     await samWs.next("friend_remove", (e) => e.d.userId === olive);
     expect((await call("GET", "friends", undefined, sam)).data).toEqual([]);
@@ -421,6 +437,66 @@ describe("friends", () => {
     expect((await call("POST", "friends", { userId: bot.id }, owner)).status).toBe(400);
     expect((await call("POST", "friends", { username: "olive" }, token)).status).toBe(403);
     await call("DELETE", `bots/${bot.id}`, undefined, owner);
+  });
+});
+
+describe("profiles and emoji", () => {
+  const bytes = new Uint8Array(500).fill(7);
+
+  it("saves pronouns and a banner", async () => {
+    const banner = (await upload(sam, "banner.svg", "image/x-test", bytes)).data;
+    const saved = await call("PATCH", "me", { pronouns: " they/them ", bannerFileId: banner.id }, sam);
+    expect(saved.data).toMatchObject({ pronouns: "they/them", bannerUrl: banner.url });
+    expect((await call("PATCH", "me", { bannerFileId: null }, sam)).data.bannerUrl).toBeNull();
+    await expect.poll(storedKeys).not.toContain(`/bro/files/${banner.id}`);
+  });
+
+  it("lets admins add emoji, and members react with them", async () => {
+    const path = `servers/${server.id}/emojis`;
+    const file = (await upload(owner, "wave.svg", "image/x-test", bytes)).data;
+    expect((await call("POST", path, { name: "no spaces", fileId: file.id }, owner)).status).toBe(400);
+    const made = (await call("POST", path, { name: ":Big_Wave:", fileId: file.id }, owner)).data;
+    expect(made).toMatchObject({ name: "big_wave", url: file.url });
+    await samWs.next("server_upsert", (e) => e.d.emojis.some((x) => x.id === made.id));
+    const again = (await upload(owner, "wave.svg", "image/x-test", bytes)).data;
+    expect((await call("POST", path, { name: "big_wave", fileId: again.id }, owner)).status).toBe(409);
+
+    const msg = await say(owner, "hi :big_wave:");
+    const react = (emoji: string) => call("PUT", `channels/${general.id}/messages/${msg.id}/reactions/${encodeURIComponent(emoji)}`, {}, sam);
+    expect((await react(":big_wave:")).data.reactions).toEqual([{ emoji: ":big_wave:", userIds: [id(samWs)] }]);
+    expect((await react(":nope:")).status).toBe(400);
+
+    expect((await call("DELETE", `${path}/${made.id}`, undefined, owner)).status).toBe(200);
+    await expect.poll(storedKeys).not.toContain(`/bro/files/${file.id}`);
+  });
+});
+
+describe("file links", () => {
+  it("never passes on the ticket in a pasted link", async () => {
+    const msg = await say(owner, `${BASE}/api/files/abc/song.mp3?t=secret.123&download=1 and more`);
+    expect(msg.content).toBe(`${BASE}/api/files/abc/song.mp3 and more`);
+  });
+});
+
+describe("forwarding", () => {
+  it("copies anyone's message, files included, and outlives the original", async () => {
+    const file = (await upload(owner, "song.mp3", "audio/mpeg", new Uint8Array(500).fill(9))).data;
+    const msg = await say(owner, "listen to this @kim", { attachments: [file.id] });
+    const dm = (await call("POST", "dms", { userIds: [id(ownerWs)] }, sam)).data as Channel;
+    const send = (token: string, to: string, from: { channelId: string; id: number }) =>
+      call("POST", `channels/${to}/messages`, { forward: { channelId: from.channelId, messageId: from.id } }, token);
+    const copy = (await send(sam, dm.id, msg)).data;
+    expect(copy).toMatchObject({ authorId: id(samWs), content: msg.content, mentions: [], forwarded: { authorId: id(ownerWs), name: "Olive" } });
+    expect((await call("PATCH", `channels/${dm.id}/messages/${copy.id}`, { content: "not what they said" }, sam)).status).toBe(403);
+    expect((await send(owner, general.id, copy)).data.forwarded).toEqual({ authorId: id(ownerWs), name: "Olive" });
+
+    // Only messages you can read.
+    const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
+    expect((await send(kim, general.id, copy)).status).toBe(404);
+
+    await call("DELETE", `channels/${general.id}/messages/${msg.id}`, undefined, owner);
+    const kept = await fetch(`${BASE}${copy.attachments[0].url}?t=${encodeURIComponent(samWs.ready.fileTicket)}`);
+    expect(new Uint8Array(await kept.arrayBuffer())).toEqual(new Uint8Array(500).fill(9));
   });
 });
 

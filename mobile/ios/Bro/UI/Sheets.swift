@@ -21,11 +21,15 @@ struct SheetContent: View {
             if let server = store.server(id) {
                 Form { InviteForm(server: server) }.titled("Invite people").presentationDetents([.medium, .large])
             }
+        case .join(let code): JoinServer(code: code)
         case .settings: SettingsView()
         case .profile(let id): if let user = store.users[id] { ProfileView(user: user) }
         case .newDm: NewDm()
         case .message(let message): MessageOptions(message: message)
-        case .react(let message): EmojiPicker(message: message)
+        case .react(let message): EmojiPicker(title: "Add reaction") { store.react(message, $0) }
+        case .file(let attachment, let message): FileOptions(attachment: attachment, message: message)
+        case .forward(let message): ForwardView(message: message)
+        case .emoji(let id): EmojiPicker(title: "Emoji") { store.setDraft(id, (store.drafts[id] ?? "") + $0 + " ") }
         case .pins(let id): Pins(channelId: id)
         case .search(let id): SearchView(channelId: id)
         case .members(let id): MembersView(id: id)
@@ -77,24 +81,15 @@ struct SubmitButton: View {
 
 /** The new server or channel arrives over the socket a moment after the reply. */
 @MainActor
-private func waitFor(_ ready: () -> Bool) async {
+func waitFor(_ ready: () -> Bool) async {
     for _ in 0..<50 where !ready() { try? await Task.sleep(for: .milliseconds(100)) }
 }
 
 private struct AddServer: View {
-    @State private var store = Store.shared
     @State private var name = ""
     @State private var invite = ""
     @State private var create = Action()
     @State private var join = Action()
-    private struct Joined: Decodable { var serverId: String }
-
-    private func show(_ id: String) async {
-        await waitFor { store.server(id) != nil }
-        store.path = []
-        store.selectServer(id)
-        store.sheet = nil
-    }
 
     var body: some View {
         Form {
@@ -103,7 +98,7 @@ private struct AddServer: View {
                 SubmitButton("Create", create, disabled: name.isEmpty) {
                     create.run {
                         let made: Server = try await Api.call("POST", "servers", ["name": name])
-                        await show(made.id)
+                        await showServer(made.id)
                     }
                 }
             }
@@ -111,8 +106,7 @@ private struct AddServer: View {
                 TextField("Invite link or code", text: $invite).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SubmitButton("Join", join, disabled: invite.isEmpty) {
                     join.run {
-                        let joined: Joined = try await Api.call("POST", "invites/\(escaped(inviteCode(invite)))/join", [:])
-                        await show(joined.serverId)
+                        try await joinInvite(inviteCode(invite))
                     }
                 }
             }
@@ -242,18 +236,29 @@ private struct ProfileView: View {
     var user: User
     @State private var store = Store.shared
     @State private var action = Action()
+    @State private var nickname: String
+    @State private var naming = Action()
+
+    init(user: User) {
+        self.user = user
+        _nickname = State(initialValue: user.realName == nil ? "" : user.displayName)
+    }
 
     var body: some View {
         let mine = user.id == store.me?.id
         let shared = store.servers.filter { $0.members.contains { $0.userId == user.id } }
         let friend = store.friends.first { $0.userId == user.id }?.state
         Form {
+            if let banner = store.media(user.bannerUrl) {
+                Section { BannerImage(url: banner).listRowInsets(EdgeInsets()) }
+            }
             Section {
                 HStack(spacing: 16) {
                     Avatar(user: user, size: 76, presence: true)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack { Text(user.displayName).font(.title3.bold()); if user.isBot { Tag("Bot") } }
-                        Text("@\(user.username)").foregroundStyle(Color.soft)
+                        Text(user.realName.map { "\($0), @\(user.username)" } ?? "@\(user.username)").foregroundStyle(Color.soft)
+                        if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.subheadline) }
                         Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.footnote).foregroundStyle(Color.soft)
                     }
                 }
@@ -270,6 +275,22 @@ private struct ProfileView: View {
                             Text(c.description).font(.footnote).foregroundStyle(Color.soft)
                         }
                     }
+                }
+            }
+            if friend == .friend {
+                Section {
+                    TextField(user.realName ?? user.displayName, text: $nickname)
+                        .autocorrectionDisabled()
+                        .onSubmit(saveNickname)
+                    let current = user.realName == nil ? "" : user.displayName
+                    if nickname.trimmingCharacters(in: .whitespaces) != current {
+                        Button("Save nickname", action: saveNickname).disabled(naming.busy)
+                    }
+                    ErrorText(naming.error)
+                } header: {
+                    Text("Nickname")
+                } footer: {
+                    Text("Only you see this. Leave it empty to use their own name.")
                 }
             }
             if !mine && !user.isBot {
@@ -304,6 +325,11 @@ private struct ProfileView: View {
         }
         .titled("Profile")
         .presentationDetents([.medium, .large])
+    }
+
+    private func saveNickname() {
+        nickname = String(nickname.trimmingCharacters(in: .whitespaces).prefix(32))
+        naming.run { try await store.nameFriend(user.id, nickname) }
     }
 
     private func friendButton(_ state: FriendState?) -> some View {
@@ -354,6 +380,26 @@ private struct NewDm: View {
 
 // MARK: - Messages
 
+/** What you get from holding a picture or file. */
+private struct FileOptions: View {
+    var attachment: Attachment
+    var message: Message
+
+    var body: some View {
+        let kind = attachment.isImage ? "image" : attachment.isVideo ? "video" : "file"
+        List {
+            Button("Copy \(kind) link", systemImage: "link") {
+                Store.shared.sheet = nil
+                copy(Store.shared.link(attachment.url), "Link copied")
+            }
+            Button("Message options", systemImage: "ellipsis.circle") { Store.shared.sheet = .message(message) }
+        }
+        .foregroundStyle(Color.ink)
+        .titled(attachment.name)
+        .presentationDetents([.height(230), .medium])
+    }
+}
+
 private struct MessageOptions: View {
     var message: Message
     @State private var store = Store.shared
@@ -370,7 +416,7 @@ private struct MessageOptions: View {
                         Emoji.used(emoji)
                         store.react(message, emoji)
                         store.sheet = nil
-                    } label: { Text(emoji).font(.system(size: 28)).frame(maxWidth: .infinity, minHeight: 44) }
+                    } label: { EmojiView(emoji: emoji, size: 28).frame(maxWidth: .infinity, minHeight: 44) }
                 }
                 Button { store.sheet = .react(message) } label: { Image(systemName: "face.smiling").font(.title2).frame(maxWidth: .infinity, minHeight: 44) }
                     .accessibilityLabel("More reactions")
@@ -379,7 +425,10 @@ private struct MessageOptions: View {
             Section {
                 option("Reply", "arrowshape.turn.up.left") { store.replyingTo[message.channelId] = message }
                 if !message.content.isEmpty { option("Copy text", "doc.on.doc") { copy(message.content, "Message copied") } }
-                if mine { option("Edit", "pencil") { store.editing = message } }
+                if message.system == nil {
+                    Button("Forward", systemImage: "arrowshape.turn.up.right") { store.sheet = .forward(message) }
+                }
+                if mine && message.system == nil && message.forwarded == nil { option("Edit", "pencil") { store.editing = message } }
                 if manage || serverId == nil {
                     option(message.pinned ? "Unpin" : "Pin", message.pinned ? "pin.slash" : "pin") {
                         attempt { try await Api.raw(message.pinned ? "DELETE" : "PUT", "\(path)/pin", message.pinned ? nil : [:]) }
@@ -411,42 +460,6 @@ private struct MessageOptions: View {
         Button(label, systemImage: icon) {
             store.sheet = nil
             run()
-        }
-    }
-}
-
-private struct EmojiPicker: View {
-    var message: Message
-    @State private var query = ""
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
-                if query.isEmpty {
-                    grid("Recent", Emoji.recent)
-                    ForEach(Emoji.groups) { group in grid(group.name, group.emoji.compactMap(\.first)) }
-                } else {
-                    grid(nil, Emoji.search(query))
-                }
-            }
-            .padding(14)
-        }
-        .searchable(text: $query, prompt: "Search emoji")
-        .titled("Add reaction")
-        .presentationDetents([.medium, .large])
-    }
-
-    @ViewBuilder private func grid(_ title: String?, _ list: [String]) -> some View {
-        if let title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.soft) }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 46))], spacing: 6) {
-            ForEach(list, id: \.self) { emoji in
-                Button {
-                    Emoji.used(emoji)
-                    Store.shared.react(message, emoji)
-                    Store.shared.sheet = nil
-                } label: { Text(emoji).font(.system(size: 30)).frame(width: 46, height: 46) }
-                    .buttonStyle(.plain)
-            }
         }
     }
 }
@@ -573,11 +586,24 @@ private struct MembersView: View {
     }
 }
 
+/** The wide picture at the top of a profile. */
+struct BannerImage: View {
+    var url: URL
+    var body: some View {
+        Color.field
+            .aspectRatio(3, contentMode: .fit)
+            .overlay { RemoteImage(url: url) { _ in Color.clear } }
+            .clipped()
+            .accessibilityHidden(true)
+    }
+}
+
 /** Changes a profile, bot or server picture. */
 struct ImageField<Current: View>: View {
     var path: String
     var field: String
     var hasImage: Bool
+    var what = "picture"
     @ViewBuilder var current: () -> Current
     @State private var picked: PhotosPickerItem?
     @State private var action = Action()
@@ -586,7 +612,7 @@ struct ImageField<Current: View>: View {
         HStack(spacing: 14) {
             current()
             VStack(alignment: .leading, spacing: 8) {
-                PhotosPicker(selection: $picked, matching: .images, preferredItemEncoding: .compatible) { Text(action.busy ? "Uploading" : "Change picture") }
+                PhotosPicker(selection: $picked, matching: .images, preferredItemEncoding: .compatible) { Text(action.busy ? "Uploading" : hasImage || what == "picture" ? "Change \(what)" : "Add \(what)") }
                 if hasImage {
                     Button("Remove", role: .destructive) { action.run { try await Api.raw("PATCH", path, [field: NSNull()]) } }
                 }
@@ -602,7 +628,7 @@ struct ImageField<Current: View>: View {
                 guard let media = try await item.loadTransferable(type: PickedMedia.self) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
                 // Animated GIFs are left alone so they keep moving.
                 let isGif = media.url.pathExtension.lowercased() == "gif"
-                let file = isGif ? try await Files.prepare(media.url) : try Files.square(media.url)
+                let file = isGif ? try await Files.prepare(media.url) : what == "banner" ? try Files.crop(media.url, 960, 320) : try Files.crop(media.url, 256, 256)
                 let uploaded = try await Api.upload(file)
                 try await Api.raw("PATCH", path, [field: uploaded.id])
             }

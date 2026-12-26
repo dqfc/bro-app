@@ -1,5 +1,6 @@
 import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Composer: View {
     var channel: Channel
@@ -70,6 +71,7 @@ struct Composer: View {
                             Button("Take a photo", systemImage: "camera") { takingPhoto = true }
                         }
                         Button("Files", systemImage: "folder") { choosingFiles = true }
+                        Button("Emoji", systemImage: "face.smiling") { store.sheet = .emoji(channel.id) }
                     } label: {
                         Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 40, height: 40).background(Color.field, in: Circle())
                     }
@@ -107,18 +109,12 @@ struct Composer: View {
             }
             if !chosen.isEmpty { picked = [] }
         }
-        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls):
-                for url in urls {
-                    // Copied now, because the permission to read it doesn't last.
-                    let allowed = url.startAccessingSecurityScopedResource()
-                    let mine = Result { try Files.keep(url) }
-                    if allowed { url.stopAccessingSecurityScopedResource() }
-                    add(name: url.lastPathComponent) { try mine.get() }
-                }
-            case .failure(let error): store.say(errorText(error), bad: true)
+        .sheet(isPresented: $choosingFiles) {
+            FilePicker { urls in
+                choosingFiles = false
+                for url in urls { add(name: url.lastPathComponent) { try Files.keep(url) } }
             }
+            .ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $takingPhoto) {
             CameraPicker { image in
@@ -221,7 +217,7 @@ struct Composer: View {
                             text.wrappedValue = String(text.wrappedValue.dropLast(word.count)) + s.insert
                         } label: {
                             HStack(spacing: 10) {
-                                if let user = s.user { Avatar(user: user, size: 26) }
+                                if let user = s.user { Avatar(user: user, size: 26) } else if s.label.hasPrefix(":") { EmojiView(emoji: s.label, size: 22) }
                                 Text(s.label).fontWeight(.semibold).foregroundStyle(Color.ink)
                                 Text(s.detail).font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
                                 Spacer()
@@ -306,6 +302,29 @@ struct Composer: View {
     }
 }
 
+/** Hands over its own copies, so there's no permission to lose and files still in iCloud are fetched first. */
+private struct FilePicker: UIViewControllerRepresentable {
+    var done: ([URL]) -> Void
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        var done: ([URL]) -> Void
+        init(done: @escaping ([URL]) -> Void) { self.done = done }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { done(urls) }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { done([]) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+        picker.allowsMultipleSelection = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+}
+
 /** The same emoji list the website uses. */
 enum Emoji {
     struct Group: Decodable, Identifiable {
@@ -320,14 +339,19 @@ enum Emoji {
     }()
     static let quick = ["👍", "❤️", "😂", "🔥"]
 
-    static func search(_ query: String, limit: Int = 60) -> [String] {
+    @MainActor static func search(_ query: String, limit: Int = 60) -> [String] {
         let q = query.lowercased().trimmingCharacters(in: .whitespaces)
         let all = groups.flatMap(\.emoji).filter { $0.count == 2 }
         let starts = all.filter { $0[1].split(separator: " ").contains { $0.hasPrefix(q) } }.map { $0[0] }
         let has = all.filter { $0[1].contains(q) && !starts.contains($0[0]) }.map { $0[0] }
-        return Array((starts + has).prefix(limit))
+        var custom: [String] = []
+        for emoji in Store.shared.serversHereFirst.flatMap({ $0.emojis ?? [] }) where emoji.name.contains(q) && !custom.contains(":\(emoji.name):") {
+            custom.append(":\(emoji.name):")
+        }
+        return Array((custom + starts + has).prefix(limit))
     }
 
-    static var recent: [String] { Local.load("emoji", quick) }
-    static func used(_ emoji: String) { Local.save("emoji", Array(([emoji] + recent.filter { $0 != emoji }).prefix(16))) }
+    /** Leaves out custom ones that have been deleted. */
+    @MainActor static var recent: [String] { Local.load("emoji", quick).filter { !$0.hasPrefix(":") || Store.shared.emoji($0) != nil } }
+    @MainActor static func used(_ emoji: String) { Local.save("emoji", Array(([emoji] + recent.filter { $0 != emoji }).prefix(16))) }
 }

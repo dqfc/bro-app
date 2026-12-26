@@ -12,6 +12,7 @@ enum Markdown {
         case strike([Inline])
         case italic([Inline])
         case mention(String)
+        case emoji(String)
     }
 
     enum Block: Hashable {
@@ -24,7 +25,7 @@ enum Markdown {
     }
 
     private enum Rule: CaseIterable {
-        case escape, code, namedLink, link, spoiler, bold, underline, strike, star, under, mention
+        case escape, code, namedLink, link, spoiler, bold, underline, strike, star, under, mention, emoji
     }
 
     private static func regex(_ pattern: String, _ options: NSRegularExpression.Options = []) -> NSRegularExpression {
@@ -44,6 +45,7 @@ enum Markdown {
         (.strike, regex(#"~~([\s\S]+?)~~"#)),
         (.star, regex(#"\*(?=\S)([^*\n]*?[^*\s])\*"#)),
         (.under, regex(#"(?<!\w)_(?=\S)([^_\n]*?[^_\s])_(?!\w)"#)),
+        (.emoji, regex(#":([a-z0-9_]{2,32}):"#, [.caseInsensitive])),
         (.mention, regex(#"(?<![\w@])@([a-z0-9_]{2,24})\b"#, [.caseInsensitive])),
     ]
 
@@ -97,6 +99,7 @@ enum Markdown {
             case .strike: out.append(.strike(inline(group(1))))
             case .star, .under: out.append(.italic(inline(group(1))))
             case .mention: out.append(.mention(group(1)))
+            case .emoji: out.append(.emoji(group(1)))
             }
         }
         plain(text.substring(from: at))

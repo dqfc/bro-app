@@ -12,6 +12,7 @@ import {
   toast,
   type MessageList,
   type State,
+  withNicknames,
 } from "./store";
 import { enablePush, isWatching, onFriend, onIncoming, onRing } from "./notifications";
 import { voice } from "./voice";
@@ -216,7 +217,7 @@ function handle(e: ServerEvent) {
       return set({ presence });
     }
     case "user_update":
-      return set({ users: { ...s.users, [e.d.id]: e.d }, me: e.d.id === s.me?.id ? e.d : s.me });
+      return set({ users: withNicknames({ ...s.users, [e.d.id]: e.d }, s.friends), me: e.d.id === s.me?.id ? e.d : s.me });
     case "server_upsert": {
       const isNew = !s.servers.some((x) => x.id === e.d.id);
       set({ servers: replace(s.servers, e.d, (x) => x.id === e.d.id) });
@@ -237,13 +238,16 @@ function handle(e: ServerEvent) {
       return set({ dms: replace(s.dms, e.d, (x) => x.id === e.d.id) });
     case "friend_update": {
       const known = s.friends.find((f) => f.userId === e.d.userId)?.state;
-      set({ friends: replace(s.friends, e.d, (f) => f.userId === e.d.userId) });
+      const friends = replace(s.friends, e.d, (f) => f.userId === e.d.userId);
+      set({ friends, users: withNicknames(s.users, friends) });
       if (e.d.state === "incoming" && !known) onFriend(e.d.userId, "Sent you a friend request");
       if (e.d.state === "friend" && known === "outgoing") onFriend(e.d.userId, "Accepted your friend request");
       return;
     }
-    case "friend_remove":
-      return set({ friends: s.friends.filter((f) => f.userId !== e.d.userId) });
+    case "friend_remove": {
+      const friends = s.friends.filter((f) => f.userId !== e.d.userId);
+      return set({ friends, users: withNicknames(s.users, friends) });
+    }
     case "read":
       return set({ reads: { ...s.reads, [e.d.channelId]: e.d } });
     case "voice_state": {
@@ -379,6 +383,8 @@ export async function openDm(userIds: string[]) {
 }
 
 export const addFriend = (who: { username: string } | { userId: string }) => api<Friend>("POST", "friends", who);
+/** Your own name for a friend. Leave it empty to go back to theirs. */
+export const nameFriend = (userId: string, nickname: string) => api<Friend>("PATCH", `friends/${userId}`, { nickname });
 export const removeFriend = (userId: string) => api("DELETE", `friends/${userId}`);
 
 export const isInChannel = (userId: string, channelId: string) => {

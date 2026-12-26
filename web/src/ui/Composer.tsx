@@ -7,6 +7,7 @@ import { formatBytes } from "../media";
 import { isTouch } from "../platform";
 import { send, sendMessage } from "../socket";
 import { canManage, channelMembers, set, setDraft, toast, useStore } from "../store";
+import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
 import { Avatar, IconButton, useDismiss } from "./kit";
 
@@ -148,7 +149,7 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
       }
       return { word: `@${mention[1]}`, suggestions: list.slice(0, 8) };
     }
-    const colon = /(?:^|\s):([a-z]{2,})$/.exec(before);
+    const colon = /(?:^|\s):(\w{2,})$/.exec(before);
     if (colon) {
       return {
         word: `:${colon[1]}`,
@@ -253,8 +254,8 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
                 replaceWord(s.insert);
               }}
             >
-              {s.userId ? <Avatar user={users[s.userId]} size={24} /> : <span className="suggest-icon">{s.icon}</span>}
-              {s.label !== s.icon && <strong>{s.label}</strong>}
+              {s.userId ? <Avatar user={users[s.userId]} size={24} /> : <span className="suggest-icon">{s.icon && <EmojiView emoji={s.icon} />}</span>}
+              {(s.label !== s.icon || s.icon.startsWith(":")) && <strong>{s.label}</strong>}
               <small>{s.detail}</small>
             </button>
           ))}

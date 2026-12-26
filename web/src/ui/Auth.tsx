@@ -73,7 +73,8 @@ export function Auth({ link, onDone }: { link: AuthLink | null; onDone: () => vo
   if (mode === "register") {
     return <Register code={link?.kind === "invite" ? link.value : ""} onDone={done} onLogin={() => setMode("login")} />;
   }
-  return <Login onDone={done} onRegister={() => setMode("register")} onForgot={() => setMode("forgot")} />;
+  // Keep an invite, so it can offer the server once they're in.
+  return <Login onDone={link?.kind === "invite" ? login : done} onRegister={() => setMode("register")} onForgot={() => setMode("forgot")} />;
 }
 
 function useForm(submit: (data: Record<string, string>) => Promise<unknown>) {

@@ -27,6 +27,12 @@ describe("markdown", () => {
     expect(html("[x](javascript:alert(1))")).not.toContain("href");
     expect(html("[x](data:text/html,hi)")).not.toContain("href");
   });
+  it("shows links to its own files as their names", () => {
+    const own = html("see https://bro.test/api/files/a-1/my%20song.mp3?t=x");
+    expect(own).toContain('class="mention"');
+    expect(own).toContain(">my song.mp3</a>");
+    expect(html("https://other.test/api/files/a-1/x.mp3")).toContain(">https://other.test/api/files/a-1/x.mp3</a>");
+  });
   it("links addresses without trailing punctuation", () => {
     expect(html("see https://example.com/a.")).toContain('href="https://example.com/a"');
   });
@@ -42,5 +48,14 @@ describe("markdown", () => {
   });
   it("hides spoilers in previews", () => {
     expect(plain("the ||butler|| did it")).not.toContain("butler");
+  });
+});
+
+describe("invites", () => {
+  it("finds links to this server only", async () => {
+    const { invitesIn } = await import("../src/invites");
+    const link = "https://bro.test/app/#/invite/";
+    expect(invitesIn(`Join ${link}ab-C_1! or [here](${link}two), ${link}two`)).toEqual(["ab-C_1", "two"]);
+    expect(invitesIn(`\`${link}code\` ||${link}secret|| https://else.test/app/#/invite/x`)).toEqual([]);
   });
 });

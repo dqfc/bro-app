@@ -38,6 +38,7 @@ struct SettingsView: View {
 private struct ProfileSettings: View {
     var me: User
     @State private var displayName: String
+    @State private var pronouns: String
     @State private var statusText: String
     @State private var bio: String
     @State private var action = Action()
@@ -45,19 +46,25 @@ private struct ProfileSettings: View {
     init(me: User) {
         self.me = me
         _displayName = State(initialValue: me.displayName)
+        _pronouns = State(initialValue: me.pronouns ?? "")
         _statusText = State(initialValue: me.statusText)
         _bio = State(initialValue: me.bio)
     }
 
     var body: some View {
         Form {
+            Section {
+                if let banner = Store.shared.media(Store.shared.me?.bannerUrl) { BannerImage(url: banner).listRowInsets(EdgeInsets()) }
+                ImageField(path: "me", field: "bannerFileId", hasImage: Store.shared.me?.bannerUrl != nil, what: "banner") { EmptyView() }
+            }
             ImageField(path: "me", field: "avatarFileId", hasImage: Store.shared.me?.avatarUrl != nil) { Avatar(user: Store.shared.me, size: 72) }
             Section("Display name") { TextField("Display name", text: $displayName) }
+            Section("Pronouns") { TextField("they/them", text: $pronouns) }
             Section("Status") { TextField("What you're up to", text: $statusText) }
             Section("About me") { TextField("About me", text: $bio, axis: .vertical).lineLimit(3...8) }
             SubmitButton("Save profile", action, disabled: displayName.isEmpty) {
                 action.run {
-                    try await Api.raw("PATCH", "me", ["displayName": displayName, "statusText": statusText, "bio": bio])
+                    try await Api.raw("PATCH", "me", ["displayName": displayName, "pronouns": pronouns, "statusText": statusText, "bio": bio])
                     Store.shared.say("Profile saved")
                 }
             }

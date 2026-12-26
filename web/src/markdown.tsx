@@ -1,6 +1,9 @@
 import { Fragment, useState, type ReactNode } from "react";
-import { openExternal } from "./platform";
-import { get, openModal } from "./store";
+import { invitesIn } from "./invites";
+import { apiBase, openExternal } from "./platform";
+import { mediaUrl } from "./media";
+import { findEmoji, get, openModal } from "./store";
+import { EmojiView } from "./ui/Emoji";
 
 /**
  * A small chat-flavoured markdown renderer. It builds React elements and never
@@ -16,7 +19,36 @@ function trimUrl(url: string): string {
   return out;
 }
 
+/** A link to a file on this Bro app. */
+function ownFile(href: string): { path: string; name: string } | null {
+  const m = /^(https?:\/\/[^/]+)(\/api\/files\/[\w-]+\/([^?#/]+))/i.exec(href);
+  if (!m || m[1]!.toLowerCase() !== apiBase().toLowerCase()) return null;
+  try {
+    return { path: m[2]!, name: decodeURIComponent(m[3]!) };
+  } catch {
+    return { path: m[2]!, name: m[3]! };
+  }
+}
+
 export function Link({ href, children }: { href: string; children: ReactNode }) {
+  const file = ownFile(href);
+  if (file) {
+    return (
+      <a
+        className="mention"
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => {
+          e.preventDefault();
+          // Opens with your own access, whoever sent the link.
+          void openExternal(mediaUrl(file.path)!);
+        }}
+      >
+        {children === href ? file.name : children}
+      </a>
+    );
+  }
   return (
     <a
       href={href}
@@ -24,7 +56,9 @@ export function Link({ href, children }: { href: string; children: ReactNode }) 
       rel="noopener noreferrer"
       onClick={(e) => {
         e.preventDefault();
-        void openExternal(href);
+        const [code] = invitesIn(href);
+        if (code) openModal({ kind: "join", code });
+        else void openExternal(href);
       }}
     >
       {children}
@@ -98,6 +132,7 @@ const RULES: Rule[] = [
   { re: /~~([\s\S]+?)~~/g, render: (m, k) => <s key={k}>{inline(m[1]!)}</s> },
   { re: /\*(?=\S)([^*\n]*?[^*\s])\*/g, render: (m, k) => <em key={k}>{inline(m[1]!)}</em> },
   { re: /(?<!\w)_(?=\S)([^_\n]*?[^_\s])_(?!\w)/g, render: (m, k) => <em key={k}>{inline(m[1]!)}</em> },
+  { re: /:[a-z0-9_]{2,32}:/gi, render: (m, k) => <EmojiView key={k} emoji={m[0]} /> },
   { re: /(?<![\w@])@([a-z0-9_]{2,24})\b/gi, render: (m, k) => <Mention key={k} name={m[1]!} /> },
 ];
 
@@ -188,7 +223,8 @@ export function parseBlocks(source: string): Block[] {
 const EMOJI_ONLY = /^[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200d\ufe0f\s]+$/u;
 
 export function Markdown({ text }: { text: string }) {
-  if (text.length <= 60 && EMOJI_ONLY.test(text)) return <div className="md jumbo">{text}</div>;
+  const rest = text.replace(/:(\w{2,32}):/g, (whole, name: string) => (findEmoji(name) ? "" : whole));
+  if (text.length <= 300 && rest.length <= 60 && (EMOJI_ONLY.test(rest) || (!rest && text))) return <div className="md jumbo">{inline(text)}</div>;
   return (
     <div className="md">
       {parseBlocks(text).map((b, i) => {

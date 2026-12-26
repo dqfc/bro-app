@@ -225,16 +225,24 @@ The server runs on a free plan with 100,000 requests a day for everyone, so list
   "mentions": [],
   "mentionsEveryone": false,
   "embeds": [],
-  "webhook": null
+  "webhook": null,
+  "system": null,
+  "forwarded": null
 }
 ```
 
 Message IDs are numbers that go up over time. Every other ID is a string. Times are in milliseconds. When a webhook wrote the message, `webhook` holds the `name` and `avatarUrl` it used.
 
+When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. `system` is `null` on every other message.
+
+A forwarded message has `forwarded` set to the `authorId` and `name` of whoever first wrote it. `authorId` is `null` if that was a webhook.
+
+A server's own emoji are in its `emojis` list. Write one as `:name:` in a message, or use that as the emoji in a reaction.
+
 | Request | What it does |
 |---|---|
 | `GET channels/:id/messages` | The latest 50, oldest first, with `hasBefore` and `hasAfter`. Add `?before=`, `?after=` or `?around=` with a message ID to move through history. |
-| `POST channels/:id/messages` | Send one. Takes `content`, `embeds`, `replyTo` (a message ID) and `attachments` (a list of upload IDs, up to 10). |
+| `POST channels/:id/messages` | Send one. Takes `content`, `embeds`, `replyTo` (a message ID) and `attachments` (a list of upload IDs, up to 10). To forward a message instead, send only `forward`, with its `channelId` and `messageId`. |
 | `GET channels/:id/messages/:mid` | Get one |
 | `PATCH channels/:id/messages/:mid` | Edit the bot's own. Takes `content` and `embeds`. |
 | `DELETE channels/:id/messages/:mid` | Delete the bot's own, or anyone's if it's an admin |
@@ -266,7 +274,7 @@ An attachment's `url` is either a full address, or a path starting with `/api/fi
 | Request | What it does |
 |---|---|
 | `GET me` | The bot's own account |
-| `PATCH me` | Change its `displayName`, `bio`, `statusText` or `avatarFileId` (an uploaded image's ID) |
+| `PATCH me` | Change its `displayName`, `pronouns`, `bio`, `statusText`, `avatarFileId` or `bannerFileId` (the last two take an uploaded image's ID) |
 | `GET users` | Everyone the bot can see |
 | `GET servers` | The servers it's in, with their channels and members |
 | `GET servers/:id` | One server |
@@ -276,6 +284,9 @@ An attachment's `url` is either a full address, or a path starting with `/api/fi
 | `DELETE channels/:id` | Delete it and everything in it. Needs an admin. |
 | `POST dms` | Open a direct message. Takes `userIds`, a list. Returns the channel. |
 | `POST channels/:id/webhooks` | Create a webhook. Takes `name` and `avatarUrl`. Needs an admin. |
+| `POST servers/:id/emojis` | Add an emoji. Takes `name` and `fileId` (an uploaded image's ID, up to 1 MB). Needs an admin. |
+| `DELETE servers/:id/emojis/:emojiId` | Delete an emoji. Needs an admin. |
+| `GET invites/:code` | What an invite is for: `serverId`, `serverName`, `iconUrl`, `memberCount` and `inviter`. Needs no token. |
 | `POST servers/:id/leave` | Leave a server |
 
 ## Gateway

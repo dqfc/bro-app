@@ -1,11 +1,14 @@
-import { CornerUpLeft, Download, File as FileIcon, MoreHorizontal, Pencil, Pin, SmilePlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
+import { invitesIn } from "../invites";
 import { Markdown, inline, Link, plain } from "../markdown";
 import { formatBytes, mediaUrl } from "../media";
 import { canManage, openModal, selectChannel, set, useStore, type PendingMessage } from "../store";
+import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
+import { InviteCard } from "./Invite";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -57,6 +60,8 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   const [open, setOpen] = useState<"emoji" | "menu" | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
   const mine = m.authorId === me?.id;
+  const canEdit = mine && !m.system && !m.forwarded;
+  const forward = () => openModal({ kind: "forward", message: m });
   const path = `channels/${m.channelId}/messages/${m.id}`;
   const canPin = manage || !channel.serverId;
 
@@ -87,7 +92,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   return (
     <article
       data-id={m.id}
-      className={`msg ${head ? "head" : ""} ${me && m.mentions.includes(me.id) ? "pinged" : ""} ${open ? "open" : ""}`}
+      className={`msg ${head ? "head" : ""} ${m.system ? "system" : ""} ${me && m.mentions.includes(me.id) ? "pinged" : ""} ${open ? "open" : ""}`}
       onContextMenu={(e) => {
         // Long press on a phone opens the actions. Text and links keep theirs.
         if (!matchMedia("(pointer: coarse)").matches || (e.target as Element).closest("a, img, video")) return;
@@ -96,19 +101,26 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
       }}
     >
       {(m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
-      <div className="gutter">{head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
+      <div className="gutter">{m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
       <div className="msg-main">
-        {head && (
+        {m.system && (
+          <p>
+            <Author message={m} /> {m.content} <When at={m.createdAt} />
+          </p>
+        )}
+        {head && !m.system && (
           <header>
             <Author message={m} />
             <When at={m.createdAt} />
             {m.pinned && <Pin className="pinned" aria-label="Pinned" />}
           </header>
         )}
+        {m.forwarded && <ForwardedFrom from={m.forwarded} />}
         {editing ? (
           <EditBox message={m} path={path} onDone={() => setEditing(false)} />
         ) : (
-          m.content && (
+          m.content &&
+          !m.system && (
             <div className="content">
               <Markdown text={m.content} />
               {m.editedAt && (
@@ -119,6 +131,9 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
             </div>
           )
         )}
+        {invitesIn(m.content).map((code) => (
+          <InviteCard key={code} code={code} />
+        ))}
         <Attachments items={m.attachments} />
         {m.embeds.map((e, i) => (
           <EmbedCard key={i} embed={e} />
@@ -138,7 +153,12 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
         <IconButton label="Reply" onClick={reply}>
           <CornerUpLeft />
         </IconButton>
-        {mine && (
+        {!m.system && (
+          <IconButton label="Forward" onClick={forward}>
+            <CornerUpRight />
+          </IconButton>
+        )}
+        {canEdit && (
           <IconButton label="Edit" onClick={() => setEditing(true)}>
             <Pencil />
           </IconButton>
@@ -152,12 +172,17 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
             <button type="button" role="menuitem" onClick={reply}>
               Reply
             </button>
+            {!m.system && (
+              <button type="button" role="menuitem" onClick={forward}>
+                Forward
+              </button>
+            )}
             {m.content && (
               <button type="button" role="menuitem" onClick={() => copy(m.content, "Message copied")}>
                 Copy text
               </button>
             )}
-            {mine && (
+            {canEdit && (
               <button type="button" role="menuitem" onClick={() => setEditing(true)}>
                 Edit
               </button>
@@ -187,8 +212,20 @@ function ReactionPill({ emoji, userIds, mine, onClick }: { emoji: string; userId
   const names = userIds.map((id) => users[id]?.displayName ?? "Unknown").join(", ");
   return (
     <button type="button" className={mine ? "reaction on" : "reaction"} aria-pressed={mine} title={names} aria-label={`${emoji}, ${names}`} onClick={onClick}>
-      <span>{emoji}</span> {userIds.length}
+      <span>
+        <EmojiView emoji={emoji} />
+      </span>{" "}
+      {userIds.length}
     </button>
+  );
+}
+
+function ForwardedFrom({ from }: { from: NonNullable<Message["forwarded"]> }) {
+  const known = useStore((s) => (from.authorId ? s.users[from.authorId]?.displayName : undefined));
+  return (
+    <p className="forwarded">
+      <CornerUpRight aria-hidden /> Forwarded from {known ?? from.name}
+    </p>
   );
 }
 

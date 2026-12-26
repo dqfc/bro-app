@@ -377,7 +377,11 @@ private struct Overlays: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .top) {
-                if store.ringing != nil { IncomingCall().transition(.move(edge: .top).combined(with: .opacity)) }
+                if store.ringing != nil {
+                    IncomingCall().transition(.move(edge: .top).combined(with: .opacity))
+                } else if let banner = store.banner {
+                    BannerView(banner: banner).id(banner.message.id).transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
             .overlay(alignment: .bottom) {
                 if let toast = store.toast {

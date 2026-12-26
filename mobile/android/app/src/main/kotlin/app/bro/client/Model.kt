@@ -178,6 +178,17 @@ data class Invite(
     val uses: Int = 0,
 )
 
+/** What an invite shows before you join. */
+@Serializable
+data class InviteInfo(
+    val code: String,
+    val serverId: String,
+    val serverName: String,
+    val iconUrl: String? = null,
+    val memberCount: Int,
+    val inviter: String? = null,
+)
+
 @Serializable
 enum class FriendState {
     @SerialName("friend") Friend,

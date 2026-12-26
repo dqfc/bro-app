@@ -7,6 +7,8 @@ export const MESSAGE_PAGE = 50;
 export const MAX_EMBEDS = 5;
 export const MAX_BOTS_PER_USER = 10;
 export const MAX_WEBHOOKS_PER_CHANNEL = 10;
+export const MAX_EMOJIS_PER_SERVER = 100;
+export const MAX_EMOJI_BYTES = 1024 * 1024;
 
 /** Image types freeimage.host accepts. Everything else goes to IDrive e2. */
 export const IMAGE_HOST_TYPES = [
@@ -25,6 +27,8 @@ export interface User {
   username: string;
   displayName: string;
   avatarUrl: string | null;
+  bannerUrl: string | null;
+  pronouns: string;
   bio: string;
   statusText: string;
   isAppOwner: boolean;
@@ -88,6 +92,14 @@ export interface Server {
   ownerId: string;
   channels: Channel[];
   members: Member[];
+  emojis: CustomEmoji[];
+}
+
+/** A server's own emoji. Messages and reactions write it as :name:. */
+export interface CustomEmoji {
+  id: string;
+  name: string;
+  url: string;
 }
 
 export interface Attachment {
@@ -134,6 +146,10 @@ export interface Message {
   embeds: Embed[];
   /** Set when a webhook posted this. authorId is then the webhook's id. */
   webhook: { name: string; avatarUrl: string | null } | null;
+  /** Set when Bro app posted this about authorId. "join" means they joined the server. */
+  system: "join" | null;
+  /** Set when this was forwarded. authorId is null when a webhook first wrote it. */
+  forwarded: { authorId: string | null; name: string } | null;
   /** Echoed back so the sender can match an optimistic message. */
   nonce?: string;
 }
@@ -165,10 +181,22 @@ export interface Invite {
   uses: number;
 }
 
+/** What an invite shows before you join. */
+export interface InviteInfo {
+  code: string;
+  serverId: string;
+  serverName: string;
+  iconUrl: string | null;
+  memberCount: number;
+  inviter: string | null;
+}
+
 export interface Friend {
   userId: string;
   /** incoming: they asked you. outgoing: you asked them. */
   state: "friend" | "incoming" | "outgoing";
+  /** What you call them, if you've picked something. Nobody else sees it. */
+  nickname?: string;
 }
 
 export interface ReadyPayload {

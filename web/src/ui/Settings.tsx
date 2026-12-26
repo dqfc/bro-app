@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { StorageInfo, User } from "../../../shared/protocol";
 import { api, errorText } from "../api";
-import { formatBytes } from "../media";
+import { formatBytes, mediaUrl } from "../media";
 import { askToNotify } from "../notifications";
 import { apiBase, isDesktop, isTouch } from "../platform";
 import { logout } from "../socket";
@@ -36,6 +36,13 @@ function Profile() {
   const { busy, error, run } = useAction();
   return (
     <>
+      <ImagePicker
+        what="banner"
+        current={me.bannerUrl ? <img className="banner" src={mediaUrl(me.bannerUrl)} alt="Your banner" /> : null}
+        path="me"
+        field="bannerFileId"
+        hasImage={!!me.bannerUrl}
+      />
       <ImagePicker current={<Avatar user={me} size={72} />} path="me" field="avatarFileId" hasImage={!!me.avatarUrl} />
       <form
         onSubmit={(e) => {
@@ -49,6 +56,9 @@ function Profile() {
       >
         <Field label="Display name">
           <input className="input" name="displayName" required maxLength={32} defaultValue={me.displayName} />
+        </Field>
+        <Field label="Pronouns">
+          <input className="input" name="pronouns" maxLength={40} defaultValue={me.pronouns} placeholder="they/them" />
         </Field>
         <Field label="Status">
           <input className="input" name="statusText" maxLength={100} defaultValue={me.statusText} placeholder="What you're up to" />

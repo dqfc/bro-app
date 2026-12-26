@@ -163,7 +163,7 @@ private struct MessagesView: View {
             let day = before.map { !Calendar.current.isDate($0.date, inSameDayAs: m.date) } ?? true
             let isNew = newFrom.map { from in m.id > from && before != nil && before!.id <= from } ?? false
             let starts = before.map { p in
-                p.authorId != m.authorId || p.webhook?.name != m.webhook?.name || m.createdAt - p.createdAt > 300_000 || m.replyTo != nil || m.replyDeleted
+                p.system != nil || p.authorId != m.authorId || p.webhook?.name != m.webhook?.name || m.createdAt - p.createdAt > 300_000 || m.replyTo != nil || m.replyDeleted
             } ?? true
             out.append(Item(message: m, head: day || isNew || starts, day: day, isNew: isNew))
             before = m

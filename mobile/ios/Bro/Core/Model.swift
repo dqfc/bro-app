@@ -39,6 +39,10 @@ struct User: Codable, Identifiable, Hashable {
     var username: String
     var displayName: String
     var avatarUrl: String?
+    var bannerUrl: String?
+    var pronouns: String?
+    /** What they call themselves, when displayName is your nickname for them. Never sent by the server. */
+    var realName: String?
     var bio: String
     var statusText: String
     var isAppOwner: Bool
@@ -98,6 +102,19 @@ struct Server: Codable, Identifiable, Hashable {
     var ownerId: String
     var channels: [Channel]
     var members: [Member]
+    var emojis: [CustomEmoji]?
+}
+
+/** A server's own emoji. Messages and reactions write it as :name:. */
+struct CustomEmoji: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var url: String
+}
+
+struct ForwardedFrom: Codable, Hashable {
+    var authorId: String?
+    var name: String
 }
 
 struct Attachment: Codable, Identifiable, Hashable {
@@ -149,6 +166,9 @@ struct Message: Codable, Identifiable, Hashable {
     var mentionsEveryone: Bool
     var embeds: [Embed]
     var webhook: WebhookAuthor?
+    /** Set when Bro app posted this about the author, such as "join". */
+    var system: String?
+    var forwarded: ForwardedFrom?
     var nonce: String?
 
     var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
@@ -182,11 +202,22 @@ struct Invite: Codable, Identifiable, Hashable {
     var id: String { code }
 }
 
+/** What an invite shows before you join. */
+struct InviteInfo: Codable, Hashable {
+    var code: String
+    var serverId: String
+    var serverName: String
+    var iconUrl: String?
+    var memberCount: Int
+    var inviter: String?
+}
+
 enum FriendState: String, Codable { case friend, incoming, outgoing }
 
 struct Friend: Codable, Hashable {
     var userId: String
     var state: FriendState
+    var nickname: String?
 }
 
 struct ReadyPayload: Decodable {

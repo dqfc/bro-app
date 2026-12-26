@@ -30,9 +30,8 @@ struct FriendsView: View {
                 Section(incoming.count == 1 ? "Friend request" : "Friend requests") {
                     ForEach(incoming) { user in
                         row(user, "@\(user.username)", presence: false) {
-                            Button("Decline") { attempt { try await store.removeFriend(user.id) } }.buttonStyle(.bordered)
-                            Button("Accept") { attempt { try await store.addFriend(userId: user.id) } }
-                                .buttonStyle(.borderedProminent).tint(.go).foregroundStyle(Color.goInk)
+                            answer("xmark", "Decline \(user.displayName)", Color.field, Color.ink) { try await store.removeFriend(user.id) }
+                            answer("checkmark", "Accept \(user.displayName)", Color.go, Color.goInk) { try await store.addFriend(userId: user.id) }
                         }
                     }
                 }
@@ -61,6 +60,14 @@ struct FriendsView: View {
     private func row<Buttons: View>(_ user: User, _ note: String, presence: Bool = true, @ViewBuilder buttons: @escaping () -> Buttons) -> some View {
         PersonRow(user: user, note: note, presence: presence) { HStack(spacing: 8) { buttons() } }
             .onTapGesture { store.sheet = .profile(user.id) }
+    }
+
+    private func answer(_ icon: String, _ label: String, _ back: Color, _ ink: Color, _ run: @escaping @MainActor () async throws -> Void) -> some View {
+        Button { attempt(run) } label: {
+            Image(systemName: icon).font(.body.weight(.bold)).foregroundStyle(ink).frame(width: 42, height: 42).background(back, in: Circle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
     }
 
     private func friend(_ user: User) -> some View {

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct ServerSettings: View {
@@ -27,6 +28,7 @@ struct ServerSettings: View {
             Section {
                 NavigationLink("Channels") { ChannelSettings(serverId: server.id) }
                 NavigationLink("People") { MemberSettings(serverId: server.id) }
+                NavigationLink("Emoji") { EmojiSettings(serverId: server.id) }
                 NavigationLink("Invites") { InviteSettings(server: server) }
                 NavigationLink("Webhooks") { WebhookSettings(server: server) }
             }
@@ -122,6 +124,72 @@ private struct MemberSettings: View {
 
     private func set(_ user: User, _ role: Role) {
         attempt { try await Api.raw("PATCH", "servers/\(serverId)/members/\(user.id)", ["role": role.rawValue]) }
+    }
+}
+
+private struct EmojiSettings: View {
+    var serverId: String
+    @State private var store = Store.shared
+    @State private var name = ""
+    @State private var picked: PhotosPickerItem?
+    @State private var file: PickedFile?
+    @State private var reading = Action()
+    @State private var action = Action()
+
+    var body: some View {
+        Form {
+            Section {
+                PhotosPicker(selection: $picked, matching: .images, preferredItemEncoding: .compatible) {
+                    HStack(spacing: 12) {
+                        if let file, let image = UIImage(contentsOfFile: file.url.path) {
+                            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit).frame(width: 36, height: 36)
+                        }
+                        Text(file == nil ? "Choose a picture" : "Change picture")
+                    }
+                }
+                ErrorText(reading.error)
+                TextField("Name", text: $name).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SubmitButton("Add emoji", action, disabled: file == nil || name.count < 2) {
+                    guard let file else { return }
+                    action.run {
+                        let uploaded = try await Api.upload(file)
+                        try await Api.raw("POST", "servers/\(serverId)/emojis", ["name": name, "fileId": uploaded.id])
+                        name = ""
+                        self.file = nil
+                    }
+                }
+            } footer: {
+                Text("Names use letters, numbers and underscores. Anyone in this server can use these in messages and reactions, including in their direct messages.")
+            }
+            let emojis = store.server(serverId)?.emojis ?? []
+            if !emojis.isEmpty {
+                Section("Emoji") {
+                    ForEach(emojis) { emoji in
+                        HStack(spacing: 12) {
+                            EmojiView(emoji: ":\(emoji.name):", size: 28)
+                            Text(":\(emoji.name):")
+                            Spacer()
+                            ConfirmButton(
+                                title: "Delete :\(emoji.name):?", message: "Messages and reactions that use it will show its name instead.", action: "Delete emoji",
+                                run: { try await Api.raw("DELETE", "servers/\(serverId)/emojis/\(emoji.id)") }, label: { Image(systemName: "trash") }
+                            )
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Delete \(emoji.name)")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Emoji")
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil
+            reading.run {
+                guard let media = try await item.loadTransferable(type: PickedMedia.self) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
+                // Animated GIFs are left alone so they keep moving.
+                file = media.url.pathExtension.lowercased() == "gif" ? try await Files.prepare(media.url) : try Files.small(media.url, 128)
+            }
+        }
     }
 }
 

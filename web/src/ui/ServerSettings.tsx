@@ -1,10 +1,11 @@
-import { ArrowDown, ArrowUp, Hash, Volume2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Hash, Trash2, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Invite, Role, Server, Webhook } from "../../../shared/protocol";
-import { api, errorText } from "../api";
+import { api, errorText, uploadFile } from "../api";
+import { mediaUrl } from "../media";
 import { apiBase } from "../platform";
 import { myRole, openModal, useStore } from "../store";
-import { ImagePicker } from "./ImagePicker";
+import { ImagePicker, PICTURES, resize } from "./ImagePicker";
 import { attempt, Avatar, Button, copy, ErrorText, Field, IconButton, Picture, ServerIcon, useAction } from "./kit";
 import { InviteForm, inviteLink } from "./Modals";
 import { TabbedDialog } from "./Tabs";
@@ -19,6 +20,7 @@ export function ServerSettings({ server, tab, onClose }: { server: Server; tab?:
         Overview: <Overview server={server} />,
         Channels: <Channels server={server} />,
         People: <People server={server} />,
+        Emoji: <Emojis server={server} />,
         Invites: <Invites server={server} />,
         Webhooks: <Webhooks server={server} />,
       }}
@@ -118,6 +120,90 @@ function Channels({ server }: { server: Server }) {
       <Button look="primary" onClick={() => openModal({ kind: "create-channel", serverId: server.id, type: "text" })}>
         Create channel
       </Button>
+    </>
+  );
+}
+
+function Emojis({ server }: { server: Server }) {
+  const [name, setName] = useState("");
+  const [file, setFile] = useState<{ file: File; preview: string } | null>(null);
+  const { busy, error, run } = useAction();
+  const drop = () => {
+    if (file) URL.revokeObjectURL(file.preview);
+    setFile(null);
+  };
+  return (
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void run(async () => {
+            const uploaded = await uploadFile(await resize(file!.file, 128, 128, false)).promise;
+            await api("POST", `servers/${server.id}/emojis`, { name, fileId: uploaded.id });
+            setName("");
+            drop();
+          });
+        }}
+      >
+        <p className="muted">Anyone in this server can use these in messages and reactions, including in their direct messages.</p>
+        <label className="file-choice">
+          {file ? <img className="custom-emoji" src={file.preview} alt="" /> : <span className="custom-emoji" />}
+          <span className="btn plain">{file ? "Change picture" : "Choose a picture"}</span>
+          <input
+            type="file"
+            accept={PICTURES}
+            onChange={(e) => {
+              const next = e.target.files?.[0];
+              e.target.value = "";
+              if (!next) return;
+              drop();
+              setFile({ file: next, preview: URL.createObjectURL(next) });
+              if (!name) setName(next.name.replace(/\.\w+$/, "").replace(/\W+/g, "_").replace(/^_+|_+$/g, "").toLowerCase().slice(0, 32));
+            }}
+          />
+        </label>
+        <Field label="Name" hint="Letters, numbers and underscores">
+          <span className="input-row">
+            <input
+              className="input"
+              value={name}
+              onChange={(e) => setName(e.target.value.toLowerCase())}
+              required
+              pattern="[a-z0-9_]{2,32}"
+              maxLength={32}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+            />
+            <Button type="submit" look="primary" busy={busy} disabled={!file}>
+              Add emoji
+            </Button>
+          </span>
+        </Field>
+        <ErrorText>{error}</ErrorText>
+      </form>
+      <ul className="rows">
+        {server.emojis.map((e) => (
+          <li key={e.id}>
+            <img className="custom-emoji" src={mediaUrl(e.url)} alt="" />
+            <span className="grow-1">:{e.name}:</span>
+            <IconButton
+              label={`Delete :${e.name}:`}
+              onClick={() =>
+                openModal({
+                  kind: "confirm",
+                  title: `Delete :${e.name}:?`,
+                  body: "Messages and reactions that use it will show its name instead.",
+                  action: "Delete emoji",
+                  run: () => api("DELETE", `servers/${server.id}/emojis/${e.id}`),
+                })
+              }
+            >
+              <Trash2 />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

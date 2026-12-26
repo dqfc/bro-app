@@ -24,13 +24,19 @@ enum Alerts {
     static func incoming(_ m: Message) {
         let store = Store.shared
         guard let me = store.me, let ch = store.channel(m.channelId), !store.isWatching(m.channelId) else { return }
-        guard ch.type == .dm || m.mentions.contains(me.id), store.myStatus != .dnd else { return }
-        Sounds.shared.play(.message)
-        guard !store.active else { return }
+        guard m.system == nil, m.authorId != me.id || m.webhook != nil, store.myStatus != .dnd else { return }
+        let forMe = ch.type == .dm || m.mentions.contains(me.id)
+        if forMe { Sounds.shared.play(.message) }
         let from = m.webhook?.name ?? store.name(m.authorId)
         let text = Markdown.plain(m.content)
         let body = text.isEmpty ? (m.attachments.isEmpty ? "Sent a message" : "Sent a file") : String(text.prefix(180))
-        show(title: ch.type == .dm ? from : "\(from) in #\(ch.name)", body: body, channelId: ch.id)
+        let title = ch.type == .dm ? from : "\(from) in #\(ch.name)"
+        if store.active {
+            // Anything new gets a banner while you're here. Only messages for you make a sound.
+            store.announce(Banner(message: m, title: title, text: body))
+        } else if forMe {
+            show(title: title, body: body, channelId: ch.id)
+        }
     }
 
     static func friend(_ userId: String, _ what: String) {

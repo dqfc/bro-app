@@ -78,6 +78,7 @@ fun SheetContent(sheet: Sheet, close: () -> Unit) {
         is Sheet.CreateChannel -> Panel("Create a channel", close) { CreateChannel(sheet.serverId, sheet.type) }
         is Sheet.EditChannel -> Store.channel(sheet.id)?.let { Panel("Edit channel", close) { EditChannel(it) } }
         is Sheet.Invite -> Store.server(sheet.serverId)?.let { Panel("Invite people", close) { InviteForm(it) } }
+        is Sheet.Join -> Panel("Server invite", close) { JoinServer(sheet.code) }
         Sheet.Settings -> SettingsScreen(close)
         is Sheet.Profile -> Store.users[sheet.id]?.let { Panel("Profile", close) { Profile(it) } }
         Sheet.NewDm -> NewDm(close)
@@ -102,33 +103,24 @@ private fun AddServer() {
     var invite by remember { mutableStateOf("") }
     val create = rememberAction()
     val join = rememberAction()
-    suspend fun show(id: String) {
-        waitFor { Store.server(id) != null }
-        Store.closed()
-        Store.selectServer(id)
-        Store.sheet = null
-    }
     Section("Create your own") {
         Field(name, { name = it }, "Server name")
         ErrorText(create.error)
         BigButton("Create", busy = create.busy, enabled = name.isNotBlank()) {
-            create.run { show(Api.call<Made>("POST", "servers", obj("name" to name)).id) }
+            create.run { showServer(Api.call<Made>("POST", "servers", obj("name" to name)).id) }
         }
     }
     Section("Join with an invite") {
         Field(invite, { invite = it }, "Invite link or code", plain = true)
         ErrorText(join.error)
         BigButton("Join", busy = join.busy, enabled = invite.isNotBlank()) {
-            join.run { show(Api.call<Joined>("POST", "invites/${escaped(inviteCode(invite))}/join").serverId) }
+            join.run { joinInvite(inviteCode(invite)) }
         }
     }
 }
 
 @Serializable
 private data class Made(val id: String)
-
-@Serializable
-private data class Joined(val serverId: String)
 
 @Composable
 private fun CreateChannel(serverId: String, start: ChannelType) {

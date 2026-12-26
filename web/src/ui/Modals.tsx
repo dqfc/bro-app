@@ -1,11 +1,15 @@
-import { Check, MessageCircle } from "lucide-react";
+import { Check, Hash, MessageCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import type { Channel, Invite, Server, User } from "../../../shared/protocol";
+import type { Channel, Invite, Message, Server, User } from "../../../shared/protocol";
 import { api } from "../api";
+import { joinInvite, showServer, waitFor } from "../invites";
+import { plain } from "../markdown";
+import { mediaUrl } from "../media";
 import { apiBase } from "../platform";
-import { addFriend, openDm, removeFriend } from "../socket";
-import { canManage, findChannel, openModal, selectChannel, selectServer, setPrefs, useStore, type Modal } from "../store";
+import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
+import { canManage, channelTitle, findChannel, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
 import { inviteCode } from "./Auth";
+import { JoinServer } from "./Invite";
 import { Avatar, Button, copy, Dialog, ErrorText, Field, STATUS_LABEL, useAction } from "./kit";
 import { ServerSettings } from "./ServerSettings";
 import { Settings } from "./Settings";
@@ -33,12 +37,16 @@ function Current({ modal }: { modal: Modal }) {
       return channel ? <EditChannel channel={channel} /> : null;
     case "invite":
       return server ? <InvitePeople server={server} /> : null;
+    case "join":
+      return <JoinServer code={modal.code} />;
     case "settings":
       return <Settings tab={modal.tab} onClose={close} />;
     case "profile":
       return user ? <Profile user={user} /> : null;
     case "new-dm":
       return <NewDm />;
+    case "forward":
+      return <Forward message={modal.message} />;
     case "image":
       return (
         <Dialog title={modal.name} bare onClose={close}>
@@ -84,8 +92,7 @@ function AddServer() {
           void create.run(async () => {
             const s = await api<Server>("POST", "servers", { name });
             close();
-            // The new server arrives over the socket a moment later.
-            waitFor(() => useStore.getState().servers.some((x) => x.id === s.id), () => selectServer(s.id));
+            showServer(s.id);
           });
         }}
       >
@@ -103,9 +110,8 @@ function AddServer() {
         onSubmit={(e) => {
           const code = inviteCode(text(e));
           void join.run(async () => {
-            const { serverId } = await api<{ serverId: string }>("POST", `invites/${encodeURIComponent(code)}/join`, {});
+            await joinInvite(code);
             close();
-            waitFor(() => useStore.getState().servers.some((x) => x.id === serverId), () => selectServer(serverId));
           });
         }}
       >
@@ -121,16 +127,6 @@ function AddServer() {
       </form>
     </Dialog>
   );
-}
-
-function waitFor(ready: () => boolean, then: () => void) {
-  if (ready()) return then();
-  const stop = useStore.subscribe(() => {
-    if (!ready()) return;
-    stop();
-    then();
-  });
-  setTimeout(stop, 10_000);
 }
 
 function CreateChannel({ server, type }: { server: Server; type: "text" | "voice" }) {
@@ -285,7 +281,31 @@ const InvitePeople = ({ server }: { server: Server }) => (
   </Dialog>
 );
 
-function Profile({ user }: { user: User }) {
+function Nickname({ user }: { user: Person }) {
+  const saved = user.realName ? user.displayName : "";
+  const [name, setName] = useState(saved);
+  const { busy, error, run } = useAction();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(() => nameFriend(user.id, name.trim()));
+      }}
+    >
+      <Field label="Nickname" hint="Only you see this.">
+        <span className="input-row">
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={user.realName ?? user.displayName} autoComplete="off" />
+          <Button type="submit" busy={busy} disabled={name.trim() === saved}>
+            Save
+          </Button>
+        </span>
+      </Field>
+      <ErrorText>{error}</ErrorText>
+    </form>
+  );
+}
+
+function Profile({ user }: { user: Person }) {
   const me = useStore((s) => s.me);
   const status = useStore((s) => s.presence[user.id] ?? "offline");
   const volume = useStore((s) => s.prefs.volumes[user.id] ?? 1);
@@ -298,12 +318,14 @@ function Profile({ user }: { user: User }) {
   const canAdd = user.isBot && user.botOwnerId === me?.id ? servers.filter((s) => canManage(s.id) && !shared.includes(s)) : [];
   return (
     <Dialog title={user.displayName} onClose={close}>
+      {user.bannerUrl && <img className="banner" src={mediaUrl(user.bannerUrl)} alt="" />}
       <div className="profile">
         <Avatar user={user} size={88} presence />
         <div>
           <p className="muted">
-            @{user.username} {user.isBot && <span className="tag">Bot</span>}
+            {user.realName && `${user.realName}, `}@{user.username} {user.isBot && <span className="tag">Bot</span>}
           </p>
+          {user.pronouns && <p>{user.pronouns}</p>}
           <p>{user.disabled ? "Account turned off" : STATUS_LABEL[status]}</p>
           {user.statusText && <p>{user.statusText}</p>}
         </div>
@@ -323,6 +345,7 @@ function Profile({ user }: { user: User }) {
           ))}
         </div>
       )}
+      {friend === "friend" && <Nickname user={user} />}
       {!mine && !user.isBot && (
         <Field label={`Call volume: ${Math.round(volume * 100)}%`}>
           <input
@@ -371,6 +394,68 @@ function Profile({ user }: { user: User }) {
           )
         )}
       </footer>
+    </Dialog>
+  );
+}
+
+/** Everywhere you could send something: conversations, then people, then channels. */
+function destinations(s: State): { key: string; label: string; detail: string; userId?: string; channelId?: string }[] {
+  const direct = new Set(s.dms.flatMap((d) => (d.memberIds?.length === 2 ? d.memberIds : [])));
+  return [
+    ...s.dms.map((d) => {
+      const others = d.memberIds?.filter((id) => id !== s.me?.id) ?? [];
+      return { key: d.id, channelId: d.id, label: channelTitle(d, s), detail: others.length === 1 ? `@${s.users[others[0]!]?.username ?? ""}` : "Group", userId: others[0] };
+    }),
+    ...Object.values(s.users)
+      .filter((u) => u.id !== s.me?.id && !u.disabled && !direct.has(u.id))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName))
+      .map((u) => ({ key: u.id, userId: u.id, label: u.displayName, detail: `@${u.username}` })),
+    ...s.servers.flatMap((server) =>
+      server.channels.filter((c) => c.type === "text").map((c) => ({ key: c.id, channelId: c.id, label: `#${c.name}`, detail: server.name })),
+    ),
+  ];
+}
+
+function Forward({ message }: { message: Message }) {
+  const s = useStore();
+  const [query, setQuery] = useState("");
+  const [sent, setSent] = useState<Record<string, "sending" | "sent">>({});
+  const { error, run } = useAction();
+  const q = query.trim().toLowerCase();
+  const list = destinations(s).filter((d) => `${d.label} ${d.detail}`.toLowerCase().includes(q));
+  const preview = plain(message.content) || message.attachments[0]?.name || message.embeds[0]?.title || "";
+  const send = (d: (typeof list)[number]) =>
+    run(async () => {
+      setSent((all) => ({ ...all, [d.key]: "sending" }));
+      try {
+        const channelId = d.channelId ?? (await api<{ id: string }>("POST", "dms", { userIds: [d.userId] })).id;
+        await api("POST", `channels/${channelId}/messages`, { forward: { channelId: message.channelId, messageId: message.id } });
+        setSent((all) => ({ ...all, [d.key]: "sent", [channelId]: "sent" }));
+      } catch (err) {
+        setSent(({ [d.key]: _, ...rest }) => rest);
+        throw err;
+      }
+    });
+  return (
+    <Dialog title="Forward message" onClose={close}>
+      <p className="forward-preview">{preview}</p>
+      <input className="input" placeholder="Search people and channels" aria-label="Search people and channels" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <ErrorText>{error}</ErrorText>
+      <ul className="pick-list rows">
+        {list.map((d) => (
+          <li key={d.key}>
+            {d.userId ? <Avatar user={s.users[d.userId]} size={34} /> : <Hash />}
+            <span className="dm-text grow-1">
+              <span>{d.userId ? d.label : d.label.slice(1)}</span>
+              <small>{d.detail}</small>
+            </span>
+            <Button look={sent[d.key] ? "plain" : "primary"} busy={sent[d.key] === "sending"} disabled={!!sent[d.key]} aria-label={`Send to ${d.label}`} onClick={() => void send(d)}>
+              {sent[d.key] === "sent" ? "Sent" : "Send"}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {!list.length && <p className="muted">Nothing matches that.</p>}
     </Dialog>
   );
 }

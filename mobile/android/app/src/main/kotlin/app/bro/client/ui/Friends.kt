@@ -43,8 +43,8 @@ fun FriendsScreen(back: (() -> Unit)?) {
             if (tab == FriendsTab.Send) SendForm()
             if (incoming.isNotEmpty()) Section(if (incoming.size == 1) "Friend request" else "Friend requests") {
                 for (user in incoming) PersonRow(user, "@${user.username}", presence = false, click = { Store.sheet = Sheet.Profile(user.id) }) {
-                    SmallButton("Decline") { attempt { Store.removeFriend(user.id) } }
-                    SmallButton("Accept", strong = true) { attempt { Store.addFriend(user.id) } }
+                    IconButton(Ico.Close, "Decline ${user.displayName}", back = C.field, size = 42.dp) { attempt { Store.removeFriend(user.id) } }
+                    IconButton(Ico.Check, "Accept ${user.displayName}", tint = C.goInk, back = C.go, size = 42.dp) { attempt { Store.addFriend(user.id) } }
                 }
             }
             if (tab == FriendsTab.Send) {

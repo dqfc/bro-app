@@ -1,4 +1,4 @@
-import { Menu, MessageCircle, UserMinus, Users } from "lucide-react";
+import { Check, Menu, MessageCircle, UserMinus, Users, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { Friend, User } from "../../../shared/protocol";
 import { addFriend, openDm, removeFriend } from "../socket";
@@ -48,10 +48,12 @@ export function Friends() {
           <Group title={incoming.length === 1 ? "Friend request" : "Friend requests"}>
             {incoming.map((u) => (
               <Row key={u.id} user={u} note={`@${u.username}`}>
-                <Button onClick={() => attempt(removeFriend(u.id))}>Decline</Button>
-                <Button look="primary" onClick={() => attempt(addFriend({ userId: u.id }))}>
-                  Accept
-                </Button>
+                <IconButton label={`Decline ${u.displayName}`} className="answer-no" onClick={() => attempt(removeFriend(u.id))}>
+                  <X />
+                </IconButton>
+                <IconButton label={`Accept ${u.displayName}`} className="answer-yes" onClick={() => attempt(addFriend({ userId: u.id }))}>
+                  <Check />
+                </IconButton>
               </Row>
             ))}
           </Group>

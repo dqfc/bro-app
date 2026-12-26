@@ -33,6 +33,7 @@ sealed interface Sheet {
     data class CreateChannel(val serverId: String, val type: ChannelType) : Sheet
     data class EditChannel(val id: String) : Sheet
     data class Invite(val serverId: String) : Sheet
+    data class Join(val code: String) : Sheet
     data object Settings : Sheet
     data class Profile(val id: String) : Sheet
     data object NewDm : Sheet

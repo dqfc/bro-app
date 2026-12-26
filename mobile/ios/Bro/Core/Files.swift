@@ -42,6 +42,12 @@ enum Files {
         return url
     }
 
+    /** iOS doesn't know some of these, and calls others something browsers don't. */
+    private static let audioTypes = [
+        "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "flac": "audio/flac",
+        "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "weba": "audio/webm",
+    ]
+
     /** Gets a file ready to send, in a format everyone's device can open. */
     static func prepare(_ source: URL) async throws -> PickedFile {
         var url = source
@@ -68,7 +74,22 @@ enum Files {
             }
         }
 
-        var file = PickedFile(url: url, name: url.lastPathComponent, type: kind.preferredMIMEType ?? "application/octet-stream")
+        if ["caf", "aif", "aiff", "aifc", "amr", "qta"].contains(url.pathExtension.lowercased()) {
+            // Browsers and Android can't play Apple's own recording formats.
+            let m4a = try temporary("\(base).m4a")
+            if let export = AVAssetExportSession(asset: AVURLAsset(url: url), presetName: AVAssetExportPresetAppleM4A) {
+                export.outputURL = m4a
+                export.outputFileType = .m4a
+                await export.export()
+                if export.status == .completed {
+                    url = m4a
+                    kind = .mpeg4Audio
+                }
+            }
+        }
+
+        let type = audioTypes[url.pathExtension.lowercased()] ?? kind.preferredMIMEType ?? "application/octet-stream"
+        var file = PickedFile(url: url, name: url.lastPathComponent, type: type)
         if kind.conforms(to: .image), let image = UIImage(contentsOfFile: url.path) {
             file.width = Int(image.size.width * image.scale)
             file.height = Int(image.size.height * image.scale)
@@ -91,10 +112,24 @@ enum Files {
         return CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
     }
 
-    /** Cuts a profile picture to a 256 point square. */
-    static func square(_ source: URL) throws -> PickedFile {
+    /** Fits an emoji inside a small square, keeping see-through parts see-through. */
+    static func small(_ source: URL, _ side: CGFloat) throws -> PickedFile {
         guard let image = UIImage(contentsOfFile: source.path) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
-        let size = CGSize(width: 256, height: 256)
+        let size = fit(image.size, side)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        guard let data = drawn.pngData() else { throw ApiError(status: 0, message: "Couldn't read that picture") }
+        let url = try temporary("emoji.png")
+        try data.write(to: url)
+        return PickedFile(url: url, name: "emoji.png", type: "image/png", width: Int(size.width), height: Int(size.height))
+    }
+
+    /** Cuts the middle out of a picture at this size. */
+    static func crop(_ source: URL, _ width: Int, _ height: Int) throws -> PickedFile {
+        guard let image = UIImage(contentsOfFile: source.path) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
+        let size = CGSize(width: width, height: height)
         let scale = max(size.width / image.size.width, size.height / image.size.height)
         let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
         let format = UIGraphicsImageRendererFormat()
@@ -102,7 +137,7 @@ enum Files {
         let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
             image.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2, width: drawn.width, height: drawn.height))
         }
-        return PickedFile(url: try save(small, as: "picture.jpg"), name: "picture.jpg", type: "image/jpeg", width: 256, height: 256)
+        return PickedFile(url: try save(small, as: "picture.jpg"), name: "picture.jpg", type: "image/jpeg", width: width, height: height)
     }
 
     static func download(_ url: URL, name: String) async throws -> URL {

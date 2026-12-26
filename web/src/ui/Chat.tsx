@@ -98,6 +98,7 @@ function startsGroup(prev: Message | undefined, m: Message) {
     !prev ||
     prev.authorId !== m.authorId ||
     prev.webhook?.name !== m.webhook?.name ||
+    !!prev.system ||
     m.createdAt - prev.createdAt > 5 * 60_000 ||
     !!m.replyTo ||
     m.replyDeleted

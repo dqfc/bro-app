@@ -102,7 +102,12 @@ private class Styler(val field: Color, val soft: Color, val accent: Color, val s
         when (part) {
             is Markdown.Inline.Text -> append(part.text)
             is Markdown.Inline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = field, fontSize = 14.sp)) { append(part.text) }
-            is Markdown.Inline.Link -> withLink(LinkAnnotation.Url(part.url, TextLinkStyles(SpanStyle(accent, textDecoration = TextDecoration.Underline)))) { append(part.label) }
+            is Markdown.Inline.Link -> {
+                val style = TextLinkStyles(SpanStyle(accent, textDecoration = TextDecoration.Underline))
+                val code = invitesIn(part.url).firstOrNull()
+                val link = if (code == null) LinkAnnotation.Url(part.url, style) else LinkAnnotation.Clickable("invite", style) { Store.sheet = Sheet.Join(code) }
+                withLink(link) { append(part.label) }
+            }
             is Markdown.Inline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { add(part.inner) }
             is Markdown.Inline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { add(part.inner) }
             is Markdown.Inline.Strike -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { add(part.inner) }
@@ -202,6 +207,7 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
                 }
                 if (m.content.isNotEmpty()) MarkdownText(m.content)
                 if (m.editedAt != null) Soft("edited", size = 11)
+                for (code in remember(m.content) { invitesIn(m.content) }) InviteCard(code)
                 m.attachments.forEach { AttachmentView(it) }
                 m.embeds.forEach { EmbedCard(it) }
                 if (m.reactions.isNotEmpty()) Reactions(m)

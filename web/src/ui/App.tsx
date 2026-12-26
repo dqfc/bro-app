@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, getToken } from "../api";
-import { selectChannel, set, toast, totalMentions, useStore } from "../store";
+import { openModal, selectChannel, set, toast, totalMentions, useStore } from "../store";
 import { useVoice, voice } from "../voice";
 import { isTouch } from "../platform";
 import { preloadSounds, startRinging, stopRinging } from "../sounds";
@@ -41,10 +41,7 @@ export function App() {
       );
     } else if (phase === "ready" && link.kind === "invite") {
       clearLink();
-      api("POST", `invites/${encodeURIComponent(link.value)}/join`, {}).then(
-        () => toast("You're in"),
-        (err) => toast(errorText(err), true),
-      );
+      openModal({ kind: "join", code: link.value });
     } else if (phase === "ready" && link.kind === "channel") {
       clearLink();
       selectChannel(link.value);

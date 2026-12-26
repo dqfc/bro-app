@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   MAX_ATTACHMENTS,
+  MAX_EMOJI_BYTES,
+  MAX_EMOJIS_PER_SERVER,
   MAX_BOTS_PER_USER,
   MAX_MESSAGE_LENGTH,
   MAX_WEBHOOKS_PER_CHANNEL,
@@ -12,6 +14,7 @@ import {
   type Embed,
   type Friend,
   type Invite,
+  type InviteInfo,
   type Message,
   type PresenceStatus,
   type Reaction,
@@ -48,6 +51,9 @@ interface UserRow extends Row {
   pw_salt: string;
   avatar_url: string | null;
   avatar_file: string | null;
+  banner_url: string | null;
+  banner_file: string | null;
+  pronouns: string;
   bio: string;
   status_text: string;
   is_app_owner: number;
@@ -80,6 +86,9 @@ interface MessageRow extends Row {
   embeds: string | null;
   webhook_name: string | null;
   webhook_avatar: string | null;
+  system: "join" | null;
+  forward_author: string | null;
+  forward_name: string | null;
 }
 interface WebhookRow extends Row {
   id: string;
@@ -269,6 +278,8 @@ export class Hub extends DurableObject<Env> {
         return json(this.friendsOf(c.user.id));
       case "POST friends":
         return this.addFriend(c);
+      case "PATCH friends":
+        return this.nameFriend(c);
       case "DELETE friends":
         return this.removeFriend(c);
       case "POST dms":
@@ -342,6 +353,7 @@ export class Hub extends DurableObject<Env> {
       }
       this.broadcastAll({ t: "user_update", d: toUser(user!) });
       this.addMember(serverId, user!.id, "member");
+      this.announceJoin(serverId, user!.id);
       return json({ token: await this.createSession(user!.id) });
     }
 
@@ -549,13 +561,20 @@ export class Hub extends DurableObject<Env> {
       const file = this.claimProfileImage(body.avatarFileId, uploaderId, user.avatar_file);
       this.run("UPDATE users SET avatar_url = ?, avatar_file = ? WHERE id = ?", file?.url ?? null, file?.id ?? null, user.id);
     }
+    if (body.pronouns !== undefined) {
+      this.run("UPDATE users SET pronouns = ? WHERE id = ?", str(body.pronouns, "Pronouns", 0, 40).trim(), user.id);
+    }
+    if (body.bannerFileId !== undefined) {
+      const file = this.claimProfileImage(body.bannerFileId, uploaderId, user.banner_file);
+      this.run("UPDATE users SET banner_url = ?, banner_file = ? WHERE id = ?", file?.url ?? null, file?.id ?? null, user.id);
+    }
     const updated = toUser(this.getUser(user.id));
     this.broadcastAll({ t: "user_update", d: updated });
     return json(updated);
   }
 
-  /** Turns a fresh upload into an avatar or server icon and drops the old one. */
-  private claimProfileImage(value: unknown, userId: string, oldFileId: string | null) {
+  /** Turns a fresh upload into an avatar, banner, server icon or emoji, and drops the old one. */
+  private claimProfileImage(value: unknown, userId: string, oldFileId: string | null, maxBytes = Infinity) {
     let next: { id: string; url: string } | null = null;
     if (value !== null) {
       const file = this.one<FileRow>(
@@ -564,6 +583,7 @@ export class Hub extends DurableObject<Env> {
         userId,
       );
       if (!file || !file.type.startsWith("image/")) throw new HttpError(400, "That image couldn't be used");
+      if (file.size > maxBytes) throw new HttpError(413, `That picture is too big. Pick one under ${maxBytes / 1024 / 1024} MB.`);
       this.run("UPDATE files SET scope = 'profile' WHERE id = ?", file.id);
       next = { id: file.id, url: toAttachment(file).url };
     }
@@ -631,6 +651,26 @@ export class Hub extends DurableObject<Env> {
     this.pushServer(serverId);
   }
 
+  /** Says in the server's first text channel that someone joined. */
+  private announceJoin(serverId: string, userId: string) {
+    const ch = this.one<ChannelRow>(
+      "SELECT * FROM channels WHERE server_id = ? AND type = 'text' ORDER BY position, created_at LIMIT 1",
+      serverId,
+    );
+    if (!ch) return;
+    const id = Number(
+      this.one(
+        "INSERT INTO messages (channel_id, author_id, content, created_at, system) VALUES (?, ?, 'joined the server', ?, 'join') RETURNING id",
+        ch.id,
+        userId,
+        Date.now(),
+      )!.id,
+    );
+    this.run("UPDATE channels SET last_message_id = ? WHERE id = ?", id, ch.id);
+    this.setRead(userId, ch.id, id);
+    this.broadcast(this.audience(ch), { t: "message_create", d: this.loadMessage(id) });
+  }
+
   private loadServer(id: string): Server | null {
     const s = this.one<{ id: string; name: string; icon_url: string | null; owner_id: string }>(
       "SELECT * FROM servers WHERE id = ?",
@@ -649,6 +689,10 @@ export class Hub extends DurableObject<Env> {
         "SELECT user_id, role FROM members WHERE server_id = ? ORDER BY joined_at",
         id,
       ).map((m) => ({ userId: m.user_id, role: m.role })),
+      emojis: this.all<{ id: string; name: string; url: string }>(
+        "SELECT id, name, url FROM emojis WHERE server_id = ? ORDER BY name",
+        id,
+      ),
     };
   }
 
@@ -685,6 +729,30 @@ export class Hub extends DurableObject<Env> {
         this.addMember(id, bot.id, "member");
         return json({ ok: true });
       }
+      case "POST emojis": {
+        this.needRole(id, user.id, "admin");
+        const name = str(body.name, "Name", 1, 40).trim().replace(/^:|:$/g, "").toLowerCase();
+        if (!/^[a-z0-9_]{2,32}$/.test(name)) throw new HttpError(400, "Names are 2 to 32 letters, numbers or underscores");
+        if (this.one("SELECT 1 AS x FROM emojis WHERE server_id = ? AND name = ?", id, name)) {
+          throw new HttpError(409, `This server already has :${name}:`);
+        }
+        if (Number(this.one("SELECT count(*) AS n FROM emojis WHERE server_id = ?", id)!.n) >= MAX_EMOJIS_PER_SERVER) {
+          throw new HttpError(400, `A server can have up to ${MAX_EMOJIS_PER_SERVER} emoji`);
+        }
+        const file = this.claimProfileImage(body.fileId ?? "", user.id, null, MAX_EMOJI_BYTES)!;
+        const emoji = { id: newId(), name, url: file.url };
+        this.run("INSERT INTO emojis VALUES (?, ?, ?, ?, ?, ?)", emoji.id, id, name, file.url, file.id, Date.now());
+        this.pushServer(id);
+        return json(emoji);
+      }
+      case "DELETE emojis": {
+        this.needRole(id, user.id, "admin");
+        const gone = this.one<{ file_id: string }>("DELETE FROM emojis WHERE id = ? AND server_id = ? RETURNING file_id", p[3] ?? "", id);
+        if (!gone) throw new HttpError(404, "That emoji is gone");
+        this.deleteFiles("id = ?", gone.file_id);
+        this.pushServer(id);
+        return json({ ok: true });
+      }
       case "GET webhooks":
         this.needRole(id, user.id, "admin");
         return json(this.all<WebhookRow>("SELECT * FROM webhooks WHERE server_id = ? ORDER BY created_at", id).map(toWebhook));
@@ -707,8 +775,8 @@ export class Hub extends DurableObject<Env> {
         for (const ch of this.all<{ id: string }>("SELECT id FROM channels WHERE server_id = ?", id)) {
           this.destroyChannel(ch.id);
         }
-        this.deleteFiles("id = (SELECT icon_file FROM servers WHERE id = ?)", id);
-        for (const table of ["members", "invites", "webhooks"]) this.run(`DELETE FROM ${table} WHERE server_id = ?`, id);
+        this.deleteFiles("id = (SELECT icon_file FROM servers WHERE id = ?1) OR id IN (SELECT file_id FROM emojis WHERE server_id = ?1)", id);
+        for (const table of ["members", "invites", "webhooks", "emojis"]) this.run(`DELETE FROM ${table} WHERE server_id = ?`, id);
         this.run("DELETE FROM servers WHERE id = ?", id);
         this.broadcast(members, { t: "server_remove", d: { id } });
         return json({ ok: true });
@@ -859,12 +927,14 @@ export class Hub extends DurableObject<Env> {
     return invite.serverId;
   }
 
-  private describeInvite(code: string) {
+  private describeInvite(code: string): InviteInfo {
     const invite = this.validInvite(code);
     const server = this.loadServer(invite.serverId)!;
     return {
       code,
+      serverId: server.id,
       serverName: server.name,
+      iconUrl: server.iconUrl,
       memberCount: server.members.length,
       inviter: this.one<UserRow>("SELECT * FROM users WHERE id = ?", invite.creatorId)?.display_name ?? null,
     };
@@ -876,6 +946,7 @@ export class Hub extends DurableObject<Env> {
     if (!this.roleIn(invite.serverId, c.user.id)) {
       this.useInvite(invite.code);
       this.addMember(invite.serverId, c.user.id, "member");
+      this.announceJoin(invite.serverId, c.user.id);
     }
     return json({ serverId: invite.serverId });
   }
@@ -985,8 +1056,9 @@ export class Hub extends DurableObject<Env> {
 
     switch (`${req.method} ${p[4] ?? ""}`) {
       case "PATCH ": {
-        if (!isAuthor) throw new HttpError(403, "You can only edit your own messages");
-        const content = str(body.content, "Message", 0, MAX_MESSAGE_LENGTH).trim();
+        if (!isAuthor || msg.system) throw new HttpError(403, "You can only edit your own messages");
+        if (msg.forward_name !== null) throw new HttpError(403, "Forwarded messages can't be edited");
+        const content = dropTickets(str(body.content, "Message", 0, MAX_MESSAGE_LENGTH).trim());
         this.editMessage(msg, content, user.is_bot ? body.embeds : undefined);
         return this.pushMessage(ch, msg.id);
       }
@@ -1004,7 +1076,16 @@ export class Hub extends DurableObject<Env> {
         return this.pushMessage(ch, msg.id);
       case "PUT reactions": {
         const emoji = p[5] ?? "";
-        if (!emoji || emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(emoji)) {
+        const custom = /^:([a-z0-9_]{2,32}):$/.exec(emoji)?.[1];
+        if (custom) {
+          // Any server they're in will do, so these work in direct messages too.
+          const known = this.one(
+            "SELECT 1 AS x FROM emojis e JOIN members m ON m.server_id = e.server_id WHERE e.name = ? AND m.user_id = ? LIMIT 1",
+            custom,
+            user.id,
+          );
+          if (!known) throw new HttpError(400, "That isn't an emoji");
+        } else if (!emoji || emoji.length > 16 || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3/u.test(emoji)) {
           throw new HttpError(400, "That isn't an emoji");
         }
         const kinds = Number(this.one("SELECT count(DISTINCT emoji) AS n FROM reactions WHERE message_id = ?", msg.id)!.n);
@@ -1026,7 +1107,12 @@ export class Hub extends DurableObject<Env> {
       userId,
     ).map((r) => {
       const sent = r.from_id === userId;
-      return { userId: sent ? r.to_id : r.from_id, state: r.accepted ? "friend" : sent ? "outgoing" : "incoming" };
+      const other = sent ? r.to_id : r.from_id;
+      return {
+        userId: other,
+        state: r.accepted ? "friend" : sent ? "outgoing" : "incoming",
+        nickname: this.nickname(userId, other),
+      };
     });
   }
 
@@ -1055,13 +1141,31 @@ export class Hub extends DurableObject<Env> {
     const mine: Friend = { userId: user.id, state: accepting ? "friend" : "outgoing" };
     this.broadcast([me.id], { t: "friend_update", d: mine });
     this.broadcast([user.id], { t: "friend_update", d: { userId: me.id, state: accepting ? "friend" : "incoming" } });
-    this.notify([user.id], {
+    this.notify([user.id], () => ({
       title: me.display_name,
       body: accepting ? "Accepted your friend request" : "Sent you a friend request",
       channelId: "",
       tag: `friend-${me.id}`,
-    });
+    }));
     return json(mine);
+  }
+
+  /** What `userId` calls `friendId`, if they've picked something. */
+  private nickname(userId: string, friendId: string): string | undefined {
+    return this.one<{ nickname: string }>("SELECT nickname FROM nicknames WHERE user_id = ? AND friend_id = ?", userId, friendId)?.nickname;
+  }
+
+  /** Sets or clears your own name for a friend. */
+  private nameFriend(c: Ctx): Response {
+    const me = c.user.id;
+    const other = c.p[1] ?? "";
+    if (!this.friendsOf(me).some((f) => f.userId === other && f.state === "friend")) throw new HttpError(404, "You're not friends");
+    const nickname = c.body.nickname ? cleanName(c.body.nickname, "Nickname", 32) : null;
+    if (nickname) this.run("INSERT OR REPLACE INTO nicknames VALUES (?, ?, ?)", me, other, nickname);
+    else this.run("DELETE FROM nicknames WHERE user_id = ? AND friend_id = ?", me, other);
+    const friend = this.friendsOf(me).find((f) => f.userId === other)!;
+    this.broadcast([me], { t: "friend_update", d: friend });
+    return json(friend);
   }
 
   /** Unfriends someone, declines their request, or takes yours back. */
@@ -1074,6 +1178,7 @@ export class Hub extends DurableObject<Env> {
       other,
     );
     if (gone) {
+      this.run("DELETE FROM nicknames WHERE (user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1)", me, other);
       this.broadcast([me], { t: "friend_remove", d: { userId: other } });
       this.broadcast([other], { t: "friend_remove", d: { userId: me } });
     }
@@ -1179,6 +1284,8 @@ export class Hub extends DurableObject<Env> {
         mentionsEveryone: !!m.mentions_everyone,
         embeds: m.embeds ? (JSON.parse(m.embeds) as Embed[]) : [],
         webhook: m.webhook_name === null ? null : { name: m.webhook_name, avatarUrl: m.webhook_avatar },
+        system: m.system,
+        forwarded: m.forward_name === null ? null : { authorId: m.forward_author, name: m.forward_name },
       };
     });
   }
@@ -1211,6 +1318,7 @@ export class Hub extends DurableObject<Env> {
   private postMessage(c: Ctx, ch: ChannelRow): Response {
     const { user, body } = c;
     this.limit(`msg:${user.id}`, 60, 60_000);
+    if (body.forward !== undefined) return this.forwardMessage(c, ch);
     const fileIds = Array.isArray(body.attachments)
       ? [...new Set(body.attachments.filter((x): x is string => typeof x === "string"))]
       : [];
@@ -1232,13 +1340,50 @@ export class Hub extends DurableObject<Env> {
     const message = this.publish(ch, {
       authorId: user.id,
       authorName: user.display_name,
-      content: str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH).trim(),
+      content: dropTickets(str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH).trim()),
       embeds: user.is_bot ? parseEmbeds(body.embeds) : [],
       canMentionEveryone: !ch.server_id || this.isModerator(ch, user.id),
       fileIds,
       original,
       webhookAvatar: undefined,
       nonce: typeof body.nonce === "string" ? body.nonce.slice(0, 64) : undefined,
+    });
+    this.setRead(user.id, ch.id, message.id);
+    return json(message);
+  }
+
+  /** Sends a copy of any message you can read to somewhere else you can write. */
+  private forwardMessage({ user, body }: Ctx, ch: ChannelRow): Response {
+    const from = (body.forward ?? {}) as { channelId?: unknown; messageId?: unknown };
+    const source = this.channelFor(str(from.channelId, "Channel", 1, 50), user.id);
+    const msg = this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND channel_id = ?", Number(from.messageId) || 0, source.id);
+    if (!msg) throw new HttpError(404, "That message is gone");
+    if (msg.system) throw new HttpError(400, "That message can't be forwarded");
+    const fileIds = this.all<FileRow>("SELECT * FROM files WHERE message_id = ? ORDER BY created_at, rowid", msg.id).map((f) => {
+      // A second record of the same stored file, so deleting either message leaves the other's alone.
+      const id = newId();
+      this.run(
+        `INSERT INTO files (id, uploader_id, name, type, size, width, height, store, object_key, url, thumb_url, ready, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+        id, user.id, f.name, f.type, f.size, f.width, f.height, f.store, f.object_key, f.url, f.thumb_url, Date.now(),
+      );
+      return id;
+    });
+    // Forwarding a forward still credits whoever wrote it.
+    const isForward = msg.forward_name !== null;
+    const message = this.publish(ch, {
+      authorId: user.id,
+      authorName: user.display_name,
+      content: msg.content,
+      embeds: msg.embeds ? (JSON.parse(msg.embeds) as Embed[]) : [],
+      canMentionEveryone: false,
+      fileIds,
+      original: null,
+      webhookAvatar: undefined,
+      forwarded: {
+        authorId: isForward ? msg.forward_author : msg.webhook_name === null ? msg.author_id : null,
+        name: msg.forward_name ?? msg.webhook_name ?? this.getUser(msg.author_id).display_name,
+      },
     });
     this.setRead(user.id, ch.id, message.id);
     return json(message);
@@ -1258,11 +1403,13 @@ export class Hub extends DurableObject<Env> {
       /** Undefined for people and bots; a url or null for webhooks. */
       webhookAvatar: string | null | undefined;
       nonce?: string;
+      forwarded?: { authorId: string | null; name: string };
     },
   ): Message {
     if (!m.content && !m.fileIds.length && !m.embeds.length) throw new HttpError(400, "A message can't be empty");
     const audience = this.audience(ch);
-    const text = stripCode(m.content);
+    // Names in a forwarded message were meant for somewhere else, so they don't notify anyone.
+    const text = m.forwarded ? "" : stripCode(m.content);
     const everyone = m.canMentionEveryone && /(^|[^\w@])@everyone\b/.test(text);
     const mentioned = new Set<string>();
     if (everyone) for (const id of audience) mentioned.add(id);
@@ -1277,8 +1424,8 @@ export class Hub extends DurableObject<Env> {
     const id = Number(
       this.one(
         `INSERT INTO messages (channel_id, author_id, content, reply_to, mentions_everyone, embeds,
-                               webhook_name, webhook_avatar, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+                               webhook_name, webhook_avatar, forward_author, forward_name, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         ch.id,
         m.authorId,
         m.content,
@@ -1287,6 +1434,8 @@ export class Hub extends DurableObject<Env> {
         encodeEmbeds(m.embeds),
         isWebhook ? m.authorName : null,
         m.webhookAvatar ?? null,
+        m.forwarded?.authorId ?? null,
+        m.forwarded?.name ?? null,
         Date.now(),
       )!.id,
     );
@@ -1302,14 +1451,14 @@ export class Hub extends DurableObject<Env> {
     this.broadcast(audience, { t: "message_create", d: message });
 
     const files = m.fileIds.length;
-    this.notify(ch.type === "dm" ? audience.filter((x) => x !== m.authorId) : [...mentioned], {
-      title: `${m.authorName}${ch.server_id ? ` in #${ch.name}` : ""}`,
+    this.notify(ch.type === "dm" ? audience.filter((x) => x !== m.authorId) : [...mentioned], (to) => ({
+      title: `${(isWebhook ? null : this.nickname(to, m.authorId)) ?? m.authorName}${ch.server_id ? ` in #${ch.name}` : ""}`,
       body:
         m.content.slice(0, 180) ||
         (files === 1 ? "Sent a file" : files ? `Sent ${files} files` : (m.embeds[0]?.title ?? "Sent a message")),
       channelId: ch.id,
       tag: ch.id,
-    });
+    }));
     return message;
   }
 
@@ -1538,7 +1687,7 @@ export class Hub extends DurableObject<Env> {
   // ------------------------------------------------------------------ files
 
   private storageUsed(): number {
-    return Number(this.one("SELECT coalesce(sum(size), 0) AS n FROM files WHERE store = 'e2'")!.n);
+    return Number(this.one("SELECT coalesce(sum(size), 0) AS n FROM (SELECT DISTINCT object_key, size FROM files WHERE store = 'e2')")!.n);
   }
   private storageLimit(): number {
     return (Number(this.env.E2_LIMIT_GB) || 9.5) * 1e9;
@@ -1631,6 +1780,8 @@ export class Hub extends DurableObject<Env> {
       ...args,
     );
     this.run(`DELETE FROM files WHERE ${where}`, ...args);
+    // Forwarded copies share the stored file, so it stays until the last one goes.
+    this.run("DELETE FROM trash WHERE object_key IN (SELECT object_key FROM files WHERE object_key IS NOT NULL)");
     this.ctx.waitUntil(this.emptyTrash());
   }
 
@@ -1760,12 +1911,13 @@ export class Hub extends DurableObject<Env> {
     return json({ ok: true });
   }
 
-  private notify(userIds: string[], payload: PushPayload) {
+  private notify(userIds: string[], payloadFor: (userId: string) => PushPayload) {
     const conns = this.conns();
     const contact = this.getMeta("origin") ?? "https://bro-app.workers.dev";
     for (const userId of new Set(userIds)) {
       const mine = conns.filter(({ conn }) => conn.userId === userId);
       if (mine.some(({ conn }) => conn.active || conn.status === "dnd")) continue;
+      const payload = payloadFor(userId);
       for (const sub of this.all<{ id: string; kind: string; data: string }>(
         "SELECT id, kind, data FROM push_subs WHERE user_id = ?",
         userId,
@@ -2005,12 +2157,13 @@ export class Hub extends DurableObject<Env> {
     if (ch.type === "dm" && alone) {
       const others = this.audience(ch).filter((id) => id !== conn.userId);
       this.broadcast(others, { t: "call_ring", d: { channelId: ch.id, fromUserId: conn.userId! } });
-      this.notify(others, {
-        title: this.getUser(conn.userId!).display_name,
+      const caller = this.getUser(conn.userId!);
+      this.notify(others, (to) => ({
+        title: this.nickname(to, caller.id) ?? caller.display_name,
         body: "Is calling you",
         channelId: ch.id,
         tag: `call-${ch.id}`,
-      });
+      }));
     }
   }
 
@@ -2162,6 +2315,8 @@ function toUser(u: UserRow): User {
     username: u.username,
     displayName: u.display_name,
     avatarUrl: u.avatar_url,
+    bannerUrl: u.banner_url,
+    pronouns: u.pronouns,
     bio: u.bio,
     statusText: u.status_text,
     isAppOwner: !!u.is_app_owner,
@@ -2170,6 +2325,11 @@ function toUser(u: UserRow): User {
     botOwnerId: u.bot_owner,
     commands: u.commands ? (JSON.parse(u.commands) as BotCommand[]) : [],
   };
+}
+
+/** A copied file link can carry the ticket of whoever copied it, which nobody else should get. */
+function dropTickets(text: string): string {
+  return text.replace(/(\/api\/files\/[\w-]+\/[^\s?<>()]*)\?t=[^\s<>()]*/g, "$1");
 }
 
 function toAttachment(f: FileRow): Attachment {

@@ -39,11 +39,15 @@ enum Sheet: Identifiable, Hashable {
     case createChannel(String, ChannelType)
     case editChannel(String)
     case invite(String)
+    case join(String)
     case settings
     case profile(String)
     case newDm
     case message(Message)
     case react(Message)
+    case forward(Message)
+    case emoji(String)
+    case file(Attachment, Message)
     case pins(String)
     case search(String?)
     case members(String)
@@ -92,6 +96,7 @@ final class Store {
     var ringing: Ringing?
     var sheet: Sheet?
     var toast: ToastMessage?
+    var banner: Banner?
     /** Whether the app is on screen. */
     var active = true
 
@@ -156,6 +161,17 @@ final class Store {
         return URL(string: "\(Session.server)\(url)?t=\(escaped(fileTicket))\(download ? "&download=1" : "")")
     }
 
+    /** A link to share. It has no ticket, so it only opens for people who can see the file in Bro app. */
+    func link(_ url: String) -> String { url.hasPrefix("/api/") ? Session.server + url : url }
+
+    /** Reads a link to a file on this Bro app. */
+    func ownFile(_ link: String) -> (path: String, name: String)? {
+        guard link.lowercased().hasPrefix(Session.server.lowercased() + "/api/files/") else { return nil }
+        let path = String(link.dropFirst(Session.server.count).prefix { $0 != "?" && $0 != "#" })
+        guard let name = path.split(separator: "/").last, path.split(separator: "/").count == 4 else { return nil }
+        return (path, name.removingPercentEncoding ?? String(name))
+    }
+
     func isWatching(_ channelId: String) -> Bool { active && self.channelId == channelId }
 
     // MARK: Moving around
@@ -170,6 +186,14 @@ final class Store {
         }
     }
 
+    func announce(_ next: Banner) {
+        withAnimation(.snappy) { banner = next }
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            if banner == next { withAnimation { banner = nil } }
+        }
+    }
+
     func selectServer(_ id: String?) {
         serverId = id
         Local.save("serverId", id)
@@ -178,6 +202,7 @@ final class Store {
     func open(_ channelId: String, jumpTo: Int? = nil) {
         guard let ch = channel(channelId) else { return }
         selectServer(ch.serverId)
+        if banner != nil { withAnimation { banner = nil } }
         self.jumpTo = jumpTo
         self.channelId = channelId
         sheet = nil
@@ -223,7 +248,7 @@ final class Store {
         me = nil
         users = [:]; servers = []; dms = []; friends = []; reads = [:]
         messages = [:]; pending = [:]; drafts = [:]; replyingTo = [:]; voice = []
-        editing = nil; sheet = nil; ringing = nil; channelId = nil; path = []
+        editing = nil; sheet = nil; ringing = nil; banner = nil; channelId = nil; path = []
         online = true
     }
 
@@ -300,7 +325,7 @@ final class Store {
             presence[p.userId] = p.status == .offline ? nil : p.status
         case "user_update":
             let user = try body(User.self)
-            users[user.id] = user
+            users[user.id] = named(user)
             if user.id == me?.id { me = user }
         case "server_upsert":
             let server = try body(Server.self)
@@ -328,11 +353,13 @@ final class Store {
             let known = friends.first { $0.userId == friend.userId }?.state
             friends.removeAll { $0.userId == friend.userId }
             friends.append(friend)
+            if let user = users[friend.userId] { users[friend.userId] = named(user) }
             if friend.state == .incoming && known == nil { Alerts.friend(friend.userId, "Sent you a friend request") }
             if friend.state == .friend && known == .outgoing { Alerts.friend(friend.userId, "Accepted your friend request") }
         case "friend_remove":
             let gone = try body(FriendRemoved.self)
             friends.removeAll { $0.userId == gone.userId }
+            if let user = users[gone.userId] { users[gone.userId] = named(user) }
         case "read":
             let read = try body(ReadState.self)
             reads[read.channelId] = read
@@ -372,13 +399,23 @@ final class Store {
         closed()
     }
 
+    /** Someone under your nickname for them, if you've picked one. */
+    private func named(_ user: User) -> User {
+        var user = user
+        let real = user.realName ?? user.displayName
+        let nickname = friends.first { $0.userId == user.id }?.nickname
+        user.displayName = nickname ?? real
+        user.realName = nickname == nil ? nil : real
+        return user
+    }
+
     private func ready(_ d: ReadyPayload) {
         connId = d.connId
         me = d.me
-        users = Dictionary(d.users.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+        friends = d.friends
+        users = Dictionary(d.users.map { ($0.id, named($0)) }, uniquingKeysWith: { _, new in new })
         servers = d.servers
         dms = d.dms
-        friends = d.friends
         reads = Dictionary(d.reads.map { ($0.channelId, $0) }, uniquingKeysWith: { _, new in new })
         presence = d.presence
         voice = d.voice
@@ -554,6 +591,19 @@ final class Store {
     }
 
     func addFriend(userId: String) async throws { try await Api.raw("POST", "friends", ["userId": userId]) }
+    func nameFriend(_ userId: String, _ nickname: String) async throws { try await Api.raw("PATCH", "friends/\(userId)", ["nickname": nickname]) }
+
+    /** To a channel, or to a person you may not have a conversation with yet. */
+    func forward(_ m: Message, to channelId: String?, or userId: String?) async throws {
+        var target = channelId
+        if target == nil, let userId {
+            let dm: Channel = try await Api.call("POST", "dms", ["userIds": [userId]])
+            target = dm.id
+        }
+        guard let target else { return }
+        try await Api.raw("POST", "channels/\(target)/messages", ["forward": ["channelId": m.channelId, "messageId": m.id]])
+    }
+
     func removeFriend(_ userId: String) async throws { try await Api.raw("DELETE", "friends/\(userId)") }
 }
 

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   Attachment,
   Channel,
+  CustomEmoji,
   Friend,
   Message,
   PresenceStatus,
@@ -35,11 +36,41 @@ export type Modal =
   | { kind: "create-channel"; serverId: string; type: "text" | "voice" }
   | { kind: "edit-channel"; channelId: string }
   | { kind: "invite"; serverId: string }
+  | { kind: "join"; code: string }
   | { kind: "settings"; tab?: string }
   | { kind: "profile"; userId: string }
   | { kind: "new-dm" }
+  | { kind: "forward"; message: Message }
   | { kind: "image"; src: string; name: string }
   | { kind: "confirm"; title: string; body: string; action: string; run: () => Promise<unknown> };
+
+/** The open server's emoji win if two servers share a name. */
+export function serversHereFirst(s: State = get()): Server[] {
+  return [...s.servers].sort((a, b) => Number(b.id === s.serverId) - Number(a.id === s.serverId));
+}
+
+export function findEmoji(name: string, s: State = get()): CustomEmoji | undefined {
+  const lower = name.toLowerCase();
+  for (const server of serversHereFirst(s)) {
+    const found = server.emojis.find((e) => e.name === lower);
+    if (found) return found;
+  }
+}
+
+/** Someone as you see them: displayName is your nickname for them, if you've picked one. */
+export type Person = User & { realName?: string };
+
+export function withNicknames(users: Record<string, Person>, friends: Friend[]): Record<string, Person> {
+  const nicknames = new Map(friends.map((f) => [f.userId, f.nickname]));
+  return Object.fromEntries(
+    Object.entries(users).map(([id, u]) => {
+      const nickname = nicknames.get(id);
+      const realName = u.realName ?? u.displayName;
+      if (nickname ? u.realName && u.displayName === nickname : !u.realName) return [id, u];
+      return [id, { ...u, displayName: nickname ?? realName, realName: nickname ? realName : undefined }];
+    }),
+  );
+}
 
 export interface Prefs {
   theme: "system" | "dark" | "light";
@@ -75,7 +106,7 @@ export interface State {
   online: boolean;
   connId: string;
   me: User | null;
-  users: Record<string, User>;
+  users: Record<string, Person>;
   servers: Server[];
   dms: Channel[];
   friends: Friend[];
@@ -170,7 +201,7 @@ export function setPrefs(patch: Partial<Prefs>) {
 export const openModal = (modal: Modal | null) => set({ modal });
 
 export function applyReady(d: ReadyPayload) {
-  const users = Object.fromEntries(d.users.map((u) => [u.id, u]));
+  const users = withNicknames(Object.fromEntries(d.users.map((u) => [u.id, u])), d.friends);
   set({
     phase: "ready",
     online: true,
