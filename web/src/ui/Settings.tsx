@@ -500,6 +500,9 @@ function Storage() {
         {formatBytes(info.usedBytes)} of {formatBytes(info.limitBytes)} used by {info.fileCount} files.
       </p>
       <p className="muted">Another {info.imageHostCount} images are on freeimage.host and don't count towards this.</p>
+      {info.imageHostProblem && (
+        <p className="error">freeimage.host is refusing new images, so they're saved here instead. It said: {info.imageHostProblem}</p>
+      )}
       <h3>Automatic clean-up</h3>
       <div className="two">
         <Field label="Delete old files from messages">

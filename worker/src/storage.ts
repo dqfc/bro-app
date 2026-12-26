@@ -69,6 +69,13 @@ export interface HostedImage {
   thumbUrl: string | null;
 }
 
+export class ImageHostError extends HttpError {
+  /** What the host said, if it turned the app away instead of having trouble with one image. */
+  constructor(readonly refusal: string | null) {
+    super(502, "The image host rejected the upload", "image_host_failed");
+  }
+}
+
 /** Streams an image to freeimage.host as multipart form data. */
 export async function freeimagePut(
   env: Env,
@@ -107,9 +114,11 @@ export async function freeimagePut(
     method: "POST",
     headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
     body: fixed.readable,
+    // It answers people it has banned with a redirect to a huge file.
+    redirect: "manual",
   });
   const text = await res.text();
-  let parsed: { image?: { url?: string; medium?: { url?: string }; thumb?: { url?: string } } } = {};
+  let parsed: { error?: { code?: number; message?: string }; image?: { url?: string; medium?: { url?: string }; thumb?: { url?: string } } } = {};
   try {
     parsed = JSON.parse(text);
   } catch {
@@ -118,7 +127,10 @@ export async function freeimagePut(
   const url = parsed.image?.url;
   if (!res.ok || !url || !/^https:\/\//.test(url)) {
     console.error("freeimage.host upload failed", res.status, text.slice(0, 300));
-    throw new HttpError(502, "The image host rejected the upload", "image_host_failed");
+    // 100 is a bad key and 103 is a ban. A redirect lands on a page that isn't JSON.
+    const { code, message } = parsed.error ?? {};
+    const refused = code === 100 || code === 103 || (res.status >= 300 && res.status < 400);
+    throw new ImageHostError(refused ? (message ?? "No reason given").slice(0, 200) : null);
   }
   const thumb = parsed.image?.medium?.url ?? null;
   return { url, thumbUrl: thumb && /^https:\/\//.test(thumb) ? thumb : null };

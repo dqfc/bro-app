@@ -327,6 +327,7 @@ private fun StorageSettings() {
         attempt { Api.raw("PATCH", "admin/storage", obj("cleanupDays" to new.cleanupDays, "cleanupMinMb" to new.cleanupMinMb)) }
     }
     Section("IDrive e2", "Another ${now.imageHostCount} images are on freeimage.host and don't count towards this.") {
+        now.imageHostProblem?.let { ErrorText("freeimage.host is refusing new images, so they're saved here instead. It said: $it") }
         LinearProgressIndicator({ (now.usedBytes / maxOf(1.0, now.limitBytes)).toFloat().coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = C.go, trackColor = C.field)
         Text("${formatBytes(now.usedBytes)} of ${formatBytes(now.limitBytes)} used by ${now.fileCount} files.")
     }

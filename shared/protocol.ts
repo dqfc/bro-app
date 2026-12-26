@@ -271,6 +271,8 @@ export interface StorageInfo {
   limitBytes: number;
   fileCount: number;
   imageHostCount: number;
+  /** What freeimage.host said, if it's refusing images and they're going to e2 instead. */
+  imageHostProblem: string | null;
   cleanupDays: number;
   cleanupMinMb: number;
 }

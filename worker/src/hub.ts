@@ -1719,6 +1719,7 @@ export class Hub extends DurableObject<Env> {
     token: string,
     up: UploadRequest,
   ): Promise<{ id: string; key: string } | { error: string; status: number }> {
+    if (up.store === "freeimage" && this.imageHostProblem()) up = { ...up, store: "e2" };
     const session = await this.findSession(token);
     if (!session) return { status: 401, error: "Please log in again" };
     try {
@@ -1746,6 +1747,17 @@ export class Hub extends DurableObject<Env> {
       Date.now(),
     );
     return { id, key: key ?? "" };
+  }
+
+  /** Why images are going to e2 for now, if freeimage.host has turned one away in the last hour. */
+  private imageHostProblem(): string | null {
+    const at = Number(this.getMeta("image_host_refused_at") ?? 0);
+    return Date.now() - at < 60 * 60_000 ? this.getMeta("image_host_refusal") : null;
+  }
+
+  async imageHostRefused(why: string): Promise<void> {
+    this.setMeta("image_host_refusal", why);
+    this.setMeta("image_host_refused_at", String(Date.now()));
   }
 
   async finishUpload(id: string, url: string | null, thumbUrl: string | null): Promise<Attachment> {
@@ -1840,6 +1852,7 @@ export class Hub extends DurableObject<Env> {
         limitBytes: this.storageLimit(),
         fileCount: count("e2"),
         imageHostCount: count("freeimage"),
+        imageHostProblem: this.imageHostProblem(),
         cleanupDays: Number(this.getMeta("cleanup_days") ?? 0),
         cleanupMinMb: Number(this.getMeta("cleanup_min_mb") ?? 5),
       };

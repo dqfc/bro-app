@@ -236,6 +236,7 @@ data class StorageInfo(
     val limitBytes: Double,
     val fileCount: Int,
     val imageHostCount: Int,
+    val imageHostProblem: String? = null,
     val cleanupDays: Int,
     val cleanupMinMb: Int,
 )

@@ -345,7 +345,12 @@ private struct StorageSettings: View {
                 } header: {
                     Text("IDrive e2")
                 } footer: {
-                    Text("Another \(info.imageHostCount) images are on freeimage.host and don't count towards this.")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Another \(info.imageHostCount) images are on freeimage.host and don't count towards this.")
+                        if let problem = info.imageHostProblem {
+                            Text("freeimage.host is refusing new images, so they're saved here instead. It said: \(problem)").foregroundStyle(Color.danger)
+                        }
+                    }
                 }
                 Section {
                     Picker("Delete old files", selection: bind(\.cleanupDays, 0)) {

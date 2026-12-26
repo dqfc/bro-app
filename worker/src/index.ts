@@ -1,7 +1,7 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
-import { e2Get, e2Put, fileHeaders, freeimagePut, hasE2 } from "./storage";
+import { e2Get, e2Put, fileHeaders, freeimagePut, hasE2, ImageHostError } from "./storage";
 
 export { Hub } from "./hub";
 
@@ -82,13 +82,15 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
   if ("error" in begun) throw new HttpError(begun.status, begun.error);
 
   try {
-    if (useImageHost) {
+    if (!begun.key) {
       const hosted = await freeimagePut(env, name, type, request.body, size);
       return json(await hub.finishUpload(begun.id, hosted.url, hosted.thumbUrl));
     }
     await e2Put(env, begun.key, request.body, size, type);
     return json(await hub.finishUpload(begun.id, null, null));
   } catch (err) {
+    // Being turned away won't change with the next image, so stop asking for a while.
+    if (err instanceof ImageHostError && err.refusal && hasE2(env)) await hub.imageHostRefused(err.refusal);
     await hub.abortUpload(begun.id);
     throw err;
   }
