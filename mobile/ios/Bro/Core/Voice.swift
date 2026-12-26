@@ -435,7 +435,7 @@ private final class Peer: NSObject {
 
     private func setLocal() async throws {
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-            pc.setLocalDescription { error in
+            pc.setLocalDescriptionWithCompletionHandler { error in
                 if let error { done.resume(throwing: error) } else { done.resume() }
             }
         }
