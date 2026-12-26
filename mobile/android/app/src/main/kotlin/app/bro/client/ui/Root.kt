@@ -150,7 +150,8 @@ private fun SheetHost() {
         is Sheet.Settings, is Sheet.ServerSettings, is Sheet.Search, is Sheet.Pins, is Sheet.NewDm -> true
         else -> false
     }
-    BackHandler(sheet != null) { Store.sheet = null }
+    // Added only when it opens, because the newest handler is the one that runs.
+    if (sheet != null) BackHandler { Store.sheet = null }
     AnimatedVisibility(sheet != null && !full, enter = fadeIn(), exit = fadeOut()) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).quietClick { Store.sheet = null })
     }
