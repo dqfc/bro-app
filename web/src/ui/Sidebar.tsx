@@ -16,7 +16,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useState } from "react";
-import type { Channel, PresenceStatus, Server, VoiceState } from "../../../shared/protocol";
+import { STATUSES, type Channel, type PresenceStatus, type Server, type VoiceState } from "../../../shared/protocol";
 import { api } from "../api";
 import { save } from "../platform";
 import { send } from "../socket";
@@ -330,7 +330,7 @@ function MeBar() {
     <div className="me-bar" ref={ref}>
       {menu && (
         <div className="menu up" role="menu">
-          {(["online", "idle", "dnd"] as const).map((x) => (
+          {STATUSES.map((x) => (
             <button type="button" role="menuitemradio" aria-checked={x === status} key={x} onClick={() => choose(x)}>
               <StatusDot status={x} /> {STATUS_LABEL[x]}
             </button>

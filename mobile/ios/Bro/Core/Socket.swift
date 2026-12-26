@@ -37,7 +37,7 @@ final class Socket {
         task = socket
         lastHeard = Date()
         socket.resume()
-        send(["op": "identify", "token": token, "status": store.myStatus.rawValue, "active": store.active])
+        send(["op": "identify", "token": token, "status": store.myStatus.rawValue, "active": store.active, "bro": true])
         listen(to: socket)
         beat(socket)
     }

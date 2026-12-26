@@ -419,6 +419,7 @@ fun StatusDot(status: Presence, modifier: Modifier = Modifier, size: Dp = 16.dp)
         Presence.Online -> C.go
         Presence.Idle -> C.away
         Presence.Dnd -> C.danger
+        Presence.Bro -> Color(0xFF9B51E0)
         Presence.Offline -> Color.Gray
     }
     Box(

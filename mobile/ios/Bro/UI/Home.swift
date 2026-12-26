@@ -387,7 +387,7 @@ private struct MeBar: View {
         HStack(spacing: 10) {
             Menu {
                 Picker("Status", selection: Binding(get: { store.myStatus }, set: { store.setStatus($0) })) {
-                    ForEach([Presence.online, .idle, .dnd], id: \.self) { Text($0.label).tag($0) }
+                    ForEach([Presence.online, .idle, .dnd, .bro], id: \.self) { Text($0.label).tag($0) }
                 }
             } label: {
                 HStack(spacing: 10) {

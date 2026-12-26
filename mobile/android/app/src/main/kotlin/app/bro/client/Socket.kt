@@ -61,7 +61,7 @@ object Socket {
             }
         })
         // Queued until it's open.
-        send(obj("op" to "identify", "token" to token, "status" to Store.myStatus.key, "active" to Store.active))
+        send(obj("op" to "identify", "token" to token, "status" to Store.myStatus.key, "active" to Store.active, "bro" to true))
         beat(socket!!)
     }
 

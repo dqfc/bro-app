@@ -22,7 +22,8 @@ export const IMAGE_HOST_TYPES = [
 ];
 
 export type Role = "owner" | "admin" | "member";
-export type PresenceStatus = "online" | "idle" | "dnd";
+export type PresenceStatus = "online" | "idle" | "dnd" | "bro";
+export const STATUSES: readonly PresenceStatus[] = ["online", "idle", "dnd", "bro"];
 
 export interface User {
   id: string;
@@ -248,7 +249,7 @@ export interface SignalData {
 
 /** Client to server, over the WebSocket. */
 export type ClientOp =
-  | { op: "identify"; token: string; status?: PresenceStatus; active?: boolean }
+  | { op: "identify"; token: string; status?: PresenceStatus; active?: boolean; bro?: boolean }
   | { op: "status"; status: PresenceStatus }
   /** Whether this device is on screen. Push goes out only when none are. */
   | { op: "active"; active: boolean }

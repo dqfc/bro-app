@@ -22,13 +22,13 @@ class Client {
   ready!: ReadyPayload;
   private ws!: WebSocket;
   constructor(private token: string) {}
-  async open(active = true) {
+  async open(active = true, bro = false) {
     this.ws = new WebSocket(`${BASE.replace("http", "ws")}/api/ws`);
     this.ws.onmessage = (e) => {
       if (e.data !== "pong") this.events.push(JSON.parse(e.data as string));
     };
     await new Promise((ok, no) => ((this.ws.onopen = ok), (this.ws.onerror = no)));
-    this.send({ op: "identify", token: this.token, active });
+    this.send({ op: "identify", token: this.token, active, bro });
     this.ready = (await this.next("ready")).d;
     return this;
   }
@@ -451,6 +451,16 @@ describe("friends", () => {
     gifWs.close();
     const mine = await new Client(owner).open();
     expect(mine.ready.gifs).toEqual([]);
+
+    // Apps that don't know the Bro status see Online.
+    const knows = await new Client(owner).open(true, true);
+    mine.send({ op: "status", status: "bro" });
+    await mine.next("presence", (e) => e.d.userId === mine.ready.me.id && e.d.status === "online");
+    await knows.next("presence", (e) => e.d.userId === mine.ready.me.id && e.d.status === "bro");
+    const old = await new Client(sam).open();
+    expect(old.ready.presence[mine.ready.me.id]).toBe("online");
+    old.close();
+    knows.close();
     mine.close();
 
     // Kim is friends with Sam, so Sam is a mutual friend of Olive and Kim.

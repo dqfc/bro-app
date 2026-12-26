@@ -162,6 +162,7 @@ input[type="checkbox"]:not(.switch) { accent-color: var(--go); }
   display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #868a91;
 }
 .dot.online { background: var(--go); }
+.dot.bro { background: #9b51e0; }
 .dot.idle { background: #f2b134; }
 .dot.dnd { background: linear-gradient(#fff, #fff) center / 56% 20% no-repeat var(--danger); }
 .avatar > .dot, .avatar-wrap > .dot {

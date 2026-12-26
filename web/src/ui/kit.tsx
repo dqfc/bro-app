@@ -46,6 +46,7 @@ export const STATUS_LABEL: Record<PresenceStatus | "offline", string> = {
   online: "Online",
   idle: "Away",
   dnd: "Do not disturb",
+  bro: "Bro",
   offline: "Offline",
 };
 export const StatusDot = ({ status }: { status: PresenceStatus | "offline" }) => (

@@ -307,6 +307,7 @@ struct StatusDot: View {
         case .online: return .go
         case .idle: return .orange
         case .dnd: return .danger
+        case .bro: return Color(red: 0.61, green: 0.32, blue: 0.88)
         case .offline: return .gray
         }
     }

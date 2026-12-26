@@ -306,7 +306,7 @@ private fun MeBar() {
                 }
                 Spacer(Modifier.width(4.dp))
             }
-            Menu(menu, { menu = false }, listOf(Presence.Online, Presence.Idle, Presence.Dnd).map { status ->
+            Menu(menu, { menu = false }, listOf(Presence.Online, Presence.Idle, Presence.Dnd, Presence.Bro).map { status ->
                 MenuItem(if (Store.myStatus == status) Ico.Check else null, status.label) { Store.changeStatus(status) }
             })
         }

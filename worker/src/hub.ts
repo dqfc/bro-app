@@ -12,6 +12,7 @@ import {
   type Attachment,
   type BotCommand,
   type Channel,
+  STATUSES,
   type CustomEmoji,
   type FavoriteGif,
   type ClientOp,
@@ -132,6 +133,8 @@ interface Conn {
   sessionHash: string | null;
   status: PresenceStatus;
   active: boolean;
+  /** Knows the Bro status. Phone apps before 0.3.1 can't read it, so they're told Online instead. */
+  bro?: boolean;
   connectedAt: number;
   voice: { channelId: string; muted: boolean; deafened: boolean; camera: boolean; screen: boolean } | null;
   closed?: boolean;
@@ -2136,7 +2139,7 @@ export class Hub extends DurableObject<Env> {
 
     switch (msg.op) {
       case "status":
-        if (!["online", "idle", "dnd"].includes(msg.status)) return;
+        if (!STATUSES.includes(msg.status)) return;
         conn.status = msg.status;
         this.saveConn(ws, conn);
         this.pushPresence(conn.userId);
@@ -2201,7 +2204,8 @@ export class Hub extends DurableObject<Env> {
     conn.userId = user.id;
     conn.sessionHash = hash;
     conn.active = !!msg.active;
-    if (msg.status && ["online", "idle", "dnd"].includes(msg.status)) conn.status = msg.status;
+    conn.bro = msg.bro === true;
+    if (msg.status && STATUSES.includes(msg.status)) conn.status = msg.status;
     this.saveConn(ws, conn);
 
     const servers = this.all<{ server_id: string }>(
@@ -2222,7 +2226,7 @@ export class Hub extends DurableObject<Env> {
     const presence: Record<string, PresenceStatus> = {};
     for (const id of new Set(conns.map(({ conn: x }) => x.userId!))) {
       const status = this.presenceOf(id);
-      if (status !== "offline") presence[id] = status;
+      if (status !== "offline") presence[id] = status === "bro" && !conn.bro ? "online" : status;
     }
 
     this.send(ws, {
@@ -2249,18 +2253,22 @@ export class Hub extends DurableObject<Env> {
     this.pushPresence(user.id);
   }
 
-  /** The most available status across someone's devices. */
+  /** One status for all of someone's devices. The ones people pick on purpose come first. */
   private presenceOf(userId: string): PresenceStatus | "offline" {
     const statuses = this.conns()
       .filter(({ conn }) => conn.userId === userId)
       .map(({ conn }) => conn.status);
     if (!statuses.length) return "offline";
     if (statuses.includes("dnd")) return "dnd";
+    if (statuses.includes("bro")) return "bro";
     return statuses.includes("online") ? "online" : "idle";
   }
 
   private pushPresence(userId: string) {
-    this.broadcastAll({ t: "presence", d: { userId, status: this.presenceOf(userId) } });
+    const status = this.presenceOf(userId);
+    for (const { ws, conn } of this.conns()) {
+      this.send(ws, { t: "presence", d: { userId, status: status === "bro" && !conn.bro ? "online" : status } });
+    }
   }
 
   private joinVoice(ws: WebSocket, conn: Conn, msg: Extract<ClientOp, { op: "voice_join" }>) {

@@ -30,6 +30,7 @@ enum class Presence(val label: String) {
     @SerialName("online") Online("Online"),
     @SerialName("idle") Idle("Away"),
     @SerialName("dnd") Dnd("Do not disturb"),
+    @SerialName("bro") Bro("Bro"),
     @SerialName("offline") Offline("Offline");
 
     val key get() = name.lowercase()

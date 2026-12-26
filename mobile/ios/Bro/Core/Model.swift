@@ -17,12 +17,13 @@ enum Role: String, Codable, Comparable {
 }
 
 enum Presence: String, Codable, CaseIterable {
-    case online, idle, dnd, offline
+    case online, idle, dnd, bro, offline
     var label: String {
         switch self {
         case .online: return "Online"
         case .idle: return "Away"
         case .dnd: return "Do not disturb"
+        case .bro: return "Bro"
         case .offline: return "Offline"
         }
     }

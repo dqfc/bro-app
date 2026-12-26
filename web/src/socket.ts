@@ -37,7 +37,7 @@ export function connect() {
   const socket = new WebSocket(`${apiBase().replace(/^http/, "ws")}/api/ws`);
   ws = socket;
   lastPong = Date.now();
-  socket.onopen = () => send({ op: "identify", token, status: get().myStatus, active: isActive() });
+  socket.onopen = () => send({ op: "identify", token, status: get().myStatus, active: isActive(), bro: true });
   socket.onmessage = (e) => {
     if (socket !== ws) return;
     lastPong = Date.now();

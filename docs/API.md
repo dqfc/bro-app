@@ -311,7 +311,7 @@ Each one looks like `{"t": "message_create", "d": {…}}`.
 | `message_update` | One was edited, pinned or reacted to | The whole message |
 | `message_delete` | One was deleted | `id`, `channelId` |
 | `typing` | Someone is typing | `channelId`, `userId` |
-| `presence` | Someone's status changed | `userId`, `status`: `online`, `idle`, `dnd` or `offline` |
+| `presence` | Someone's status changed | `userId`, `status`: `online`, `idle`, `dnd`, `bro` or `offline`. You get `online` in place of `bro` unless you identify with `"bro": true`. |
 | `user_update` | Someone joined or changed their profile | A user |
 | `server_upsert` | A server the bot is in was added or changed | The whole server |
 | `server_remove` | The bot left, or the server was deleted | `id` |
@@ -326,7 +326,7 @@ More kinds may be added, so ignore any your bot doesn't know.
 | Message | What it does |
 |---|---|
 | `{"op": "typing", "channelId": "…"}` | Show the bot as typing for a few seconds |
-| `{"op": "status", "status": "idle"}` | Set its status to `online`, `idle` or `dnd` |
+| `{"op": "status", "status": "idle"}` | Set its status to `online`, `idle`, `dnd` or `bro` |
 
 ## Formatting
 
