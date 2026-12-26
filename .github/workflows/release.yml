@@ -39,6 +39,8 @@ jobs:
           merge-multiple: true
       - name: Publish
         run: |
+          # The Android app reads this to see whether it's out of date.
+          echo "${VERSION#v}" > files/release.txt
           ls -lh files
           gh release create "$VERSION" files/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Bro app ${VERSION#v}" --generate-notes

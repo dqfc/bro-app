@@ -69,6 +69,7 @@ import app.bro.client.Files
 import app.bro.client.Limits
 import app.bro.client.Local
 import app.bro.client.Permits
+import app.bro.client.Sheet
 import app.bro.client.Socket
 import app.bro.client.Store
 import app.bro.client.User
@@ -163,6 +164,15 @@ fun Composer(channel: Channel) {
         }
     }
 
+    val picked = Store.pickedEmoji
+    LaunchedEffect(picked) {
+        if (picked == null) return@LaunchedEffect
+        Store.pickedEmoji = null
+        val at = field.selection
+        val next = field.text.substring(0, at.min) + "$picked " + field.text.substring(at.max)
+        change(TextFieldValue(next, TextRange(at.min + picked.length + 1)))
+    }
+
     fun submit() {
         if (editing != null) {
             Store.editing = null
@@ -202,6 +212,7 @@ fun Composer(channel: Channel) {
                     Menu(menu, { menu = false }, listOf(
                         MenuItem(Ico.Image, "Photos and videos") { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         MenuItem(Ico.Camera, "Take a photo") { takePhoto() },
+                        MenuItem(Ico.Smile, "Emoji") { Store.sheet = Sheet.Emoji(channel.id) },
                         MenuItem(Ico.File, "Files") { pickFiles.launch(arrayOf("*/*")) },
                     ))
                 }
@@ -275,8 +286,9 @@ private fun Suggestions(channel: Channel, field: TextFieldValue, pick: (word: St
         for (s in list) {
             Row(Modifier.fillMaxWidth().clickable { pick(word, s.insert) }.heightIn(min = 44.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 if (s.user != null) Avatar(s.user, 26.dp)
+                if (s.detail.startsWith(":")) EmojiView(s.detail, 20)
                 Bold(s.label, size = 15)
-                Soft(s.detail, size = 13, lines = 1)
+                if (!s.detail.startsWith(":")) Soft(s.detail, size = 13, lines = 1)
             }
         }
     }
@@ -293,7 +305,7 @@ private fun suggest(channel: Channel, text: String, word: String): List<Suggesti
         word[0] == '@' -> members.filter { !it.disabled && (it.username.startsWith(typed) || it.displayName.lowercase().startsWith(typed)) }
             .map { Suggestion("@${it.username} ", it.displayName, "@${it.username}", it) } +
             if ("everyone".startsWith(typed) && (channel.serverId == null || Store.canManage(channel.serverId))) listOf(Suggestion("@everyone ", "@everyone", "Notify everybody here")) else emptyList()
-        word[0] == ':' && word.length > 2 -> Emoji.search(typed, 6).map { Suggestion("$it ", it, "") }
+        word[0] == ':' && word.length > 2 -> Emoji.search(typed, 6).map { Suggestion("$it ", it, if (it.startsWith(":")) it else "") }
         else -> emptyList()
     }.take(8)
 }
@@ -309,9 +321,10 @@ object Emoji {
         val q = query.trim().lowercase()
         val all = groups.flatMap { it.emoji }.filter { it.size == 2 }
         val (starts, rest) = all.partition { (_, words) -> words.split(" ").any { it.startsWith(q) } }
-        return (starts + rest.filter { q in it[1] }).map { it[0] }.take(limit)
+        val custom = (Store.serversHereFirst.flatMap { it.emojis } + Store.otherEmojis).map { it.name }.filter { q in it }.distinct().map { ":$it:" }
+        return (custom + (starts + rest.filter { q in it[1] }).map { it[0] }).take(limit)
     }
 
-    val recent: List<String> get() = Local.load("emoji", listOf("👍", "❤️", "😂", "🔥"))
+    val recent: List<String> get() = Local.load("emoji", listOf("👍", "❤️", "😂", "🔥")).filter { !it.startsWith(":") || Store.emoji(it) != null }
     fun used(emoji: String) = Local.save("emoji", (listOf(emoji) + recent.filter { it != emoji }).take(16))
 }

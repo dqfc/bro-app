@@ -21,6 +21,8 @@ android {
         versionName = System.getenv("BRO_VERSION") ?: "0.1.0"
         // Where the app connects. If it's empty, the app asks.
         buildConfigField "String", "SERVER", "\"${(System.getenv("BRO_SERVER") ?: "").trim()}\""
+        // Where to look for newer versions. Only releases know.
+        buildConfigField "String", "UPDATES", "\"${(System.getenv("BRO_UPDATES") ?: "").trim()}\""
         ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
     }
 

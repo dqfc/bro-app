@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +51,9 @@ import androidx.compose.ui.unit.dp
 import app.bro.client.R
 import app.bro.client.Sheet
 import app.bro.client.Store
+import app.bro.client.Updates
+import app.bro.client.User
+import app.bro.client.Voice
 import app.bro.client.attempt
 import kotlinx.coroutines.delay
 
@@ -69,9 +74,11 @@ fun Root() = BroTheme {
         }
         SheetHost()
         Store.viewer?.let { key(it.id) { Viewer(it) } }
+        BannerBar(Modifier.align(Alignment.TopCenter))
         IncomingCall(Modifier.align(Alignment.TopCenter))
         ToastBar(Modifier.align(Alignment.BottomCenter))
     }
+    if (Updates.asking && Voice.channelId == null && Store.ringing == null) UpdateDialog()
     Store.question?.let { q ->
         AlertDialog(
             onDismissRequest = { Store.question = null },
@@ -87,6 +94,29 @@ fun Root() = BroTheme {
             dismissButton = { TextButton({ Store.question = null }) { Text("Cancel", color = C.ink) } },
         )
     }
+}
+
+@Composable
+private fun UpdateDialog() {
+    val progress = Updates.progress
+    AlertDialog(
+        onDismissRequest = { Updates.later() },
+        containerColor = C.page,
+        title = { Text("Bro app ${Updates.found} is out", fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    if (progress != null) "Downloading the update." else if (Updates.file != null) "It's downloaded and ready to install." else "You're not on Wi-Fi. The download is about 50 MB.",
+                    color = C.soft,
+                )
+                if (progress != null) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth(), color = C.go, trackColor = C.line)
+            }
+        },
+        confirmButton = {
+            if (progress == null) TextButton({ Updates.accept() }) { Text(if (Updates.file != null) "Install" else "Download", color = C.accentText) }
+        },
+        dismissButton = { TextButton({ Updates.later() }) { Text(if (progress == null) "Later" else "Hide", color = C.ink) } },
+    )
 }
 
 @Composable
@@ -131,10 +161,19 @@ private fun Shell() = BoxWithConstraints(Modifier.fillMaxSize()) {
 
 /** The bar at the top of a page. */
 @Composable
-fun TopBar(title: String, back: (() -> Unit)?, close: Boolean = false, actions: @Composable () -> Unit = {}) {
+fun TopBar(title: String, back: (() -> Unit)?, close: Boolean = false, person: User? = null, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().background(C.side).heightIn(min = 54.dp).padding(start = if (back == null) 16.dp else 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back != null) IconButton(if (close) Ico.Close else Ico.Back, if (close) "Close" else "Back", run = back)
-        Bold(title, Modifier.weight(1f).padding(horizontal = 6.dp), 18)
+        if (person != null) Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Open profile") { Store.sheet = Sheet.Profile(person.id) }.padding(6.dp, 5.dp),
+            Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
+        ) {
+            Avatar(person, 36.dp, presence = true)
+            Column {
+                Bold(title, size = 17)
+                if (person.statusText.isNotEmpty()) EmojiText(person.statusText, color = C.soft, size = 13, lines = 1)
+            }
+        } else Bold(title, Modifier.weight(1f).padding(horizontal = 6.dp), 18)
         actions()
     }
 }
@@ -147,7 +186,7 @@ private fun SheetHost() {
     var last by remember { mutableStateOf<Sheet?>(null) }
     if (sheet != null) last = sheet
     val full = when (last) {
-        is Sheet.Settings, is Sheet.ServerSettings, is Sheet.Search, is Sheet.Pins, is Sheet.NewDm -> true
+        is Sheet.Settings, is Sheet.ServerSettings, is Sheet.Search, is Sheet.Pins, is Sheet.NewDm, is Sheet.Forward -> true
         else -> false
     }
     // Added only when it opens, because the newest handler is the one that runs.

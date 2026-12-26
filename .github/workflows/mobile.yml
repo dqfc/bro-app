@@ -43,6 +43,8 @@ jobs:
           version="${VERSION:-v0.1.0}"
           echo "BRO_VERSION=${version#v}" >> "$GITHUB_ENV"
           echo "BRO_SERVER=$(node scripts/server-url.mjs)" >> "$GITHUB_ENV"
+          # Releases check for newer ones. Other builds are only for testing.
+          if [ -n "$VERSION" ]; then echo "BRO_UPDATES=https://github.com/$GITHUB_REPOSITORY/releases/latest/download" >> "$GITHUB_ENV"; fi
         env:
           VERSION: ${{ inputs.version }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

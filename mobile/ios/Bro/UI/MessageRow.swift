@@ -4,7 +4,10 @@ import SwiftUI
 struct MarkdownText: View {
     var text: String
     var small = false
+    /** Links keep long presses to themselves, so this listens for them too. */
+    var held: (() -> Void)?
     @State private var shown = false
+    @State private var heldAt = Date.distantPast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -12,6 +15,8 @@ struct MarkdownText: View {
         }
         .tint(.accentText)
         .environment(\.openURL, OpenURLAction { url in
+            // Letting go after a long press shouldn't open the link.
+            if Date.now.timeIntervalSince(heldAt) < 1.5 { return .handled }
             guard url.scheme == "bro" else {
                 guard let code = invites(in: url.absoluteString).first else { return .systemAction }
                 Store.shared.sheet = .join(code)
@@ -21,6 +26,13 @@ struct MarkdownText: View {
             if url.host == "user" { Store.shared.sheet = .profile(url.lastPathComponent) }
             return .handled
         })
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.35).onEnded { _ in
+                heldAt = .now
+                held?()
+            },
+            including: held == nil ? .subviews : .all
+        )
     }
 
     @ViewBuilder private func view(_ block: Markdown.Block) -> some View {
@@ -205,12 +217,19 @@ struct MessageRow: View {
         .onTapGesture {
             if message.system == "pin" { if let pinned = message.replyTo { store.jumpTo = pinned.id } } else { store.sheet = .profile(message.authorId) }
         }
-        .onLongPressGesture(minimumDuration: 0.35) { store.sheet = .message(message) }
+        .onLongPressGesture(minimumDuration: 0.35, perform: options)
+    }
+
+    private func options() {
+        // Text and the row around it can both notice the same press.
+        guard store.sheet == nil else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        store.sheet = .message(message)
     }
 
     private var row: some View {
         let pinged = store.me.map { message.mentions.contains($0.id) } ?? false
-        VStack(alignment: .leading, spacing: 3) {
+        return VStack(alignment: .leading, spacing: 3) {
             if message.replyTo != nil || message.replyDeleted { reply }
             HStack(alignment: .top, spacing: 12) {
                 Group {
@@ -229,7 +248,7 @@ struct MessageRow: View {
                             .font(.caption)
                             .foregroundStyle(Color.soft)
                     }
-                    if !message.content.isEmpty { MarkdownText(text: message.content) }
+                    if !message.content.isEmpty { MarkdownText(text: message.content, held: message.content.contains("://") || message.content.contains("@") ? options : nil) }
                     if message.editedAt != nil { Text("edited").font(.caption2).foregroundStyle(Color.soft) }
                     ForEach(invites(in: message.content), id: \.self) { InviteCard(code: $0) }
                     ForEach(message.attachments) { AttachmentView(attachment: $0, message: message) }
@@ -246,10 +265,7 @@ struct MessageRow: View {
         .contentShape(Rectangle())
         // The empty tap keeps the long press from holding up scrolling.
         .onTapGesture {}
-        .onLongPressGesture(minimumDuration: 0.35) {
-            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            store.sheet = .message(message)
-        }
+        .onLongPressGesture(minimumDuration: 0.35, perform: options)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Message options") { store.sheet = .message(message) }
     }

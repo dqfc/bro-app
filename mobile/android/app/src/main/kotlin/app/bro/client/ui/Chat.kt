@@ -64,7 +64,7 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
     LaunchedEffect(channel.id) { Store.markRead(channel.id) }
 
     Column(Modifier.fillMaxSize().background(C.page)) {
-        TopBar(Store.title(channel), back) {
+        TopBar(Store.title(channel), back, person = Store.person(channel)) {
             if (channel.type == ChannelType.Dm && !inCall) {
                 IconButton(Ico.Phone, if (busy) "Join call" else "Start call", tint = if (busy) C.accentText else C.ink) { Voice.join(channel.id) }
             }
@@ -79,10 +79,7 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
             }
         }
         if (channel.topic.isNotEmpty()) {
-            Text(
-                channel.topic, Modifier.fillMaxWidth().background(C.side).padding(16.dp, 0.dp, 16.dp, 8.dp),
-                color = C.soft, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            )
+            EmojiText(channel.topic, Modifier.fillMaxWidth().background(C.side).padding(16.dp, 0.dp, 16.dp, 8.dp), C.soft, 13, 2)
         }
         HorizontalDivider(color = C.line)
         if (!Store.online) OfflineBar()
@@ -109,7 +106,7 @@ private fun arrange(list: MessageList, newFrom: Long?): List<Item> {
         val p = before
         val day = dayOf(m).takeIf { p == null || dayOf(p) != it }
         val isNew = newFrom != null && p != null && m.id > newFrom && p.id <= newFrom
-        val head = day != null || isNew || p == null || p.authorId != m.authorId || p.webhook?.name != m.webhook?.name ||
+        val head = day != null || isNew || p == null || p.system != null || p.authorId != m.authorId || p.webhook?.name != m.webhook?.name ||
             m.createdAt - p.createdAt > 300_000 || m.replyTo != null || m.replyDeleted
         out += Item(m, head, day, isNew)
         before = m

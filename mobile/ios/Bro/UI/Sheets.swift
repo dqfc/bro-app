@@ -454,6 +454,11 @@ private struct MessageOptions: View {
                         attempt { try await Api.raw(message.pinned ? "DELETE" : "PUT", "\(path)/pin", message.pinned ? nil : [:]) }
                     }
                 }
+                let links = Array(Markdown.links(message.content).prefix(3))
+                ForEach(links, id: \.self) { link in
+                    option(links.count > 1 ? "Copy \(link)" : "Copy link", "link") { copy(link, "Link copied") }
+                        .lineLimit(1)
+                }
                 if !message.content.isEmpty { option("Copy text", "doc.on.doc") { copy(message.content, "Message copied") } }
                 if message.system == nil {
                     Button("Forward", systemImage: "arrowshape.turn.up.right") { store.sheet = .forward(message) }

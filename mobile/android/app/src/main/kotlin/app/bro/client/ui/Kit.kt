@@ -405,19 +405,22 @@ fun Picture(id: String, name: String, url: String?, size: Dp, modifier: Modifier
 fun Avatar(user: User?, size: Dp = 40.dp, modifier: Modifier = Modifier, presence: Boolean = false) {
     Box(modifier) {
         Picture(user?.id ?: "?", user?.displayName ?: "?", user?.avatarUrl, size)
-        if (presence && user != null) StatusDot(Store.status(user.id), Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp))
+        if (presence && user != null) StatusDot(Store.status(user.id), Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp), if (size > 60.dp) 27.dp else 16.dp)
     }
 }
 
 @Composable
-fun StatusDot(status: Presence, modifier: Modifier = Modifier) {
+fun StatusDot(status: Presence, modifier: Modifier = Modifier, size: Dp = 16.dp) {
     val color = when (status) {
         Presence.Online -> C.go
         Presence.Idle -> C.away
         Presence.Dnd -> C.danger
         Presence.Offline -> Color.Gray
     }
-    Box(modifier.size(16.dp).clip(CircleShape).background(C.page).padding(2.5.dp).clip(CircleShape).background(color).semantics { contentDescription = status.label })
+    Box(
+        modifier.size(size).clip(CircleShape).background(C.page).padding(size * 0.16f).clip(CircleShape).background(color).semantics { contentDescription = status.label },
+        Alignment.Center,
+    ) { if (status == Presence.Dnd) Box(Modifier.size(size * 0.38f, size * 0.14f).clip(CircleShape).background(Color.White)) }
 }
 
 @Composable
@@ -447,7 +450,7 @@ fun PersonRow(user: User, note: String?, modifier: Modifier = Modifier, presence
                 Text(user.displayName, Modifier.weight(1f, fill = false), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (user.isBot) Tag("Bot")
             }
-            if (!note.isNullOrEmpty()) Soft(note, size = 13, lines = 1)
+            if (!note.isNullOrEmpty()) EmojiText(note, color = C.soft, size = 13, lines = 1)
         }
         end()
     }

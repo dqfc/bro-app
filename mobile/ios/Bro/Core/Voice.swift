@@ -478,11 +478,7 @@ private final class Peer: NSObject {
         guard let transceiver = pc.transceivers.first(where: { $0.sender.senderId == sender.senderId }) else { return }
         let codecs = voice.factory.rtpSenderCapabilities(forKind: kRTCMediaStreamTrackKindVideo).codecs
         let isVp8 = { (codec: RTCRtpCodecCapability) in codec.name.uppercased() == "VP8" }
-        do {
-            try transceiver.setCodecPreferences(codecs.filter(isVp8) + codecs.filter { !isVp8($0) })
-        } catch {
-            print("Couldn't choose how the screen is sent:", error)
-        }
+        transceiver.setCodecPreferences(codecs.filter(isVp8) + codecs.filter { !isVp8($0) })
     }
 
     func remove(_ track: RTCMediaStreamTrack) {

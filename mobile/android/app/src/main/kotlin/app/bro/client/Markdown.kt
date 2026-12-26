@@ -7,6 +7,7 @@ object Markdown {
         data class Code(val text: String) : Inline
         data class Link(val label: String, val url: String) : Inline
         data class Mention(val name: String) : Inline
+        data class Emoji(val name: String) : Inline
         data class Spoiler(val inner: List<Inline>) : Inline
         data class Bold(val inner: List<Inline>) : Inline
         data class Underline(val inner: List<Inline>) : Inline
@@ -35,7 +36,8 @@ object Markdown {
         Strike("""~~([\s\S]+?)~~"""),
         Star("""\*(?=\S)([^*\n]*?[^*\s])\*"""),
         Under("""(?<!\w)_(?=\S)([^_\n]*?[^_\s])_(?!\w)"""),
-        Mention("""(?<![\w@])@([a-z0-9_]{2,24})\b""", true);
+        Mention("""(?<![\w@])@([a-z0-9_]{2,24})\b""", true),
+        Emoji(""":([a-z0-9_]{2,32}):""", true);
 
         val regex = if (ignoreCase) Regex(pattern, RegexOption.IGNORE_CASE) else Regex(pattern)
     }
@@ -85,6 +87,7 @@ object Markdown {
                 Rule.Strike -> out += Inline.Strike(inline(group[1]))
                 Rule.Star, Rule.Under -> out += Inline.Italic(inline(group[1]))
                 Rule.Mention -> out += Inline.Mention(group[1])
+                Rule.Emoji -> out += Inline.Emoji(group[1])
             }
         }
         plain(source.substring(at))
@@ -181,6 +184,11 @@ object Markdown {
         Regex("""^\s*(?:[-*]|#{1,3}|>)\s+""", RegexOption.MULTILINE) to "",
         Regex("""\s+""") to " ",
     )
+
+    private val address = Regex("""https?://[^\s<>()\]]+""")
+
+    /** The addresses in a message. */
+    fun links(text: String): List<String> = address.findAll(text).map { trimUrl(it.value) }.distinct().toList()
 
     /** One line of plain text, for previews. */
     fun plain(text: String): String = previews.fold(text) { out, (regex, with) -> out.replace(regex, with) }.trim()

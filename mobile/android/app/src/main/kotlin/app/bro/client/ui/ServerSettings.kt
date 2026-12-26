@@ -1,6 +1,10 @@
 package app.bro.client.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import app.bro.client.Api
 import app.bro.client.ChannelType
+import app.bro.client.Files
 import app.bro.client.Invite
+import app.bro.client.PickedFile
 import app.bro.client.Role
 import app.bro.client.Server
 import app.bro.client.Session
@@ -35,7 +42,7 @@ import app.bro.client.unlessCancelled
 import java.text.DateFormat
 import java.util.Date
 
-private enum class ServerTab(val label: String) { Channels("Channels"), People("People"), Invites("Invites"), Webhooks("Webhooks") }
+private enum class ServerTab(val label: String) { Channels("Channels"), People("People"), Invites("Invites"), Emoji("Emoji"), Webhooks("Webhooks") }
 
 @Composable
 fun ServerSettings(server: Server, close: () -> Unit) {
@@ -48,6 +55,7 @@ fun ServerSettings(server: Server, close: () -> Unit) {
                 ServerTab.Channels -> Channels(server)
                 ServerTab.People -> People(server)
                 ServerTab.Invites -> Invites(server)
+                ServerTab.Emoji -> EmojiSettings(server)
                 ServerTab.Webhooks -> Webhooks(server)
             }
         }
@@ -63,7 +71,7 @@ fun ServerSettings(server: Server, close: () -> Unit) {
             action.run { Api.raw("PATCH", "servers/${server.id}", obj("name" to name)) }
         }
         Column {
-            for ((t, icon) in listOf(ServerTab.Channels to Ico.Hash, ServerTab.People to Ico.People, ServerTab.Invites to Ico.AddPerson, ServerTab.Webhooks to Ico.Link)) {
+            for ((t, icon) in listOf(ServerTab.Channels to Ico.Hash, ServerTab.People to Ico.People, ServerTab.Invites to Ico.AddPerson, ServerTab.Emoji to Ico.Smile, ServerTab.Webhooks to Ico.Link)) {
                 Line(icon, t.label, end = { Icon(Ico.ChevronRight, null, Modifier.size(18.dp), tint = C.soft) }) { tab = t }
             }
         }
@@ -124,6 +132,45 @@ private fun People(server: Server) = Column {
                         Store.ask("Remove ${user.displayName}?", "They'll need a new invite to come back. Their messages stay.", "Remove") { Api.raw("DELETE", path) }
                     })
                 })
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmojiSettings(server: Server) {
+    var name by remember { mutableStateOf("") }
+    var file by remember { mutableStateOf<PickedFile?>(null) }
+    val reading = rememberAction()
+    val action = rememberAction()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) reading.run { file = Files.emoji(uri) } }
+    Section(note = "Names use letters, numbers and underscores. Everyone in Bro app can use these anywhere, including in other servers.") {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            file?.preview?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp)) }
+            SmallButton(if (file == null) "Choose a picture" else "Change picture", enabled = !reading.busy) {
+                pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
+        }
+        ErrorText(reading.error)
+        Field(name, { name = it }, "Name", plain = true)
+        ErrorText(action.error)
+        BigButton("Add emoji", busy = action.busy, enabled = file != null && name.length >= 2) {
+            action.run {
+                val uploaded = Api.upload(file ?: return@run)
+                Api.raw("POST", "servers/${server.id}/emojis", obj("name" to name.trim(), "fileId" to uploaded.id))
+                name = ""
+                file = null
+            }
+        }
+    }
+    if (server.emojis.isNotEmpty()) Section("Emoji") {
+        for (emoji in server.emojis) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            EmojiView(":${emoji.name}:", 28)
+            Text(":${emoji.name}:", Modifier.weight(1f))
+            IconButton(Ico.Trash, "Delete ${emoji.name}", tint = C.soft) {
+                Store.ask("Delete :${emoji.name}:?", "Messages and reactions that use it will show its name instead.", "Delete emoji") {
+                    Api.raw("DELETE", "servers/${server.id}/emojis/${emoji.id}")
+                }
             }
         }
     }

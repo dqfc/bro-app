@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bro.client.Api
+import app.bro.client.Attachment
 import app.bro.client.Channel
 import app.bro.client.ChannelType
 import app.bro.client.Files
@@ -83,7 +86,10 @@ fun SheetContent(sheet: Sheet, close: () -> Unit) {
         is Sheet.Profile -> Store.users[sheet.id]?.let { Panel("Profile", close) { Profile(it) } }
         Sheet.NewDm -> NewDm(close)
         is Sheet.Options -> Panel("Message", close) { Options(sheet.message) }
-        is Sheet.React -> EmojiPicker(sheet.message, close)
+        is Sheet.React -> EmojiPicker("Add reaction", close) { Store.react(sheet.message, it) }
+        is Sheet.Emoji -> EmojiPicker("Emoji", close) { Store.pickedEmoji = it }
+        is Sheet.File -> Panel(sheet.attachment.name, close) { FileOptions(sheet.attachment, sheet.message) }
+        is Sheet.Forward -> ForwardSheet(sheet.message, close)
         is Sheet.Pins -> Pins(sheet.channelId, close)
         is Sheet.Search -> SearchScreen(sheet.channelId, close)
         is Sheet.Members -> Panel("People", close) { Members(sheet.id) }
@@ -205,25 +211,52 @@ fun InviteForm(server: Server, made: () -> Unit = {}) {
     }
 }
 
+/** The banner, with the picture over its edge and the status in a thought bubble beside it. */
+@Composable
+private fun ProfileTop(user: User) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val height = if (user.bannerUrl != null) maxWidth / 3 else 76.dp
+    val shape = RoundedCornerShape(12.dp)
+    if (user.bannerUrl != null) RemoteImage(Store.media(user.bannerUrl), null, Modifier.fillMaxWidth().height(height).clip(shape).background(C.field)) {}
+    else Box(Modifier.fillMaxWidth().height(height).clip(shape).background(C.go.copy(alpha = 0.2f)))
+    Row(Modifier.padding(start = 10.dp, top = height - 46.dp), Arrangement.spacedBy(14.dp), Alignment.Bottom) {
+        Box(Modifier.clip(RoundedCornerShape(35.dp)).background(C.page).padding(5.dp)) { Avatar(user, 86.dp, presence = true) }
+        if (user.statusText.isNotEmpty()) Box(Modifier.padding(bottom = 10.dp)) {
+            Box(Modifier.offset(14.dp, (-8).dp).size(20.dp).clip(CircleShape).background(C.field))
+            Box(Modifier.offset(1.dp, (-17).dp).size(9.dp).clip(CircleShape).background(C.field))
+            EmojiText(user.statusText, Modifier.clip(RoundedCornerShape(19.dp)).background(C.field).padding(15.dp, 9.dp))
+        }
+    }
+}
+
+@Composable
+private fun Nickname(user: User) {
+    val current = if (user.realName == null) "" else user.displayName
+    var nickname by remember(current) { mutableStateOf(current) }
+    val action = rememberAction()
+    Section("Nickname") {
+        Field(nickname, { nickname = it }, "Nickname", hint = "Only you see this. Leave it empty to use their own name.")
+        ErrorText(action.error)
+        if (nickname.trim() != current) SmallButton("Save nickname", strong = true, enabled = !action.busy) { action.run { Store.nameFriend(user.id, nickname.trim()) } }
+    }
+}
+
 @Composable
 private fun Profile(user: User) {
     val action = rememberAction()
     val mine = user.id == Store.me?.id
     val shared = Store.servers.filter { s -> s.members.any { it.userId == user.id } }
     val friend = Store.friends.find { it.userId == user.id }?.state
-    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(user, 76.dp, presence = true)
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Bold(user.displayName, Modifier.weight(1f, fill = false), 20)
-                if (user.isBot) Tag("Bot")
-            }
-            Soft("@${user.username}", size = 15)
-            Soft(if (user.disabled) "Account turned off" else Store.status(user.id).label, size = 13)
+    ProfileTop(user)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+            Bold(user.displayName, Modifier.weight(1f, fill = false), 21)
+            if (user.isBot) Tag("Bot")
         }
+        Soft(if (user.realName != null) "${user.realName}, @${user.username}" else "@${user.username}", size = 15)
+        if (user.pronouns.isNotEmpty()) Text(user.pronouns, fontSize = 15.sp)
+        Soft(if (user.disabled) "Account turned off" else Store.status(user.id).label, size = 13)
     }
-    if (user.statusText.isNotEmpty()) Text(user.statusText)
-    if (user.bio.isNotEmpty()) Text(user.bio)
+    if (user.bio.isNotEmpty()) EmojiText(user.bio)
     user.botOwnerId?.let { Soft("Made by ${Store.name(it)}") }
     if (!mine && shared.isNotEmpty()) Soft("You're both in ${shared.joinToString(", ") { it.name }}")
     if (user.commands.isNotEmpty()) Section("Commands") {
@@ -232,6 +265,7 @@ private fun Profile(user: User) {
             if (c.description.isNotEmpty()) Soft(c.description, size = 13)
         }
     }
+    if (friend == FriendState.Friend) Nickname(user)
     if (!mine && !user.isBot) Section("Call volume") {
         Slider(
             Store.prefs.volumes[user.id] ?: 1f,
@@ -317,7 +351,7 @@ private fun Options(m: Message) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(C.field).clickable {
                 Emoji.used(emoji)
                 then { Store.react(m, emoji) }
-            }, Alignment.Center) { Text(emoji, fontSize = 24.sp) }
+            }, Alignment.Center) { EmojiView(emoji, 24) }
         }
         IconButton(Ico.Smile, "More reactions", back = C.field, size = 48.dp) { Store.sheet = Sheet.React(m) }
     }
@@ -328,11 +362,14 @@ private fun Options(m: Message) {
                 Store.replyingTo[m.channelId] = m
             }
         }
-        if (m.content.isNotEmpty()) Line(Ico.Copy, "Copy text") { then { copy(m.content, "Message copied") } }
-        if (mine) Line(Ico.Edit, "Edit") { then { Store.editing = m } }
-        if (manage || serverId == null) {
-            Line(if (m.pinned) Ico.Unpin else Ico.Pin, if (m.pinned) "Unpin" else "Pin") { then { attempt { Api.raw(if (m.pinned) "DELETE" else "PUT", "$path/pin") } } }
+        if (m.system == null && (manage || serverId == null)) {
+            Line(if (m.pinned) Ico.Unpin else Ico.Pin, if (m.pinned) "Unpin message" else "Pin message") { then { attempt { Api.raw(if (m.pinned) "DELETE" else "PUT", "$path/pin") } } }
         }
+        val links = remember(m.content) { Markdown.links(m.content).take(3) }
+        for (link in links) Line(Ico.Link, "Copy link", if (links.size > 1) link else null) { then { copy(link, "Link copied") } }
+        if (m.content.isNotEmpty()) Line(Ico.Copy, "Copy text") { then { copy(m.content, "Message copied") } }
+        if (m.system == null) Line(Ico.Forward, "Forward") { Store.sheet = Sheet.Forward(m) }
+        if (mine && m.system == null && m.forwarded == null) Line(Ico.Edit, "Edit") { then { Store.editing = m } }
         Line(Ico.Id, "Copy ID") { then { copy("${m.id}", "Message ID copied") } }
         if (mine || manage) Line(Ico.Trash, "Delete", danger = true) {
             val hosted = m.attachments.any { !it.url.startsWith("/api/") }
@@ -348,24 +385,41 @@ private fun Options(m: Message) {
     }
 }
 
+/** What you get from holding a picture or file. */
 @Composable
-private fun EmojiPicker(m: Message, close: () -> Unit) {
+private fun FileOptions(a: Attachment, m: Message) = Column {
+    val kind = if (a.isImage) "image" else if (a.isVideo) "video" else "file"
+    Line(Ico.Link, "Copy $kind link") {
+        Store.sheet = null
+        copy(Store.link(a.url), "Link copied")
+    }
+    Line(Ico.Download, "Download") {
+        Store.sheet = null
+        Files.download(a)
+    }
+    Line(Ico.More, "Message options") { Store.sheet = Sheet.Options(m) }
+}
+
+@Composable
+private fun EmojiPicker(title: String, close: () -> Unit, picked: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     val recent = remember { Emoji.recent }
     fun pick(emoji: String) {
         Emoji.used(emoji)
-        Store.react(m, emoji)
+        picked(emoji)
         Store.sheet = null
     }
     Column {
-        TopBar("Add reaction", close, close = true)
+        TopBar(title, close, close = true)
         Field(query, { query = it }, "Search emoji", Modifier.padding(14.dp, 10.dp), plain = true)
-        val groups = if (query.isBlank()) listOf("Recent" to recent) + Emoji.groups.map { g -> g.name to g.emoji.map { it[0] } } else listOf("" to Emoji.search(query))
+        val groups = if (query.isBlank()) listOf("Recent" to recent) +
+            Store.serversHereFirst.filter { it.emojis.isNotEmpty() }.map { s -> s.name to s.emojis.map { ":${it.name}:" } } +
+            listOf("Other servers" to Store.otherEmojis.map { ":${it.name}:" }).filter { it.second.isNotEmpty() } + Emoji.groups.map { g -> g.name to g.emoji.map { it[0] } } else listOf("" to Emoji.search(query))
         LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.height(400.dp).padding(horizontal = 10.dp)) {
             for ((name, list) in groups) {
                 if (name.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Bold(name, Modifier.padding(6.dp, 10.dp), 13, C.soft) }
                 items(list.size) { i ->
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).clickable { pick(list[i]) }, Alignment.Center) { Text(list[i], fontSize = 27.sp) }
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).clickable { pick(list[i]) }, Alignment.Center) { EmojiView(list[i], 27) }
                 }
             }
         }
@@ -470,11 +524,11 @@ private fun Members(id: String) {
 
 /** Changes a profile, bot or server picture. */
 @Composable
-fun ImageField(path: String, field: String, hasImage: Boolean, current: @Composable () -> Unit) {
+fun ImageField(path: String, field: String, hasImage: Boolean, what: String = "picture", width: Int = 256, height: Int = 256, current: @Composable () -> Unit) {
     val action = rememberAction()
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) action.run {
-            val uploaded = Api.upload(Files.square(uri))
+            val uploaded = Api.upload(Files.crop(uri, width, height))
             Api.raw("PATCH", path, obj(field to uploaded.id))
         }
     }
@@ -482,7 +536,7 @@ fun ImageField(path: String, field: String, hasImage: Boolean, current: @Composa
         current()
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SmallButton(if (action.busy) "Uploading" else "Change picture", enabled = !action.busy) {
+                SmallButton(if (action.busy) "Uploading" else if (hasImage || what == "picture") "Change $what" else "Add $what", enabled = !action.busy) {
                     pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
                 if (hasImage) SmallButton("Remove", enabled = !action.busy) { action.run { Api.raw("PATCH", path, obj(field to null)) } }

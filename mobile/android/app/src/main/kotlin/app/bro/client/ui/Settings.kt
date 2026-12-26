@@ -5,9 +5,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -21,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -33,6 +36,7 @@ import app.bro.client.Sound
 import app.bro.client.Sounds
 import app.bro.client.StorageInfo
 import app.bro.client.Store
+import app.bro.client.Updates
 import app.bro.client.User
 import app.bro.client.Voice
 import app.bro.client.attempt
@@ -81,6 +85,7 @@ fun SettingsScreen(close: () -> Unit) {
             }
         }
         Line(Ico.Leave, "Log out", danger = true) { Store.ask("Log out?", "You'll need your password to come back.", "Log out") { Store.logout() } }
+        if (Updates.available) Line(Ico.Download, "Check for updates") { Updates.checkNow() }
         Soft("Bro app ${BuildConfig.VERSION_NAME}", Modifier.padding(start = 6.dp), 13)
     }
 }
@@ -90,15 +95,19 @@ private fun ProfileSettings(me: User) {
     var displayName by remember { mutableStateOf(me.displayName) }
     var statusText by remember { mutableStateOf(me.statusText) }
     var bio by remember { mutableStateOf(me.bio) }
+    var pronouns by remember { mutableStateOf(me.pronouns) }
     val action = rememberAction()
     ImageField("me", "avatarFileId", me.avatarUrl != null) { Avatar(me, 76.dp) }
+    if (me.bannerUrl != null) RemoteImage(Store.media(me.bannerUrl), "Your banner", Modifier.fillMaxWidth().aspectRatio(3f).clip(RoundedCornerShape(12.dp)).background(C.field)) {}
+    ImageField("me", "bannerFileId", me.bannerUrl != null, "banner", 960, 320) {}
     Field(displayName, { displayName = it }, "Display name")
-    Field(statusText, { statusText = it }, "Status", hint = "What you're up to")
+    Field(pronouns, { pronouns = it }, "Pronouns", hint = "Such as they/them")
+    Field(statusText, { statusText = it }, "Status", hint = "What you're up to. It shows beside your picture.")
     Field(bio, { bio = it }, "About me", lines = 8)
     ErrorText(action.error)
     BigButton("Save profile", busy = action.busy, enabled = displayName.isNotBlank()) {
         action.run {
-            Api.raw("PATCH", "me", obj("displayName" to displayName, "statusText" to statusText, "bio" to bio))
+            Api.raw("PATCH", "me", obj("displayName" to displayName, "pronouns" to pronouns, "statusText" to statusText, "bio" to bio))
             Store.say("Profile saved")
         }
     }

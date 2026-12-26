@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -42,6 +45,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,6 +82,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import app.bro.client.Attachment
+import app.bro.client.CustomEmoji
 import app.bro.client.Embed
 import app.bro.client.Files
 import app.bro.client.Markdown
@@ -85,15 +91,18 @@ import app.bro.client.Pending
 import app.bro.client.Sheet
 import app.bro.client.Store
 import app.bro.client.formatBytes
-import kotlinx.coroutines.delay
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 
 // Text
 
 /** Turns parsed markdown into styled text. */
 private class Styler(val field: Color, val soft: Color, val accent: Color, val shown: Boolean, val show: () -> Unit) {
+    /** The custom emoji in what's been styled so far. */
+    val used = mutableMapOf<String, CustomEmoji>()
+
     fun style(parts: List<Markdown.Inline>): AnnotatedString = buildAnnotatedString { add(parts) }
 
     private fun AnnotatedString.Builder.add(parts: List<Markdown.Inline>) = parts.forEach { add(it) }
@@ -103,6 +112,13 @@ private class Styler(val field: Color, val soft: Color, val accent: Color, val s
             is Markdown.Inline.Text -> append(part.text)
             is Markdown.Inline.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = field, fontSize = 14.sp)) { append(part.text) }
             is Markdown.Inline.Link -> {
+                val file = Store.ownFile(part.url)
+                if (file != null) {
+                    // Opens with your own access, whoever sent the link.
+                    val pill = TextLinkStyles(SpanStyle(accent, fontWeight = FontWeight.SemiBold, background = C.go.copy(alpha = 0.14f)))
+                    withLink(LinkAnnotation.Url(Store.media(file.first) ?: part.url, pill)) { append(if (part.label == part.url) file.second else part.label) }
+                    return
+                }
                 val style = TextLinkStyles(SpanStyle(accent, textDecoration = TextDecoration.Underline))
                 val code = invitesIn(part.url).firstOrNull()
                 val link = if (code == null) LinkAnnotation.Url(part.url, style) else LinkAnnotation.Clickable("invite", style) { Store.sheet = Sheet.Join(code) }
@@ -119,6 +135,13 @@ private class Styler(val field: Color, val soft: Color, val accent: Color, val s
                     val length = style(part.inner).length.coerceIn(4, 24)
                     withLink(LinkAnnotation.Clickable("spoiler", TextLinkStyles(SpanStyle(soft))) { show() }) { append("\u2588".repeat(length)) }
                 }
+            is Markdown.Inline.Emoji -> {
+                val custom = Store.emoji(part.name)
+                if (custom == null) append(":${part.name}:") else {
+                    used[custom.id] = custom
+                    appendInlineContent(custom.id, ":${custom.name}:")
+                }
+            }
             is Markdown.Inline.Mention -> {
                 val name = part.name.lowercase()
                 val user = Store.users.values.find { it.username == name }
@@ -136,21 +159,29 @@ private class Styler(val field: Color, val soft: Color, val accent: Color, val s
 }
 
 @Composable
-fun MarkdownText(text: String, size: Int = 16) {
+fun MarkdownText(text: String, size: Int = 16, held: (() -> Unit)? = null) {
     var shown by remember { mutableStateOf(false) }
     val styler = Styler(C.field, C.soft, C.accentText, shown) { shown = true }
     val base = TextStyle(fontSize = size.sp, lineHeight = (size * 1.4f).sp)
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    @Composable
+    fun Rich(parts: List<Markdown.Inline>, style: TextStyle, modifier: Modifier = Modifier, emoji: Float = size.toFloat()) {
+        val styled = styler.style(parts)
+        Text(styled, modifier, style = style, inlineContent = inlineEmoji(styler.used, emoji))
+    }
+    Column(if (held == null) Modifier else Modifier.onHold(held), Arrangement.spacedBy(5.dp)) {
         for (block in remember(text) { Markdown.blocks(text) }) when (block) {
             is Markdown.Block.Jumbo -> Text(block.text, fontSize = 40.sp, lineHeight = 48.sp)
-            is Markdown.Block.Text -> Text(styler.style(block.text), style = base)
+            is Markdown.Block.Text -> {
+                val onlyEmoji = block.text.size <= 20 && block.text.all { (it is Markdown.Inline.Emoji && Store.emoji(it.name) != null) || (it is Markdown.Inline.Text && it.text.isBlank()) }
+                if (onlyEmoji) Rich(block.text, base.copy(lineHeight = 48.sp), emoji = 32f) else Rich(block.text, base)
+            }
             is Markdown.Block.Heading -> {
                 val big = listOf(24, 20, 17)[block.level - 1]
-                Text(styler.style(block.text), fontSize = big.sp, lineHeight = (big * 1.3f).sp, fontWeight = FontWeight.Bold)
+                Rich(block.text, TextStyle(fontSize = big.sp, lineHeight = (big * 1.3f).sp, fontWeight = FontWeight.Bold), emoji = big.toFloat())
             }
             is Markdown.Block.Quote -> Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.width(3.dp).fillMaxHeight().clip(CircleShape).background(C.soft.copy(alpha = 0.5f)))
-                Text(styler.style(block.text), style = base)
+                Rich(block.text, base)
             }
             is Markdown.Block.Code -> SelectionContainer {
                 Text(block.text, Modifier.clip(RoundedCornerShape(8.dp)).background(C.field).horizontalScroll(rememberScrollState()).padding(10.dp), style = Mono, softWrap = false)
@@ -159,11 +190,30 @@ fun MarkdownText(text: String, size: Int = 16) {
                 block.items.forEachIndexed { i, item ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (block.ordered) "${block.start + i}." else "•", color = C.soft, style = base)
-                        Text(styler.style(item), style = base)
+                        Rich(item, base)
                     }
                 }
             }
         }
+    }
+}
+
+/** Notices a long press before links do, since they'd otherwise keep it to themselves. */
+private fun Modifier.onHold(run: () -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+            do {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.find { it.id == down.id }
+            } while (change != null && change.pressed && (change.position - down.position).getDistance() < viewConfiguration.touchSlop)
+        }
+        if (ended != null) return@awaitEachGesture
+        run()
+        // Letting go shouldn't open the link.
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
     }
 }
 
@@ -183,16 +233,19 @@ fun AuthorName(m: Message, modifier: Modifier = Modifier) = Row(modifier, Arrang
 
 @Composable
 fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
+    if (m.system != null) return EventRow(m, modifier)
     val haptics = LocalHapticFeedback.current
+    val latest by rememberUpdatedState(m)
+    fun options() {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        Store.sheet = Sheet.Options(latest)
+    }
     val pinged = Store.me?.id in m.mentions
     Column(
         Modifier.fillMaxWidth().background(if (pinged) C.go.copy(alpha = 0.12f) else Color.Transparent).then(modifier)
             .combinedClickable(
                 interactionSource = null, indication = null, onLongClickLabel = "Message options",
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    Store.sheet = Sheet.Options(m)
-                },
+                onLongClick = ::options,
             ) {}
             .padding(14.dp, if (head) 10.dp else 2.dp, 14.dp, 2.dp),
     ) {
@@ -205,15 +258,41 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
                     Soft(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.createdAt)), size = 12)
                     if (m.pinned) Icon(Ico.Pin, "Pinned", Modifier.size(13.dp), tint = C.soft)
                 }
-                if (m.content.isNotEmpty()) MarkdownText(m.content)
+                m.forwarded?.let { from ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Ico.Forward, null, Modifier.size(13.dp), tint = C.soft)
+                        Soft("Forwarded from ${from.authorId?.let { Store.users[it]?.displayName } ?: from.name}", size = 13, lines = 1)
+                    }
+                }
+                // Links swallow long presses, so messages with one listen for them first.
+                if (m.content.isNotEmpty()) MarkdownText(m.content, held = if ("://" in m.content || '@' in m.content) ::options else null)
                 if (m.editedAt != null) Soft("edited", size = 11)
                 for (code in remember(m.content) { invitesIn(m.content) }) InviteCard(code)
-                m.attachments.forEach { AttachmentView(it) }
+                m.attachments.forEach { AttachmentView(it, m) }
                 m.embeds.forEach { EmbedCard(it) }
                 if (m.reactions.isNotEmpty()) Reactions(m)
             }
         }
     }
+}
+
+/** Something that happened, such as someone joining. */
+@Composable
+private fun EventRow(m: Message, modifier: Modifier) = Row(
+    modifier.fillMaxWidth().combinedClickable(
+        onLongClickLabel = "Message options", onLongClick = { Store.sheet = Sheet.Options(m) },
+    ) { if (m.system == "pin") m.replyTo?.let { Store.jumpTo = it.id } else Store.sheet = Sheet.Profile(m.authorId) }.padding(14.dp, 6.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Box(Modifier.width(40.dp), Alignment.Center) { Icon(if (m.system == "pin") Ico.Pin else Ico.Enter, null, Modifier.size(18.dp), tint = C.accentText) }
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(C.ink, fontWeight = FontWeight.SemiBold)) { append(Store.name(m.authorId)) }
+            append(" ${m.content}  ")
+            withStyle(SpanStyle(fontSize = 12.sp)) { append(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.createdAt))) }
+        },
+        Modifier.weight(1f), color = C.soft, fontSize = 15.sp,
+    )
 }
 
 @Composable
@@ -226,7 +305,7 @@ private fun Reply(m: Message) = Row(
     if (r == null) return@Row Text("Original message was deleted", color = C.soft, fontSize = 13.sp, fontStyle = FontStyle.Italic)
     val text = Markdown.plain(r.content).ifEmpty { if (r.hasAttachments) "Sent a file" else "Sent a message" }
     Bold(r.webhookName ?: Store.name(r.authorId), size = 13, color = C.soft)
-    Soft(text, size = 13, lines = 1)
+    EmojiText(text, color = C.soft, size = 13, lines = 1)
 }
 
 @Composable
@@ -241,7 +320,7 @@ private fun Reactions(m: Message) = FlowRow(Modifier.padding(top = 2.dp), Arrang
                 .padding(horizontal = 10.dp),
             Arrangement.spacedBy(5.dp), Alignment.CenterVertically,
         ) {
-            Text(r.emoji, fontSize = 16.sp)
+            EmojiView(r.emoji, 16)
             Text("${r.userIds.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -272,13 +351,18 @@ fun PendingRow(channelId: String, p: Pending) = Row(
 // Files
 
 @Composable
-private fun AttachmentView(a: Attachment) {
+private fun AttachmentView(a: Attachment, m: Message) {
+    val haptics = LocalHapticFeedback.current
+    fun hold() {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        Store.sheet = Sheet.File(a, m)
+    }
     // Reserves the right space before a picture loads, so the chat doesn't jump.
     val w = a.width ?: 0
     val h = a.height ?: 0
     val scale = if (w > 0 && h > 0) minOf(1f, 270f / w, 320f / h) else 0f
     val size = if (scale > 0) Modifier.size(maxOf(60f, w * scale).dp, maxOf(44f, h * scale).dp) else Modifier.size(260.dp, 180.dp)
-    val frame = size.clip(RoundedCornerShape(10.dp)).background(C.field).clickable(onClickLabel = "Open") { Store.viewer = a }
+    val frame = size.clip(RoundedCornerShape(10.dp)).background(C.field).combinedClickable(onClickLabel = "Open", onLongClickLabel = "File options", onLongClick = ::hold) { Store.viewer = a }
     when {
         a.isImage -> RemoteImage(Store.media(if (a.type == "image/gif") a.url else a.thumbUrl ?: a.url), a.name, frame) { failed ->
             if (failed) Soft(a.name, Modifier.padding(8.dp), 13)
@@ -289,7 +373,7 @@ private fun AttachmentView(a: Attachment) {
             image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             Box(Modifier.size(54.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), Alignment.Center) { Icon(Ico.Play, null, tint = Color.White) }
         }
-        else -> Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(10.dp)).background(C.field).padding(10.dp, 6.dp)) {
+        else -> Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(10.dp)).background(C.field).combinedClickable(interactionSource = null, indication = null, onLongClickLabel = "File options", onLongClick = ::hold) {}.padding(10.dp, 6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (a.isAudio) Ico.Speaker else Ico.File, null, tint = C.accentText)
                 Column(Modifier.weight(1f)) {

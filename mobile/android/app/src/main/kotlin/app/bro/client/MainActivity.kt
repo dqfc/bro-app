@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         Sounds.prepare()
         Socket.appChanged(active = true)
+        Updates.appOpened()
     }
 
     override fun onStop() {

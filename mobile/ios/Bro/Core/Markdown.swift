@@ -49,6 +49,19 @@ enum Markdown {
         (.mention, regex(#"(?<![\w@])@([a-z0-9_]{2,24})\b"#, [.caseInsensitive])),
     ]
 
+    private static let address = regex(#"https?://[^\s<>()\]]+"#)
+
+    /** The addresses in a message. */
+    static func links(_ text: String) -> [String] {
+        var out: [String] = []
+        for match in address.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let range = Range(match.range, in: text) else { continue }
+            let link = trimUrl(String(text[range]))
+            if !out.contains(link) { out.append(link) }
+        }
+        return out
+    }
+
     private static func trimUrl(_ url: String) -> String {
         // Leave trailing punctuation outside the link, but keep balanced brackets.
         let marks = CharacterSet(charactersIn: ".,!?;:'\"")

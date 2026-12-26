@@ -469,6 +469,7 @@ describe("profiles and emoji", () => {
     expect((await react(":big_wave:")).data.reactions).toEqual([{ emoji: ":big_wave:", userIds: [id(samWs)] }]);
     expect((await react(":nope:")).status).toBe(400);
     // People outside the server can use it too.
+    const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
     const kimWs = await new Client(kim).open();
     expect(kimWs.ready.emojis).toMatchObject([{ id: made.id, name: "big_wave" }]);
 

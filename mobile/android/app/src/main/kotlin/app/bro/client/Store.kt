@@ -1,17 +1,18 @@
 package app.bro.client
 
+import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.text.Collator
+import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.decodeFromJsonElement
-import java.text.Collator
-import java.util.UUID
 
 data class MessageList(val items: List<Message>, val hasBefore: Boolean, val hasAfter: Boolean)
 
@@ -42,7 +43,13 @@ sealed interface Sheet {
     data class Pins(val channelId: String) : Sheet
     data class Search(val channelId: String?) : Sheet
     data class Members(val id: String) : Sheet
+    data class File(val attachment: Attachment, val message: Message) : Sheet
+    data class Forward(val message: Message) : Sheet
+    data class Emoji(val channelId: String) : Sheet
 }
+
+/** A message that arrived somewhere you aren't looking. */
+data class Banner(val message: Message, val title: String, val text: String)
 
 /** Everything the app knows. Only touched on the main thread. */
 object Store {
@@ -58,6 +65,9 @@ object Store {
     var servers by mutableStateOf<List<Server>>(emptyList())
     var dms by mutableStateOf<List<Channel>>(emptyList())
     var friends by mutableStateOf<List<Friend>>(emptyList())
+
+    /** Every server's own emoji, because they can be used anywhere. */
+    var emojis by mutableStateOf<List<CustomEmoji>>(emptyList())
     var reads by mutableStateOf<Map<String, ReadState>>(emptyMap())
     var presence by mutableStateOf<Map<String, Presence>>(emptyMap())
     var myStatus by mutableStateOf(Local.load("status", Presence.Online))
@@ -93,6 +103,10 @@ object Store {
     var viewer by mutableStateOf<Attachment?>(null)
     var question by mutableStateOf<Question?>(null)
     var toast by mutableStateOf<Toast?>(null)
+    var banner by mutableStateOf<Banner?>(null)
+
+    /** An emoji picked for the message box. */
+    var pickedEmoji by mutableStateOf<String?>(null)
 
     /** Whether the app is on screen. */
     var active = false
@@ -149,6 +163,37 @@ object Store {
         else -> "${Session.server}$url?t=${escaped(fileTicket)}${if (download) "&download=1" else ""}"
     }
 
+    /** A link to share. It has no ticket, so it only opens for people who can see the file in Bro app. */
+    fun link(url: String): String = if (url.startsWith("/api/")) Session.server + url else url
+
+    /** Reads a link to a file on this Bro app, giving its path and name. */
+    fun ownFile(link: String): Pair<String, String>? {
+        if (!link.startsWith("${Session.server}/api/files/", ignoreCase = true)) return null
+        val path = link.drop(Session.server.length).takeWhile { it != '?' && it != '#' }
+        val parts = path.split("/").filter { it.isNotEmpty() }
+        return if (parts.size == 4) path to Uri.decode(parts[3]) else null
+    }
+
+    /** The open server's emoji win if two servers share a name. */
+    val serversHereFirst: List<Server> get() = servers.filter { it.id == serverId } + servers.filter { it.id != serverId }
+
+    /** Finds a server's own emoji. Takes the name with or without its colons. */
+    fun emoji(text: String): CustomEmoji? {
+        val name = text.trim(':').lowercase()
+        for (server in serversHereFirst) server.emojis.find { it.name == name }?.let { return it }
+        return emojis.find { it.name == name }
+    }
+
+    /** Emoji from servers you aren't in, which you can still use. */
+    val otherEmojis: List<CustomEmoji>
+        get() {
+            val seen = servers.flatMap { it.emojis }.map { it.name }.toMutableSet()
+            return emojis.filter { seen.add(it.name) }
+        }
+
+    /** The other person in a conversation between two. */
+    fun person(ch: Channel): User? = if (ch.type == ChannelType.Dm) others(ch).singleOrNull()?.let { users[it] } else null
+
     fun isWatching(channelId: String): Boolean = active && this.channelId == channelId
 
     // Moving around
@@ -157,6 +202,11 @@ object Store {
         val mine = Toast(text, bad)
         toast = mine
         later(4000) { if (toast === mine) toast = null }
+    }
+
+    fun announce(next: Banner) {
+        banner = next
+        later(5000) { if (banner === next) banner = null }
     }
 
     fun ask(title: String, text: String, action: String, run: suspend () -> Unit) {
@@ -175,6 +225,7 @@ object Store {
         this.channelId = channelId
         showFriends = false
         sheet = null
+        banner = null
         Alerts.clear(channelId)
     }
 
@@ -232,6 +283,7 @@ object Store {
         editing = null
         sheet = null
         viewer = null
+        banner = null
         closed()
         online = true
     }
@@ -323,7 +375,7 @@ object Store {
             }
             "user_update" -> {
                 val user: User = event.body()
-                users = users + (user.id to user)
+                users = users + (user.id to named(user))
                 if (user.id == me?.id) me = user
             }
             "server_upsert" -> {
@@ -348,16 +400,19 @@ object Store {
                 val dm: Channel = event.body()
                 dms = if (dms.any { it.id == dm.id }) dms.map { if (it.id == dm.id) dm else it } else listOf(dm) + dms
             }
+            "emojis" -> emojis = event.body()
             "friend_update" -> {
                 val friend: Friend = event.body()
                 val known = friends.find { it.userId == friend.userId }?.state
                 friends = friends.filter { it.userId != friend.userId } + friend
+                renamed(friend.userId)
                 if (friend.state == FriendState.Incoming && known == null) Alerts.friend(friend.userId, "Sent you a friend request")
                 if (friend.state == FriendState.Friend && known == FriendState.Outgoing) Alerts.friend(friend.userId, "Accepted your friend request")
             }
             "friend_remove" -> {
                 val gone: FriendRemoved = event.body()
                 friends = friends.filter { it.userId != gone.userId }
+                renamed(gone.userId)
             }
             "read" -> {
                 val read: ReadState = event.body()
@@ -405,13 +460,25 @@ object Store {
         if (channelId != null && channel(channelId) == null) closed()
     }
 
+    /** Someone as you see them, with your nickname for them if you've picked one. */
+    private fun named(user: User): User {
+        val real = user.realName ?: user.displayName
+        val nickname = friends.find { it.userId == user.id }?.nickname
+        return if (nickname.isNullOrEmpty()) user.copy(displayName = real, realName = null) else user.copy(displayName = nickname, realName = real)
+    }
+
+    private fun renamed(userId: String) {
+        users[userId]?.let { users = users + (userId to named(it)) }
+    }
+
     private fun ready(d: Ready) {
         connId = d.connId
         me = d.me
-        users = d.users.associateBy { it.id }
+        friends = d.friends
+        emojis = d.emojis
+        users = d.users.associate { it.id to named(it) }
         servers = d.servers
         dms = d.dms
-        friends = d.friends
         reads = d.reads.associateBy { it.channelId }
         presence = d.presence
         voice = d.voice
@@ -572,6 +639,16 @@ object Store {
 
     suspend fun addFriend(userId: String) {
         Api.raw("POST", "friends", obj("userId" to userId))
+    }
+
+    suspend fun nameFriend(userId: String, nickname: String) {
+        Api.raw("PATCH", "friends/$userId", obj("nickname" to nickname))
+    }
+
+    /** To a channel, or to a person you may not have a conversation with yet. */
+    suspend fun forward(m: Message, channelId: String?, userId: String?) {
+        val to = channelId ?: Api.call<Channel>("POST", "dms", obj("userIds" to listOf(userId))).id
+        Api.raw("POST", "channels/$to/messages", obj("forward" to obj("channelId" to m.channelId, "messageId" to m.id)))
     }
 
     suspend fun removeFriend(userId: String) {

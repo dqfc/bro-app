@@ -264,7 +264,7 @@ private fun DmRow(channel: Channel) {
         Avatar(first, 40.dp, presence = others.size == 1)
         Column(Modifier.weight(1f)) {
             Text(Store.title(channel), fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (note.isNotEmpty()) Soft(note, size = 13, lines = 1)
+            if (note.isNotEmpty()) EmojiText(note, color = C.soft, size = 13, lines = 1)
         }
         Badge(Store.mentions(channel))
     }
@@ -302,7 +302,7 @@ private fun MeBar() {
                 }
                 Column {
                     Bold(me.displayName)
-                    Soft(me.statusText.ifEmpty { Store.myStatus.label }, size = 13, lines = 1)
+                    EmojiText(me.statusText.ifEmpty { Store.myStatus.label }, color = C.soft, size = 13, lines = 1)
                 }
                 Spacer(Modifier.width(4.dp))
             }

@@ -89,13 +89,19 @@ object Alerts {
     fun incoming(m: Message) {
         val me = Store.me ?: return
         val ch = Store.channel(m.channelId) ?: return
-        if (Store.isWatching(ch.id) || Store.myStatus == Presence.Dnd) return
-        if (ch.type != ChannelType.Dm && me.id !in m.mentions) return
-        // In the background, the notification makes the sound.
-        if (Store.active) return Sounds.play(Sound.Message)
+        if (m.system != null || Store.isWatching(ch.id) || Store.myStatus == Presence.Dnd) return
+        val forMe = ch.type == ChannelType.Dm || me.id in m.mentions
         val from = m.webhook?.name ?: Store.name(m.authorId)
         val body = Markdown.plain(m.content).take(180).ifEmpty { if (m.attachments.isEmpty()) "Sent a message" else "Sent a file" }
-        show(if (ch.type == ChannelType.Dm) from else "$from in #${ch.name}", body, ch.id)
+        val title = if (ch.type == ChannelType.Dm) from else "$from in #${ch.name}"
+        if (Store.active) {
+            // Anything new gets a banner while you're here. Only messages for you make a sound.
+            if (forMe) Sounds.play(Sound.Message)
+            Store.announce(Banner(m, title, body))
+        } else if (forMe) {
+            // The notification makes the sound.
+            show(title, body, ch.id)
+        }
     }
 
     fun friend(userId: String, what: String) {

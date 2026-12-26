@@ -51,7 +51,14 @@ data class User(
     val isBot: Boolean = false,
     val botOwnerId: String? = null,
     val commands: List<BotCommand> = emptyList(),
+    val bannerUrl: String? = null,
+    val pronouns: String = "",
+    /** Their own name, when displayName is your nickname for them. Only set by this app. */
+    val realName: String? = null,
 )
+
+@Serializable
+data class CustomEmoji(val id: String, val name: String, val url: String)
 
 @Serializable
 data class EmbedField(val name: String, val value: String, val inline: Boolean? = null)
@@ -102,6 +109,7 @@ data class Server(
     val ownerId: String,
     val channels: List<Channel>,
     val members: List<Member>,
+    val emojis: List<CustomEmoji> = emptyList(),
 )
 
 @Serializable
@@ -153,7 +161,13 @@ data class Message(
     val embeds: List<Embed> = emptyList(),
     val webhook: WebhookAuthor? = null,
     val nonce: String? = null,
+    /** Set when this is something that happened, such as "join" or "pin". */
+    val system: String? = null,
+    val forwarded: ForwardedFrom? = null,
 )
+
+@Serializable
+data class ForwardedFrom(val authorId: String? = null, val name: String)
 
 @Serializable
 data class VoiceState(
@@ -197,7 +211,7 @@ enum class FriendState {
 }
 
 @Serializable
-data class Friend(val userId: String, val state: FriendState)
+data class Friend(val userId: String, val state: FriendState, val nickname: String? = null)
 
 @Serializable
 data class Ready(
@@ -207,6 +221,7 @@ data class Ready(
     val servers: List<Server>,
     val dms: List<Channel>,
     val friends: List<Friend> = emptyList(),
+    val emojis: List<CustomEmoji> = emptyList(),
     val reads: List<ReadState>,
     val presence: Map<String, Presence>,
     val voice: List<VoiceState>,

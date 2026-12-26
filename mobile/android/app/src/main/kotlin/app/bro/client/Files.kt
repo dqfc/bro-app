@@ -143,22 +143,39 @@ object Files {
         return image
     }
 
-    /** Cuts a profile picture to a small square. Animated GIFs are left alone so they keep moving. */
-    suspend fun square(uri: Uri): PickedFile {
+    /** Cuts a picture to fill a shape. Animated GIFs are left alone so they keep moving. */
+    suspend fun crop(uri: Uri, width: Int, height: Int): PickedFile {
         val picked = prepare(uri)
         if (picked.type == "image/gif") return picked
         return withContext(Dispatchers.IO) {
-            val image = picture(picked.file, 512) ?: throw ApiError(0, "Couldn't read that picture")
-            val side = minOf(image.width, image.height)
-            val left = (image.width - side) / 2
-            val top = (image.height - side) / 2
-            val out = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
-            Canvas(out).drawBitmap(image, Rect(left, top, left + side, top + side), Rect(0, 0, 256, 256), Paint(Paint.FILTER_BITMAP_FLAG))
-            // PNG keeps see-through pictures see-through.
-            val file = temporary("picture.png")
-            file.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            PickedFile(file, "picture.png", "image/png", 256, 256)
+            val image = picture(picked.file, max(width, height) * 2) ?: throw ApiError(0, "Couldn't read that picture")
+            val scale = minOf(image.width.toFloat() / width, image.height.toFloat() / height)
+            val w = (width * scale).toInt()
+            val h = (height * scale).toInt()
+            val left = (image.width - w) / 2
+            val top = (image.height - h) / 2
+            val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            Canvas(out).drawBitmap(image, Rect(left, top, left + w, top + h), Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+            png(out)
         }
+    }
+
+    /** Shrinks a picture to emoji size. */
+    suspend fun emoji(uri: Uri): PickedFile {
+        val picked = prepare(uri)
+        if (picked.type == "image/gif") return picked
+        return withContext(Dispatchers.IO) {
+            val image = picture(picked.file, 256) ?: throw ApiError(0, "Couldn't read that picture")
+            val scale = minOf(1f, 128f / max(image.width, image.height))
+            png(Bitmap.createScaledBitmap(image, max(1, (image.width * scale).toInt()), max(1, (image.height * scale).toInt()), true))
+        }
+    }
+
+    /** PNG keeps see-through pictures see-through. */
+    private fun png(image: Bitmap): PickedFile {
+        val file = temporary("picture.png")
+        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return PickedFile(file, "picture.png", "image/png", image.width, image.height, image)
     }
 
     /** Saves a file to the phone's Downloads folder. */
