@@ -33,7 +33,7 @@ try:
     back()
     tap("https://example.com/a/fairly/long/link", hold=True); shot("link-options"); find("Copy link"); find("Pin message"); tap("Forward"); shot("forward"); back()
     tap("trail map.pdf", hold=True); shot("file-options"); find("Copy file link"); back()
-    tap("Priya", last=True); shot("profile"); tap("Friends", last=True); time.sleep(1); shot("mutual-friends"); tap("Servers", last=True); shot("mutual-servers"); back()
+    tap("Priya"); shot("profile"); tap("Friends", last=True); time.sleep(1); shot("mutual-friends"); tap("Servers", last=True); shot("mutual-servers"); back()
     tap("Add files"); tap("Emoji"); shot("emoji"); back()
     adb("shell", "input", "keyevent", "4"); time.sleep(1); subprocess.run(["node", ".github/smoke/say.mjs", "Are you coming? @olive :bro:"]); time.sleep(1.2); shot("banner"); time.sleep(5)
     tap("general")
