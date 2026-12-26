@@ -70,3 +70,16 @@ export async function hmac(secret: string, text: string): Promise<string> {
   ]);
   return b64url(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
 }
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The https address to send someone to if they arrived over http, or null.
+ * Browsers block calls and other features on pages that aren't encrypted.
+ */
+export function secureUrl(address: string): string | null {
+  const url = new URL(address);
+  if (url.protocol !== "http:" || LOCAL.has(url.hostname)) return null;
+  url.protocol = "https:";
+  return url.href;
+}

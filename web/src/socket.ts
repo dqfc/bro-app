@@ -329,7 +329,7 @@ export async function sendMessage(
   replyTo: number | null,
 ) {
   if (get().messages[channelId]?.hasAfter) void loadLatest(channelId);
-  const nonce = crypto.randomUUID();
+  const nonce = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   updatePending(channelId, (list) => [
     ...list,
     { nonce, content, attachments, replyTo, createdAt: Date.now(), error: null },

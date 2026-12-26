@@ -1,6 +1,6 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
-import { HttpError, json } from "./util";
+import { HttpError, json, secureUrl } from "./util";
 import { e2Get, e2Put, fileHeaders, freeimagePut, hasE2 } from "./storage";
 
 export { Hub } from "./hub";
@@ -18,6 +18,8 @@ const CORS: Record<string, string> = {
 export default {
   async fetch(request, env): Promise<Response> {
     const url = new URL(request.url);
+    const secure = secureUrl(request.url);
+    if (secure) return Response.redirect(secure, 308);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 

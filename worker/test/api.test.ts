@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Channel, Message, ReadyPayload, Server, ServerEvent, User } from "../../shared/protocol";
+import { secureUrl } from "../src/util";
 
 const BASE = "http://127.0.0.1:8799";
 
@@ -399,5 +400,13 @@ describe("removing people", () => {
     await call("PATCH", `admin/users/${id(samWs)}`, { disabled: true }, owner);
     expect((await call("GET", "ice", undefined, sam)).status).toBe(401);
     expect((await call("POST", "auth/login", { username: "sam", password: "a whole new one" })).status).toBe(403);
+  });
+});
+
+describe("encryption", () => {
+  it("sends http to https, except when developing", () => {
+    expect(secureUrl("http://bro.example/app/?a=1")).toBe("https://bro.example/app/?a=1");
+    expect(secureUrl("https://bro.example/app/")).toBeNull();
+    expect(secureUrl("http://127.0.0.1:8787/app/")).toBeNull();
   });
 });
