@@ -79,6 +79,8 @@ dependencies {
     implementation "androidx.compose.foundation:foundation"
     implementation "androidx.compose.material3:material3"
     implementation "androidx.activity:activity-compose:1.13.1"
+    // Something else brings in a version too old for asking permissions.
+    implementation "androidx.fragment:fragment:1.8.9"
     implementation "androidx.core:core-ktx:1.20.0"
     implementation "androidx.core:core-splashscreen:1.2.0"
     implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0"
