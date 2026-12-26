@@ -1,0 +1,252 @@
+package app.bro.client
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.jsonPrimitive
+
+// These match shared/protocol.ts.
+
+object Limits {
+    const val UPLOAD_BYTES = 50L * 1024 * 1024
+    const val MESSAGE_LENGTH = 4000
+    const val ATTACHMENTS = 10
+    val imageHostTypes = setOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp")
+}
+
+/** In order of how much they can do. */
+@Serializable
+enum class Role(val label: String) {
+    @SerialName("member") Member("Member"),
+    @SerialName("admin") Admin("Admin"),
+    @SerialName("owner") Owner("Owner");
+
+    val key get() = name.lowercase()
+}
+
+@Serializable
+enum class Presence(val label: String) {
+    @SerialName("online") Online("Online"),
+    @SerialName("idle") Idle("Away"),
+    @SerialName("dnd") Dnd("Do not disturb"),
+    @SerialName("offline") Offline("Offline");
+
+    val key get() = name.lowercase()
+}
+
+@Serializable
+data class BotCommand(val name: String, val description: String = "", val usage: String = "")
+
+@Serializable
+data class User(
+    val id: String,
+    val username: String,
+    val displayName: String,
+    val avatarUrl: String? = null,
+    val bio: String = "",
+    val statusText: String = "",
+    val isAppOwner: Boolean = false,
+    val disabled: Boolean = false,
+    val isBot: Boolean = false,
+    val botOwnerId: String? = null,
+    val commands: List<BotCommand> = emptyList(),
+)
+
+@Serializable
+data class EmbedField(val name: String, val value: String, val inline: Boolean? = null)
+
+@Serializable
+data class Embed(
+    val title: String? = null,
+    val description: String? = null,
+    val url: String? = null,
+    val color: String? = null,
+    val imageUrl: String? = null,
+    val footer: String? = null,
+    val fields: List<EmbedField>? = null,
+)
+
+@Serializable
+data class Webhook(val id: String, val channelId: String, val name: String, val avatarUrl: String? = null, val path: String)
+
+@Serializable
+enum class ChannelType {
+    @SerialName("text") Text,
+    @SerialName("voice") Voice,
+    @SerialName("dm") Dm;
+
+    val key get() = name.lowercase()
+}
+
+@Serializable
+data class Channel(
+    val id: String,
+    val serverId: String? = null,
+    val type: ChannelType,
+    val name: String = "",
+    val topic: String = "",
+    val position: Int = 0,
+    val lastMessageId: Long = 0,
+    val memberIds: List<String>? = null,
+)
+
+@Serializable
+data class Member(val userId: String, val role: Role)
+
+@Serializable
+data class Server(
+    val id: String,
+    val name: String,
+    val iconUrl: String? = null,
+    val ownerId: String,
+    val channels: List<Channel>,
+    val members: List<Member>,
+)
+
+@Serializable
+data class Attachment(
+    val id: String,
+    val name: String,
+    val type: String,
+    val size: Long = 0,
+    val width: Int? = null,
+    val height: Int? = null,
+    val url: String,
+    val thumbUrl: String? = null,
+) {
+    val isImage get() = type.startsWith("image/") && !type.startsWith("image/svg")
+    val isVideo get() = type.startsWith("video/")
+    val isAudio get() = type.startsWith("audio/")
+}
+
+@Serializable
+data class Reaction(val emoji: String, val userIds: List<String>)
+
+@Serializable
+data class ReplyPreview(
+    val id: Long,
+    val authorId: String,
+    val webhookName: String? = null,
+    val content: String = "",
+    val hasAttachments: Boolean = false,
+)
+
+@Serializable
+data class WebhookAuthor(val name: String, val avatarUrl: String? = null)
+
+@Serializable
+data class Message(
+    val id: Long,
+    val channelId: String,
+    val authorId: String,
+    val content: String = "",
+    val createdAt: Long,
+    val editedAt: Long? = null,
+    val pinned: Boolean = false,
+    val replyTo: ReplyPreview? = null,
+    val replyDeleted: Boolean = false,
+    val attachments: List<Attachment> = emptyList(),
+    val reactions: List<Reaction> = emptyList(),
+    val mentions: List<String> = emptyList(),
+    val mentionsEveryone: Boolean = false,
+    val embeds: List<Embed> = emptyList(),
+    val webhook: WebhookAuthor? = null,
+    val nonce: String? = null,
+)
+
+@Serializable
+data class VoiceState(
+    val connId: String,
+    val userId: String,
+    val channelId: String,
+    val muted: Boolean = false,
+    val deafened: Boolean = false,
+    val camera: Boolean = false,
+    val screen: Boolean = false,
+)
+
+@Serializable
+data class ReadState(val channelId: String, val lastReadId: Long = 0, val mentionCount: Int = 0)
+
+@Serializable
+data class Invite(
+    val code: String,
+    val creatorId: String,
+    val expiresAt: Long? = null,
+    val maxUses: Int? = null,
+    val uses: Int = 0,
+)
+
+@Serializable
+enum class FriendState {
+    @SerialName("friend") Friend,
+    @SerialName("incoming") Incoming,
+    @SerialName("outgoing") Outgoing,
+}
+
+@Serializable
+data class Friend(val userId: String, val state: FriendState)
+
+@Serializable
+data class Ready(
+    val connId: String,
+    val me: User,
+    val users: List<User>,
+    val servers: List<Server>,
+    val dms: List<Channel>,
+    val friends: List<Friend> = emptyList(),
+    val reads: List<ReadState>,
+    val presence: Map<String, Presence>,
+    val voice: List<VoiceState>,
+    val fileTicket: String,
+    val email: String? = null,
+    val emailEnabled: Boolean = false,
+)
+
+@Serializable
+data class StorageInfo(
+    val usedBytes: Double,
+    val limitBytes: Double,
+    val fileCount: Int,
+    val imageHostCount: Int,
+    val cleanupDays: Int,
+    val cleanupMinMb: Int,
+)
+
+@Serializable
+data class MessagePage(val messages: List<Message>, val hasBefore: Boolean, val hasAfter: Boolean)
+
+// Calls
+
+@Serializable
+enum class MediaKind {
+    @SerialName("mic") Mic,
+    @SerialName("camera") Camera,
+    @SerialName("screen") Screen;
+
+    val key get() = name.lowercase()
+}
+
+@Serializable
+data class SignalDescription(val type: String, val sdp: String? = null)
+
+@Serializable
+data class SignalCandidate(val candidate: String? = null, val sdpMid: String? = null, val sdpMLineIndex: Int? = null)
+
+@Serializable
+data class SignalData(
+    val description: SignalDescription? = null,
+    val candidate: SignalCandidate? = null,
+    val streams: Map<String, MediaKind>? = null,
+)
+
+@Serializable
+data class IceServer(val urls: JsonElement, val username: String? = null, val credential: String? = null) {
+    /** Either one address or a list of them. */
+    val all: List<String>
+        get() = (urls as? JsonArray)?.map { it.jsonPrimitive.content } ?: listOf(urls.jsonPrimitive.content)
+}
+
+@Serializable
+data class IceReply(val iceServers: List<IceServer>)

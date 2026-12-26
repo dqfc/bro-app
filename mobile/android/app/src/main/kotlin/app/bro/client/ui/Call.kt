@@ -1,0 +1,294 @@
+package app.bro.client.ui
+
+import android.content.Context
+import android.graphics.SurfaceTexture
+import android.view.TextureView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import app.bro.client.CallAudio
+import app.bro.client.Channel
+import app.bro.client.Ringing
+import app.bro.client.Store
+import app.bro.client.Voice
+import app.bro.client.VoiceState
+import app.bro.client.onMain
+import org.webrtc.EglBase
+import org.webrtc.EglRenderer
+import org.webrtc.GlRectDrawer
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
+import org.webrtc.VideoTrack
+import java.util.concurrent.CountDownLatch
+
+private data class Tile(val v: VoiceState, val screen: Boolean) {
+    val id = if (screen) "${v.connId}-screen" else v.connId
+}
+
+@Composable
+fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
+    var focus by remember { mutableStateOf<String?>(null) }
+    val inCall = Voice.channelId == channel.id
+    val tiles = Store.voice.filter { it.channelId == channel.id }.flatMap { listOfNotNull(if (it.screen) Tile(it, true) else null, Tile(it, false)) }
+    val focused = if (inCall) tiles.find { it.id == focus } else null
+
+    if (inCall && tiles.any { it.screen || it.v.camera }) {
+        val view = LocalView.current
+        DisposableEffect(Unit) {
+            view.keepScreenOn = true
+            onDispose { view.keepScreenOn = false }
+        }
+    }
+
+    Column(
+        modifier.fillMaxWidth().then(if (full) Modifier else Modifier.height(if (focused == null) 236.dp else 390.dp)).background(C.rail).padding(12.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally,
+    ) {
+        when {
+            tiles.isEmpty() -> Empty(Ico.Phone, "Nobody's here yet", "Join, and anyone in the server can hop in with you.", Modifier.weight(1f))
+            focused != null -> {
+                TileView(focused, true, Modifier.weight(1f).fillMaxWidth(), big = true) { focus = null }
+                val rest = tiles.filter { it.id != focused.id }
+                if (rest.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                    for (t in rest) TileView(t, true, Modifier.size(130.dp, 90.dp)) { focus = t.id }
+                }
+            }
+            else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                // As many across as fit.
+                val across = if (full && tiles.size <= 2 && maxWidth < 600.dp) 1 else (maxWidth / 170.dp).toInt().coerceIn(1, tiles.size.coerceAtLeast(1))
+                val height: Dp = if (!full) 122.dp else if (across == 1) minOf(260.dp, (maxHeight - 10.dp) / 2) else 160.dp
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                    for (row in tiles.chunked(across)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for (t in row) TileView(t, inCall, Modifier.weight(1f).height(height)) { focus = t.id }
+                        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        if (inCall) Controls()
+        else BigButton(if (Voice.joining) "Joining" else "Join call", Modifier.widthIn(max = 280.dp), busy = Voice.joining) { Voice.join(channel.id) }
+    }
+}
+
+@Composable
+private fun TileView(t: Tile, live: Boolean, modifier: Modifier, big: Boolean = false, click: () -> Unit) {
+    val isMe = t.v.connId == Store.connId
+    val media = Voice.remote[t.v.connId]
+    val track = when {
+        !live -> null
+        isMe -> if (t.screen) null else Voice.localCamera
+        t.screen -> media?.screen
+        else -> if (t.v.camera) media?.camera else null
+    }
+    val user = Store.users[t.v.userId]
+    val name = (user?.displayName ?: "Unknown") + if (isMe) " (you)" else ""
+    val speaking = !t.screen && t.v.connId in Voice.speaking
+    Box(
+        modifier.clip(RoundedCornerShape(14.dp)).background(C.field).border(if (speaking) 3.dp else 0.dp, if (speaking) C.go else Color.Transparent, RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = if (big) "Back to everyone" else "Focus on $name", onClick = click),
+        Alignment.Center,
+    ) {
+        when {
+            track != null -> VideoView(track, fill = !t.screen && !big, mirror = isMe && Voice.frontCamera)
+            t.screen -> Soft(if (isMe) "You're sharing your screen" else if (live) "Loading screen" else "Join to watch", Modifier.padding(8.dp), 13)
+            else -> Avatar(user, if (big) 110.dp else 60.dp)
+        }
+        Row(
+            Modifier.align(Alignment.BottomStart).padding(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).padding(8.dp, 4.dp),
+            Arrangement.spacedBy(5.dp), Alignment.CenterVertically,
+        ) {
+            if (t.v.deafened) Icon(Ico.HeadphonesOff, "Deafened", Modifier.size(13.dp), tint = Color.White)
+            else if (t.v.muted && !t.screen) Icon(Ico.MicOff, "Muted", Modifier.size(13.dp), tint = Color.White)
+            Text(if (t.screen) "$name: screen" else name, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (live && !isMe && Voice.connected[t.v.connId] != true) Text("connecting", color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, fontStyle = FontStyle.Italic)
+        }
+    }
+}
+
+@Composable
+private fun Controls() {
+    val silent = Voice.muted || Voice.deafened
+    var outputs by remember { mutableStateOf(false) }
+    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+        Control(if (silent) Ico.MicOff else Ico.Mic, if (silent) "Unmute" else "Mute", silent) { Voice.toggleMute() }
+        Control(if (Voice.deafened) Ico.HeadphonesOff else Ico.Headphones, if (Voice.deafened) "Undeafen" else "Deafen", Voice.deafened) { Voice.toggleDeafen() }
+        Control(if (Voice.cameraOn) Ico.Video else Ico.VideoOff, if (Voice.cameraOn) "Turn camera off" else "Turn camera on", Voice.cameraOn) { Voice.toggleCamera() }
+        if (Voice.cameraOn) Control(Ico.Flip, "Switch camera", false) { Voice.flipCamera() }
+        Control(if (Voice.screenOn) Ico.ScreenOff else Ico.Screen, if (Voice.screenOn) "Stop sharing" else "Share your screen", Voice.screenOn) { Voice.toggleScreen() }
+        Box {
+            Control(outputIcon(CallAudio.output), "Sound comes from: ${CallAudio.output.label}", false) { outputs = true }
+            Menu(outputs, { outputs = false }, CallAudio.choices.map { o ->
+                MenuItem(if (o == CallAudio.output) Ico.Check else outputIcon(o), o.label) { CallAudio.choose(o) }
+            })
+        }
+        Box(Modifier.width(60.dp).height(48.dp).clip(CircleShape).background(C.danger).clickable { Voice.leave() }, Alignment.Center) {
+            Icon(Ico.HangUp, "Leave call", Modifier.size(22.dp), tint = Color.White)
+        }
+    }
+}
+
+private fun outputIcon(output: CallAudio.Output): ImageVector = when (output) {
+    CallAudio.Output.Speaker -> Ico.Speaker
+    CallAudio.Output.Earpiece -> Ico.Smartphone
+    CallAudio.Output.Wired -> Ico.Headphones
+    CallAudio.Output.Bluetooth -> Ico.Bluetooth
+}
+
+@Composable
+private fun Control(icon: ImageVector, label: String, lit: Boolean, run: () -> Unit) =
+    IconButton(icon, label, tint = if (lit) C.goInk else C.ink, back = if (lit) C.go else C.field, size = 48.dp, run = run)
+
+// Video
+
+/** Draws a video track. Unlike a SurfaceView, it can be clipped, scrolled and drawn over. */
+private class VideoTexture(context: Context) : TextureView(context), VideoSink, TextureView.SurfaceTextureListener {
+    private val renderer = EglRenderer("tile")
+    private var ratio = 0f
+    var track: VideoTrack? = null
+        set(value) {
+            if (field === value) return
+            // It may already be gone if the call ended.
+            runCatching { field?.removeSink(this) }
+            field = value
+            runCatching { value?.addSink(this) }
+        }
+    var mirror = false
+        set(value) {
+            field = value
+            renderer.setMirror(value)
+        }
+
+    /** Told the shape of the video whenever it changes. */
+    var onRatio: (Float) -> Unit = {}
+
+    init {
+        renderer.init(Voice.egl.eglBaseContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        surfaceTextureListener = this
+    }
+
+    override fun onFrame(frame: VideoFrame) {
+        renderer.onFrame(frame)
+        val now = frame.rotatedWidth.toFloat() / frame.rotatedHeight
+        if (now != ratio) {
+            ratio = now
+            onMain { onRatio(now) }
+        }
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        if (bottom > top) renderer.setLayoutAspectRatio((right - left).toFloat() / (bottom - top))
+    }
+
+    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) = renderer.createEglSurface(texture)
+    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {}
+    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
+    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+        // Android frees it as soon as this returns, so drawing has to have stopped.
+        val done = CountDownLatch(1)
+        renderer.releaseEglSurface { done.countDown() }
+        done.await()
+        return true
+    }
+
+    fun release() {
+        track = null
+        renderer.release()
+    }
+}
+
+@Composable
+private fun VideoView(track: VideoTrack, fill: Boolean, mirror: Boolean) {
+    var ratio by remember { mutableFloatStateOf(0f) }
+    BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
+        val shape = when {
+            fill || ratio == 0f -> Modifier.fillMaxSize()
+            ratio > maxWidth / maxHeight -> Modifier.fillMaxWidth().aspectRatio(ratio)
+            else -> Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)
+        }
+        AndroidView(
+            factory = { VideoTexture(it) },
+            modifier = shape,
+            onRelease = { it.release() },
+            update = {
+                it.onRatio = { now -> ratio = now }
+                it.mirror = mirror
+                it.track = track
+            },
+        )
+    }
+}
+
+@Composable
+fun IncomingCall(modifier: Modifier) {
+    val ring = Store.ringing
+    var last by remember { mutableStateOf<Ringing?>(null) }
+    if (ring != null) last = ring
+    AnimatedVisibility(ring != null, modifier.padding(10.dp), enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
+        val shown = last ?: return@AnimatedVisibility
+        val channel = Store.channel(shown.channelId) ?: return@AnimatedVisibility
+        Row(
+            Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.field).border(1.dp, C.line, RoundedCornerShape(22.dp)).padding(14.dp),
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            Avatar(Store.users[shown.fromUserId], 48.dp)
+            Column(Modifier.weight(1f)) {
+                Bold(Store.name(shown.fromUserId))
+                Soft(if ((channel.memberIds?.size ?: 0) > 2) "Calling ${Store.title(channel)}" else "Is calling you", size = 13, lines = 1)
+            }
+            IconButton(Ico.HangUp, "Decline", tint = Color.White, back = C.danger, size = 50.dp) { Store.stopRinging() }
+            IconButton(Ico.Phone, "Answer", tint = C.goInk, back = C.go, size = 50.dp) {
+                Store.open(shown.channelId)
+                Voice.join(shown.channelId)
+            }
+        }
+    }
+}

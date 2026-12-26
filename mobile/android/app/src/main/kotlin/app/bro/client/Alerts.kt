@@ -1,0 +1,110 @@
+package app.bro.client
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.net.toUri
+
+/** Notifications the app shows itself, which works while it's running. */
+object Alerts {
+    const val MESSAGES = "messages"
+    const val RINGING = "ringing"
+    const val CALLS = "calls"
+    private const val MESSAGE_ID = 10
+    private const val RING_ID = 11
+    private val manager get() = App.context.getSystemService(NotificationManager::class.java)
+
+    fun setUp() {
+        manager.createNotificationChannels(listOf(
+            NotificationChannel(MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(
+                    "android.resource://${App.context.packageName}/${R.raw.message}".toUri(),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build(),
+                )
+            },
+            // The app plays the ringtone itself, so it can loop and stop.
+            NotificationChannel(RINGING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 700, 600, 700, 600, 700)
+            },
+            NotificationChannel(CALLS, "Calls in progress", NotificationManager.IMPORTANCE_LOW),
+        ))
+    }
+
+    fun openIntent(context: Context, channelId: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("channelId", channelId)
+        return PendingIntent.getActivity(context, channelId.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    suspend fun ask(): Boolean {
+        if (Build.VERSION.SDK_INT >= 33) Permits.ask(Manifest.permission.POST_NOTIFICATIONS)
+        return manager.areNotificationsEnabled()
+    }
+
+    private fun show(title: String, body: String, channelId: String) {
+        if (!Store.prefs.notifications) return
+        manager.notify(
+            channelId, MESSAGE_ID,
+            NotificationCompat.Builder(App.context, MESSAGES)
+                .setSmallIcon(R.drawable.ic_message)
+                .setColor(0xFF25D366.toInt())
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(openIntent(App.context, channelId))
+                .setAutoCancel(true)
+                .setSilent(!Store.prefs.sounds)
+                .build(),
+        )
+    }
+
+    fun clear(channelId: String) = manager.cancel(channelId, MESSAGE_ID)
+
+    fun ring(from: String, channelId: String) {
+        if (!Store.prefs.notifications) return
+        manager.notify(
+            RING_ID,
+            NotificationCompat.Builder(App.context, RINGING)
+                .setSmallIcon(R.drawable.ic_call)
+                .setColor(0xFF25D366.toInt())
+                .setContentTitle(from)
+                .setContentText("Is calling you")
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setContentIntent(openIntent(App.context, channelId))
+                .setTimeoutAfter(45_000)
+                .setAutoCancel(true)
+                .build(),
+        )
+    }
+
+    fun stopRing() = manager.cancel(RING_ID)
+
+    fun incoming(m: Message) {
+        val me = Store.me ?: return
+        val ch = Store.channel(m.channelId) ?: return
+        if (Store.isWatching(ch.id) || Store.myStatus == Presence.Dnd) return
+        if (ch.type != ChannelType.Dm && me.id !in m.mentions) return
+        // In the background, the notification makes the sound.
+        if (Store.active) return Sounds.play(Sound.Message)
+        val from = m.webhook?.name ?: Store.name(m.authorId)
+        val body = Markdown.plain(m.content).take(180).ifEmpty { if (m.attachments.isEmpty()) "Sent a message" else "Sent a file" }
+        show(if (ch.type == ChannelType.Dm) from else "$from in #${ch.name}", body, ch.id)
+    }
+
+    fun friend(userId: String, what: String) {
+        if (Store.myStatus == Presence.Dnd) return
+        if (Store.active) {
+            Sounds.play(Sound.Message)
+            Store.say("${Store.name(userId)} ${what.replaceFirstChar { it.lowercase() }}")
+        } else {
+            show(Store.name(userId), what, "")
+        }
+    }
+}
