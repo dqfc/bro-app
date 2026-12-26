@@ -21,7 +21,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init());
 
     #[cfg(target_os = "linux")]
-    let builder = builder.plugin(tauri_plugin_webrtc::init());
+    let builder = builder
+        .plugin(start_media())
+        .plugin(tauri_plugin_webrtc::init());
 
     builder
         .setup(|app| {
@@ -50,6 +52,17 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("Bro app couldn't start");
+}
+
+/// The calling plugin asks WebKitGTK which video formats it can encode as soon
+/// as a page loads. In 2.50, which Debian 12 and Ubuntu 22.04 have, that crashes
+/// the page unless GStreamer is already running, and this question starts it.
+/// Has to be added before the calling plugin, so its script runs first.
+#[cfg(target_os = "linux")]
+fn start_media() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::new("start-media")
+        .js_init_script_on_all_frames("document.createElement('video').canPlayType('video/mp4');")
+        .build()
 }
 
 /// WebKitGTK keeps the microphone and camera off unless the app opts in.

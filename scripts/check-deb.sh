@@ -7,7 +7,7 @@ deb=$1
 export SHOT=$2
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq --no-install-recommends "$deb" xvfb dbus imagemagick x11-apps procps >/tmp/install.log 2>&1 || {
+apt-get install -yq --no-install-recommends "$deb" xvfb xauth dbus imagemagick x11-apps procps >/tmp/install.log 2>&1 || {
   tail -30 /tmp/install.log
   exit 1
 }
@@ -21,9 +21,13 @@ xvfb-run -a -s '-screen 0 1280x860x24' dbus-run-session -- sh -c '
   xwd -root -silent | convert xwd:- "$SHOT"
   kill -0 $app && pgrep -f WebKitWebProcess >/dev/null
 ' || {
-  tail -40 /tmp/app.log
+  cat /tmp/app.log 2>/dev/null | tail -40
   exit 1
 }
 colors=$(identify -format %k "$SHOT")
 echo "The window shows $colors colors"
-[ "$colors" -gt 50 ]
+# A page that crashed leaves the window blank.
+[ "$colors" -gt 50 ] || {
+  grep -v xdg-desktop-portal /tmp/app.log | tail -40
+  exit 1
+}
