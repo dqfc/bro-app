@@ -1,5 +1,5 @@
 // Tries each service with the saved secrets, so a wrong one shows up in the
-// deploy instead of the first time someone sends a file. Changes nothing.
+// deploy instead of the first time someone sends a file. Leaves nothing behind.
 import { readFileSync } from "node:fs";
 import tls from "node:tls";
 import { AwsClient } from "aws4fetch";
@@ -27,8 +27,21 @@ await Promise.all([
   service("File storage", ["E2_ENDPOINT", "E2_REGION", "E2_BUCKET", "E2_ACCESS_KEY_ID", "E2_SECRET_ACCESS_KEY"], async () => {
     const aws = new AwsClient({ accessKeyId: s.E2_ACCESS_KEY_ID, secretAccessKey: s.E2_SECRET_ACCESS_KEY, region: s.E2_REGION, service: "s3", retries: 0 });
     const host = s.E2_ENDPOINT.replace(/^https?:\/\//, "").replace(/\/+$/, "");
-    const res = await aws.fetch(`https://${host}/${s.E2_BUCKET}?list-type=2&max-keys=1`);
-    if (!res.ok) throw new Error(`${res.status} ${/<Message>([^<]*)/.exec(await res.text())?.[1] ?? ""}`);
+    // Send, read and delete a tiny file, the way the app does. A key that can only read passes a listing.
+    const url = `https://${host}/${s.E2_BUCKET}/check/${crypto.randomUUID()}`;
+    const body = "Bro app storage check";
+    const step = async (method, options) => {
+      const res = await aws.fetch(url, { method, ...options });
+      const text = await res.text();
+      if (!res.ok) throw new Error(`${method} got ${res.status} ${/<Message>([^<]*)/.exec(text)?.[1] ?? ""}`);
+      return text;
+    };
+    await step("PUT", { body, headers: { "content-type": "audio/mpeg" } });
+    try {
+      if ((await step("GET")) !== body) throw new Error("the file came back different");
+    } finally {
+      await step("DELETE");
+    }
   }),
 
   service("Call relay", ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"], async () => {
