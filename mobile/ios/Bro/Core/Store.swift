@@ -180,7 +180,7 @@ final class Store {
     func favorite(from a: Attachment) -> FavoriteGif? {
         let url = a.link ?? link(a.url)
         guard a.type == "image/gif" || Klipy.owns(url) else { return nil }
-        return FavoriteGif(url: url, previewUrl: a.previewUrl, width: a.width, height: a.height)
+        return FavoriteGif(url: url, previewUrl: a.previewUrl, videoUrl: a.previewVideo, width: a.width, height: a.height)
     }
 
     func isFavorite(_ gif: FavoriteGif) -> Bool { gifs.contains { $0.url == gif.url } }
@@ -190,6 +190,7 @@ final class Store {
             if on {
                 var body: [String: Any] = ["url": gif.url]
                 if let preview = gif.previewUrl { body["previewUrl"] = preview }
+                if let video = gif.videoUrl { body["videoUrl"] = video }
                 if let width = gif.width, let height = gif.height {
                     body["width"] = width
                     body["height"] = height

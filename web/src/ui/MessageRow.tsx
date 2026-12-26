@@ -2,7 +2,7 @@ import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, LogIn, MoreHor
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
-import { isKlipy, lookUp } from "../gifs";
+import { isKlipy, lookUp, toKeep, type GifMedia } from "../gifs";
 import { imagesIn, sizes, type LinkedImage } from "../images";
 import { invitesIn } from "../invites";
 import { Markdown, inline, Link, plain } from "../markdown";
@@ -13,6 +13,7 @@ import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
 import { FavoriteButton } from "./GifPicker";
 import { InviteCard } from "./Invite";
+import { GifVideo } from "./GifVideo";
 import { useSwipe } from "./swipe";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
 
@@ -357,18 +358,19 @@ function LinkedPicture({ image, onBroken }: { image: LinkedImage; onBroken: () =
   }, []);
   if (image.klipy && !gif) return <div className="media" style={{ width: 260, height: 180 }} />;
   const a = gif ? { ...image, url: gif.src, width: gif.width, height: gif.height } : image;
-  return <AttachmentView a={a} link={image.link} previewUrl={gif?.previewUrl} onBroken={onBroken} />;
+  return <AttachmentView a={a} link={image.link} gif={gif} onBroken={onBroken} />;
 }
 
 interface AttachmentProps {
   a: Attachment;
   /** The link it came from, if it wasn't attached. */
   link?: string;
-  previewUrl?: string;
+  /** What KLIPY has for it. */
+  gif?: GifMedia | null;
   onBroken?: () => void;
 }
 
-function AttachmentView({ a, link, previewUrl, onBroken }: AttachmentProps) {
+function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
   const [broken, setBroken] = useState(false);
   const [size, setSize] = useState(() => sizes.get(a.url));
   const src = mediaUrl(a.url);
@@ -382,23 +384,25 @@ function AttachmentView({ a, link, previewUrl, onBroken }: AttachmentProps) {
           className="media"
           // A stand-in size until it loads, so the chat moves as little as possible.
           style={sized.width ? box(sized) : { width: 260, height: 180 }}
-          onClick={() => openModal({ kind: "image", src: src!, name: a.name })}
+          onClick={() => openModal({ kind: "image", src: src!, name: a.name, videos: media?.videos })}
         >
-          <img
-            src={a.type === "image/gif" ? src : (mediaUrl(a.thumbUrl) ?? src)}
-            alt={a.name}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onLoad={(e) => {
-              if (sized.width) return;
-              const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-              sizes.set(a.url, { width, height });
-              setSize({ width, height });
-            }}
-            onError={() => (onBroken ? onBroken() : setBroken(true))}
-          />
+          <GifVideo videos={media?.videos ?? []} label={a.name}>
+            <img
+              src={a.type === "image/gif" ? src : (mediaUrl(a.thumbUrl) ?? src)}
+              alt={a.name}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onLoad={(e) => {
+                if (sized.width) return;
+                const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+                sizes.set(a.url, { width, height });
+                setSize({ width, height });
+              }}
+              onError={() => (onBroken ? onBroken() : setBroken(true))}
+            />
+          </GifVideo>
         </button>
-        {gif && <FavoriteButton gif={{ url: link ?? apiBase() + a.url, previewUrl: previewUrl ?? null, width: sized.width ?? null, height: sized.height ?? null }} />}
+        {gif && <FavoriteButton gif={{ url: link ?? apiBase() + a.url, previewUrl: media?.previewUrl ?? null, videoUrl: toKeep(media?.previewVideos ?? []), width: sized.width ?? null, height: sized.height ?? null }} />}
       </div>
     );
   }

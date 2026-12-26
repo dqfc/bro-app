@@ -424,8 +424,8 @@ fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null) {
     when {
         a.isImage -> Box {
             val link = a.link
-            RemoteImage(
-                Store.media(if (a.type == "image/gif") a.url else a.thumbUrl ?: a.url), a.name, frame,
+            GifPicture(
+                a.videoUrl, Store.media(if (a.type == "image/gif") a.url else a.thumbUrl ?: a.url), a.name, frame,
                 loaded = { width, height -> if (link != null && w == 0 && width > 0 && height > 0) linkedSizes[link] = width to height },
                 failed = broken,
             ) { failed -> if (failed) Soft(a.name, Modifier.padding(8.dp), 13) }
@@ -512,8 +512,8 @@ fun Viewer(a: Attachment) {
         if (a.isVideo) VideoPlayer(a) else {
             var scale by remember { mutableFloatStateOf(1f) }
             var offset by remember { mutableStateOf(Offset.Zero) }
-            RemoteImage(
-                Store.media(a.url), a.name,
+            GifPicture(
+                a.videoUrl, Store.media(a.url), a.name,
                 Modifier.fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures(onDoubleTap = {

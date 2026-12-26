@@ -130,6 +130,9 @@ struct Attachment: Codable, Identifiable, Hashable {
     /** The link it came from, if it wasn't attached. */
     var link: String?
     var previewUrl: String?
+    /** Set for a GIF that's also there as a video, which is a much smaller file. */
+    var videoUrl: String?
+    var previewVideo: String?
 
     var isImage: Bool { type.hasPrefix("image/") && !type.hasPrefix("image/svg") }
     var isVideo: Bool { type.hasPrefix("video/") }

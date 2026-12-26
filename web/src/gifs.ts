@@ -9,6 +9,9 @@ export interface GifMedia {
   previewUrl: string;
   width: number | null;
   height: number | null;
+  /** The same thing as a video, in every format there is. Far smaller, but some browsers can't play them. */
+  videos: string[];
+  previewVideos: string[];
 }
 
 export interface FoundGif extends GifMedia {
@@ -44,27 +47,38 @@ export async function findGifs(query: string, page: number, signal: AbortSignal)
   const params = new URLSearchParams({ page: String(page), per_page: "24" });
   if (query) params.set("q", query);
   const reply = await klipy(`gifs/${query ? "search" : "trending"}?${params}`, { signal });
-  return { gifs: read(reply), more: !!reply.data?.has_next };
+  return { gifs: read(reply, "gifs"), more: !!reply.data?.has_next };
 }
 
-function read(reply: KlipyReply): FoundGif[] {
+function read(reply: KlipyReply, kind: string): FoundGif[] {
   return (reply.data?.data ?? []).flatMap((item) => {
     const full = item.file?.md?.webp ?? item.file?.hd?.webp ?? item.file?.md?.gif;
     if (!item.slug || !full) return [];
     const small = item.file?.sm?.webp ?? item.file?.sm?.gif ?? full;
-    const url = `https://klipy.com/gifs/${item.slug}`;
-    return { url, slug: item.slug, title: item.title || "GIF", src: full.url, previewUrl: small.url, width: full.width ?? null, height: full.height ?? null };
+    // Stickers are see-through, which videos aren't.
+    const videos = (size: string) => (kind === "gifs" ? [item.file?.[size]?.webm?.url, item.file?.[size]?.mp4?.url].filter((u) => u !== undefined) : []);
+    return {
+      url: `https://klipy.com/${kind}/${item.slug}`,
+      slug: item.slug,
+      title: item.title || "GIF",
+      src: full.url,
+      previewUrl: small.url,
+      width: full.width ?? null,
+      height: full.height ?? null,
+      videos: videos("md"),
+      previewVideos: videos("sm"),
+    };
   });
 }
 
 // KLIPY limits how often it can be asked, so what a link leads to is kept.
-let known: Record<string, GifMedia> = load("klipy-links", {});
+let known: Record<string, GifMedia> = load("klipy-media", {});
 const asking = new Map<string, Promise<GifMedia>>();
 
-function remember(key: string, { src, previewUrl, width, height }: GifMedia): GifMedia {
-  const media = { src, previewUrl, width, height };
+function remember(key: string, { src, previewUrl, width, height, videos, previewVideos }: GifMedia): GifMedia {
+  const media = { src, previewUrl, width, height, videos, previewVideos };
   known = Object.fromEntries([...Object.entries(known).filter(([k]) => k !== key), [key, media] as const].slice(-300));
-  save("klipy-links", known);
+  save("klipy-media", known);
   return media;
 }
 
@@ -75,7 +89,7 @@ export function lookUp({ kind, slug }: { kind: string; slug: string }): GifMedia
   const running = asking.get(key);
   if (running) return running;
   const answer = klipy(`${kind}/items?slugs=${slug}`).then((reply) => {
-    const [found] = read(reply);
+    const [found] = read(reply, kind);
     if (!found) throw new ApiError(404, "That GIF is gone");
     return remember(key, found);
   });
@@ -95,8 +109,11 @@ export function shared(gif: FoundGif, query: string) {
   }).catch((err) => console.warn("Couldn't tell KLIPY about that GIF", err));
 }
 
+/** The one every device can play, for keeping. */
+export const toKeep = (videos: string[]) => videos.at(-1) ?? null;
+
 export const isKlipy = (url: string) => /^https:\/\/(?:[\w-]+\.)*klipy\.com\//i.test(url);
 
 export const saveGif = (gif: FavoriteGif) =>
-  api("PUT", "gifs", { url: gif.url, previewUrl: gif.previewUrl, width: gif.width, height: gif.height });
+  api("PUT", "gifs", { url: gif.url, previewUrl: gif.previewUrl, videoUrl: gif.videoUrl, width: gif.width, height: gif.height });
 export const forgetGif = (url: string) => api("POST", "gifs/remove", { url });

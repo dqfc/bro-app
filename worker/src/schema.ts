@@ -111,4 +111,5 @@ export const MIGRATIONS: string[][] = [
       user_id TEXT NOT NULL, url TEXT NOT NULL, preview_url TEXT, width INTEGER, height INTEGER, created_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, url))`,
   ],
+  [`ALTER TABLE favorite_gifs ADD COLUMN video_url TEXT`],
 ];

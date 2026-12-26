@@ -16,7 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 data class LinkedImage(val link: String, val url: String, val name: String, val type: String, val klipy: KlipyPage? = null) {
     fun attachment(media: GifMedia?, size: Pair<Int, Int>?) = Attachment(
         id = link, name = name, type = type, width = media?.width ?: size?.first, height = media?.height ?: size?.second,
-        url = media?.src ?: url, link = link, previewUrl = media?.previewUrl,
+        url = media?.src ?: url, link = link, previewUrl = media?.previewUrl, videoUrl = media?.video, previewVideo = media?.previewVideo,
     )
 }
 
@@ -62,16 +62,25 @@ data class FavoriteGif(
     val url: String,
     /** A smaller one for the picker. */
     val previewUrl: String? = null,
+    /** The smaller one as a video, which is a much smaller file. */
+    val videoUrl: String? = null,
     val width: Int? = null,
     val height: Int? = null,
 )
 
-/** What a KLIPY page shows. */
+/** What a KLIPY page shows. The videos are missing for stickers, which are see-through. */
 @Serializable
-data class GifMedia(val src: String, val previewUrl: String, val width: Int? = null, val height: Int? = null)
+data class GifMedia(
+    val src: String,
+    val previewUrl: String,
+    val width: Int? = null,
+    val height: Int? = null,
+    val video: String? = null,
+    val previewVideo: String? = null,
+)
 
 data class FoundGif(val slug: String, val title: String, val media: GifMedia) {
-    val favorite get() = FavoriteGif("https://klipy.com/gifs/$slug", media.previewUrl, media.width, media.height)
+    val favorite get() = FavoriteGif("https://klipy.com/gifs/$slug", media.previewUrl, media.previewVideo, media.width, media.height)
 }
 
 /** KLIPY asks for requests to come straight from people's own devices, so these don't go through the backend. */
@@ -107,30 +116,35 @@ object Klipy {
         return reply.data ?: Page()
     }
 
-    private fun read(page: Page): List<FoundGif> = page.data.mapNotNull { item ->
+    private fun read(page: Page, kind: String): List<FoundGif> = page.data.mapNotNull { item ->
         // Android 8 can only play the older kind.
         val kinds = if (Build.VERSION.SDK_INT >= 28) listOf("webp", "gif") else listOf("gif")
         fun pick(size: String) = kinds.firstNotNullOfOrNull { item.file?.get(size)?.get(it) }
         val full = pick("md") ?: pick("hd")
         if (item.slug == null || full == null) return@mapNotNull null
-        FoundGif(item.slug, item.title.orEmpty().ifEmpty { "GIF" }, GifMedia(full.url, (pick("sm") ?: full).url, full.width, full.height))
+        FoundGif(item.slug, item.title.orEmpty().ifEmpty { "GIF" }, GifMedia(
+            full.url, (pick("sm") ?: full).url, full.width, full.height,
+            video = item.file?.get("md")?.let { it["webm"] ?: it["mp4"] }?.url.takeIf { kind == "gifs" },
+            // This one's kept with your favorites, so it has to play on every device.
+            previewVideo = item.file?.get("sm")?.get("mp4")?.url.takeIf { kind == "gifs" },
+        ))
     }
 
     suspend fun find(query: String, page: Int): Pair<List<FoundGif>, Boolean> {
         val paging = "page=$page&per_page=24"
         val got = ask(if (query.isEmpty()) "gifs/trending?$paging" else "gifs/search?$paging&q=${escaped(query)}")
-        return read(got) to got.more
+        return read(got, "gifs") to got.more
     }
 
     // KLIPY limits how often it can be asked, so what a link leads to is kept.
-    private val known by lazy { Local.load<Map<String, GifMedia>>("klipy-links", emptyMap()).toMutableMap() }
+    private val known by lazy { Local.load<Map<String, GifMedia>>("klipy-media", emptyMap()).toMutableMap() }
     private val asking = mutableMapOf<String, CompletableDeferred<GifMedia?>>()
     private val gone = mutableSetOf<String>()
 
     private fun remember(key: String, media: GifMedia) {
         if (known.size >= 300) known.clear()
         known[key] = media
-        Local.save<Map<String, GifMedia>>("klipy-links", known)
+        Local.save<Map<String, GifMedia>>("klipy-media", known)
     }
 
     fun ready(page: KlipyPage): GifMedia? = known[page.key]
@@ -144,7 +158,7 @@ object Klipy {
             CompletableDeferred<GifMedia?>().also { answer ->
                 Store.later {
                     val found = try {
-                        read(ask("${page.kind}/items?slugs=${page.slug}")).firstOrNull()?.media.also { if (it == null) gone += page.key }
+                        read(ask("${page.kind}/items?slugs=${page.slug}"), page.kind).firstOrNull()?.media.also { if (it == null) gone += page.key }
                     } catch (e: Exception) {
                         Log.w("BroApp", "Couldn't look up a GIF", e)
                         null
@@ -174,13 +188,13 @@ object Favorites {
     /** The favorite this picture would make, if it's a GIF. */
     fun from(a: Attachment): FavoriteGif? {
         val url = a.link ?: Store.link(a.url)
-        return if (a.type == "image/gif" || Klipy.owns(url)) FavoriteGif(url, a.previewUrl, a.width, a.height) else null
+        return if (a.type == "image/gif" || Klipy.owns(url)) FavoriteGif(url, a.previewUrl, a.previewVideo, a.width, a.height) else null
     }
 
     fun has(gif: FavoriteGif) = Store.gifs.any { it.url == gif.url }
 
     fun set(gif: FavoriteGif, on: Boolean) = attempt {
-        if (on) Api.raw("PUT", "gifs", obj("url" to gif.url, "previewUrl" to gif.previewUrl, "width" to gif.width, "height" to gif.height))
+        if (on) Api.raw("PUT", "gifs", obj("url" to gif.url, "previewUrl" to gif.previewUrl, "videoUrl" to gif.videoUrl, "width" to gif.width, "height" to gif.height))
         else Api.raw("POST", "gifs/remove", obj("url" to gif.url))
     }
 }

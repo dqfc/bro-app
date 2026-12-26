@@ -439,8 +439,8 @@ describe("friends", () => {
     expect((await call("PUT", `notes/${samId}`, { note: "" }, owner)).data).toEqual({ note: "" });
 
     // Favorite GIFs, kept in step across your own devices.
-    const gif = { url: "https://klipy.com/gifs/hello-hi-662", previewUrl: "https://static.klipy.com/ii/a/c.gif", width: 498, height: 280 };
-    const second = { url: "https://example.com/cat.gif", previewUrl: null, width: null, height: null };
+    const gif = { url: "https://klipy.com/gifs/hello-hi-662", previewUrl: "https://static.klipy.com/ii/a/c.webp", videoUrl: "https://static.klipy.com/ii/a/c.mp4", width: 498, height: 280 };
+    const second = { url: "https://example.com/cat.gif", previewUrl: null, videoUrl: null, width: null, height: null };
     for (const g of [gif, second, gif]) expect((await call("PUT", "gifs", g, sam)).status).toBe(200);
     expect((await call("PUT", "gifs", { url: "javascript:alert(1)" }, sam)).status).toBe(400);
     const gifWs = await new Client(sam).open();

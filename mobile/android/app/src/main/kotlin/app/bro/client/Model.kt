@@ -126,6 +126,9 @@ data class Attachment(
     /** The link it came from, if it wasn't attached. */
     val link: String? = null,
     val previewUrl: String? = null,
+    /** Set for a GIF that's also there as a video, which is a much smaller file. */
+    val videoUrl: String? = null,
+    val previewVideo: String? = null,
 ) {
     val isImage get() = type.startsWith("image/") && !type.startsWith("image/svg")
     val isVideo get() = type.startsWith("video/")

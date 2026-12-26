@@ -14,7 +14,8 @@ struct LinkedImage: Identifiable, Hashable {
     func attachment(_ media: GifMedia?, width: Int?, height: Int?) -> Attachment {
         Attachment(
             id: link, name: name, type: type, size: 0, width: media?.width ?? width, height: media?.height ?? height,
-            url: media?.src ?? url, thumbUrl: nil, link: link, previewUrl: media?.previewUrl
+            url: media?.src ?? url, thumbUrl: nil, link: link, previewUrl: media?.previewUrl,
+            videoUrl: media?.video, previewVideo: media?.previewVideo
         )
     }
 }
@@ -81,6 +82,8 @@ struct FavoriteGif: Codable, Hashable {
     var url: String
     /** A smaller one for the picker. */
     var previewUrl: String?
+    /** The smaller one as a video, which is a much smaller file. */
+    var videoUrl: String?
     var width: Int?
     var height: Int?
 }
@@ -91,6 +94,9 @@ struct GifMedia: Codable, Hashable {
     var previewUrl: String
     var width: Int?
     var height: Int?
+    /** The same things as videos. Missing for stickers, which are see-through. */
+    var video: String?
+    var previewVideo: String?
 }
 
 struct FoundGif: Identifiable, Hashable {
@@ -99,7 +105,7 @@ struct FoundGif: Identifiable, Hashable {
     var media: GifMedia
     var id: String { slug }
     var favorite: FavoriteGif {
-        FavoriteGif(url: "https://klipy.com/gifs/\(slug)", previewUrl: media.previewUrl, width: media.width, height: media.height)
+        FavoriteGif(url: "https://klipy.com/gifs/\(slug)", previewUrl: media.previewUrl, videoUrl: media.previewVideo, width: media.width, height: media.height)
     }
 }
 
@@ -156,7 +162,7 @@ enum Klipy {
         return reply
     }
 
-    private static func read(_ reply: Reply) -> [FoundGif] {
+    private static func read(_ reply: Reply, _ kind: String) -> [FoundGif] {
         (reply.data?.data ?? []).compactMap { item in
             guard let slug = item.slug, let files = item.file,
                   let full = files["md"]?["webp"] ?? files["hd"]?["webp"] ?? files["md"]?["gif"] else { return nil }
@@ -164,7 +170,9 @@ enum Klipy {
             let title = item.title ?? ""
             return FoundGif(
                 slug: slug, title: title.isEmpty ? "GIF" : title,
-                media: GifMedia(src: full.url, previewUrl: small.url, width: full.width, height: full.height)
+                media: GifMedia(src: full.url, previewUrl: small.url, width: full.width, height: full.height,
+                    video: kind == "gifs" ? files["md"]?["mp4"]?.url : nil, previewVideo: kind == "gifs" ? files["sm"]?["mp4"]?.url : nil
+                )
             )
         }
     }
@@ -173,18 +181,18 @@ enum Klipy {
     static func find(_ query: String, page: Int) async throws -> (gifs: [FoundGif], more: Bool) {
         let paging = "page=\(page)&per_page=24"
         let reply = try await ask(query.isEmpty ? "gifs/trending?\(paging)" : "gifs/search?\(paging)&q=\(escaped(query))")
-        return (read(reply), reply.data?.has_next ?? false)
+        return (read(reply, "gifs"), reply.data?.has_next ?? false)
     }
 
     // KLIPY limits how often it can be asked, so what a link leads to is kept.
-    @MainActor private static var known: [String: GifMedia] = Local.load("klipy-links", [:])
+    @MainActor private static var known: [String: GifMedia] = Local.load("klipy-media", [:])
     @MainActor private static var asking: [String: Task<GifMedia, Error>] = [:]
 
     @MainActor
     private static func remember(_ key: String, _ media: GifMedia) {
         if known.count >= 300 { known = [:] }
         known[key] = media
-        Local.save("klipy-links", known)
+        Local.save("klipy-media", known)
     }
 
     @MainActor
@@ -196,7 +204,7 @@ enum Klipy {
         if let media = known[page.key] { return media }
         if let running = asking[page.key] { return try await running.value }
         let task = Task { @MainActor () throws -> GifMedia in
-            guard let found = read(try await ask("\(page.kind)/items?slugs=\(page.slug)")).first else {
+            guard let found = read(try await ask("\(page.kind)/items?slugs=\(page.slug)"), page.kind).first else {
                 throw ApiError(status: 404, message: "That GIF is gone")
             }
             remember(page.key, found.media)

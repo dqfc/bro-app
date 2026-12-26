@@ -112,8 +112,8 @@ fun GifPicker(channelId: String, close: () -> Unit) {
                     if (!favorites && more && !busy && i == list.size - 1) LaunchedEffect(list.size) { page++ }
                     val item = list[i]
                     Box(Modifier.fillMaxWidth().aspectRatio(item.shape)) {
-                        RemoteImage(
-                            Store.showable(item.gif.previewUrl ?: item.gif.url), "Send ${item.title}",
+                        GifPicture(
+                            item.gif.videoUrl, Store.showable(item.gif.previewUrl ?: item.gif.url), "Send ${item.title}",
                             Modifier.fillMaxSize().clip(RoundedCornerShape(10.dp)).background(C.field).clickable(role = Role.Button) { pick(item) },
                         ) {}
                         FavoriteButton(item.gif, Modifier.align(Alignment.TopEnd))

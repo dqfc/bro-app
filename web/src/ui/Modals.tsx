@@ -12,6 +12,7 @@ import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
 import { IconButton, Avatar, Button, copy, Dialog, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
 import { EmojiText } from "./Emoji";
+import { GifVideo } from "./GifVideo";
 import { ServerSettings } from "./ServerSettings";
 import { Settings } from "./Settings";
 
@@ -51,7 +52,9 @@ function Current({ modal }: { modal: Modal }) {
     case "image":
       return (
         <Dialog title={modal.name} bare onClose={close}>
-          <img className="lightbox" src={modal.src} alt={modal.name} onClick={close} />
+          <GifVideo videos={modal.videos ?? []} label={modal.name} className="lightbox" onClick={close}>
+            <img className="lightbox" src={modal.src} alt={modal.name} onClick={close} />
+          </GifVideo>
           <a className="lightbox-link" href={modal.src} target="_blank" rel="noopener noreferrer">
             Open original
           </a>

@@ -150,7 +150,7 @@ private struct GifColumns: View {
         Button { pick(item) } label: {
             Color.field
                 .aspectRatio(item.shape, contentMode: .fit)
-                .overlay { RemoteImage(url: Store.shared.showable(item.gif.previewUrl ?? item.gif.url)) { _ in Color.clear } }
+                .overlay { GifPicture(video: item.gif.videoUrl, url: Store.shared.showable(item.gif.previewUrl ?? item.gif.url)) { _ in Color.clear } }
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
         }

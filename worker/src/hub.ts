@@ -1210,10 +1210,10 @@ export class Hub extends DurableObject<Env> {
   }
 
   private gifsOf(userId: string): FavoriteGif[] {
-    return this.all<{ url: string; preview_url: string | null; width: number | null; height: number | null }>(
-      "SELECT url, preview_url, width, height FROM favorite_gifs WHERE user_id = ? ORDER BY created_at DESC, rowid DESC",
+    return this.all<{ url: string; preview_url: string | null; video_url: string | null; width: number | null; height: number | null }>(
+      "SELECT url, preview_url, video_url, width, height FROM favorite_gifs WHERE user_id = ? ORDER BY created_at DESC, rowid DESC",
       userId,
-    ).map((g) => ({ url: g.url, previewUrl: g.preview_url, width: g.width, height: g.height }));
+    ).map((g) => ({ url: g.url, previewUrl: g.preview_url, videoUrl: g.video_url, width: g.width, height: g.height }));
   }
 
   /** Adds or removes a favorite GIF. */
@@ -1229,13 +1229,14 @@ export class Hub extends DurableObject<Env> {
       if (count >= MAX_FAVORITE_GIFS) throw new HttpError(400, `You can have up to ${MAX_FAVORITE_GIFS} favorite GIFs`);
       const side = (n: unknown) => (typeof n === "number" && n >= 1 && n <= 20_000 ? Math.round(n) : null);
       this.run(
-        "INSERT OR IGNORE INTO favorite_gifs VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO favorite_gifs VALUES (?, ?, ?, ?, ?, ?, ?)",
         me,
         url,
         webLink(c.body.previewUrl) ?? null,
         side(c.body.width),
         side(c.body.height),
         Date.now(),
+        webLink(c.body.videoUrl) ?? null,
       );
     }
     this.broadcast([me], { t: "gifs", d: this.gifsOf(me) });

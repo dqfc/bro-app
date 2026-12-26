@@ -207,6 +207,8 @@ export interface FavoriteGif {
   url: string;
   /** A smaller one for the picker. */
   previewUrl: string | null;
+  /** The smaller one as a video, which is a much smaller file. */
+  videoUrl: string | null;
   width: number | null;
   height: number | null;
 }

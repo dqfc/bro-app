@@ -42,7 +42,7 @@ export type Modal =
   | { kind: "profile"; userId: string }
   | { kind: "new-dm" }
   | { kind: "forward"; message: Message }
-  | { kind: "image"; src: string; name: string }
+  | { kind: "image"; src: string; name: string; videos?: string[] }
   | { kind: "confirm"; title: string; body: string; action: string; run: () => Promise<unknown> };
 
 /** The open server's emoji win if two servers share a name. */

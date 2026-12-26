@@ -413,7 +413,7 @@ struct AttachmentView: View {
         Group {
             if attachment.isImage {
                 press {
-                    RemoteImage(url: Store.shared.media(attachment.type == "image/gif" ? attachment.url : attachment.thumbUrl ?? attachment.url)) { failed in
+                    GifPicture(video: attachment.videoUrl, url: Store.shared.media(attachment.type == "image/gif" ? attachment.url : attachment.thumbUrl ?? attachment.url)) { failed in
                         ZStack {
                             Color.field
                             if failed { Label(attachment.name, systemImage: "photo").font(.footnote).foregroundStyle(Color.soft).padding(8) }
@@ -593,7 +593,7 @@ private struct MediaViewer: View {
             if attachment.isVideo {
                 if let player { VideoPlayer(player: player).ignoresSafeArea(edges: .bottom).padding(.top, 52) }
             } else {
-                RemoteImage(url: Store.shared.media(attachment.url), fill: false) { failed in
+                GifPicture(video: attachment.videoUrl, url: Store.shared.media(attachment.url), fill: false) { failed in
                     if failed { Text("Couldn't load this picture").foregroundStyle(.white) } else { ProgressView().tint(.white) }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -2,11 +2,12 @@ import { Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { FavoriteGif } from "../../../shared/protocol";
 import { errorText } from "../api";
-import { findGifs, forgetGif, isKlipy, saveGif, shared, type FoundGif } from "../gifs";
+import { findGifs, forgetGif, isKlipy, saveGif, shared, toKeep, type FoundGif } from "../gifs";
 import { mediaUrl } from "../media";
 import { ownFile } from "../links";
 import { isTouch } from "../platform";
 import { useStore } from "../store";
+import { GifVideo } from "./GifVideo";
 import { attempt, IconButton } from "./kit";
 
 export function GifPicker({ onPick }: { onPick: (gif: FavoriteGif) => void }) {
@@ -82,7 +83,7 @@ export function GifPicker({ onPick }: { onPick: (gif: FavoriteGif) => void }) {
         {tab === "KLIPY" ? (
           <>
             <Columns
-              gifs={found}
+              gifs={found.map((g) => ({ ...g, videoUrl: toKeep(g.previewVideos) }))}
               onPick={(gif) => {
                 shared(gif, asked.q);
                 onPick(gif);
@@ -106,7 +107,7 @@ export function GifPicker({ onPick }: { onPick: (gif: FavoriteGif) => void }) {
 }
 
 /** Two columns, each GIF going under the shorter one. */
-function Columns<T extends FavoriteGif & { title?: string }>({ gifs, onPick }: { gifs: T[]; onPick: (gif: T) => void }) {
+function Columns<T extends FavoriteGif & { title?: string; previewVideos?: string[] }>({ gifs, onPick }: { gifs: T[]; onPick: (gif: T) => void }) {
   const columns: T[][] = [[], []];
   const heights = [0, 0];
   for (const gif of gifs) {
@@ -121,7 +122,9 @@ function Columns<T extends FavoriteGif & { title?: string }>({ gifs, onPick }: {
           {list.map((gif) => (
             <div className="gif" key={gif.url} style={{ aspectRatio: 1 / shape(gif) }}>
               <button type="button" aria-label={`Send ${gif.title ?? "GIF"}`} onClick={() => onPick(gif)}>
-                <img src={showable(gif.previewUrl ?? gif.url)} alt="" loading="lazy" />
+                <GifVideo videos={gif.previewVideos ?? (gif.videoUrl ? [gif.videoUrl] : [])}>
+                  <img src={showable(gif.previewUrl ?? gif.url)} alt="" loading="lazy" />
+                </GifVideo>
               </button>
               <FavoriteButton gif={gif} />
             </div>
