@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { centred, cut, drag, move, WHOLE, type Box } from "../crop";
 import { Button, Dialog, ErrorText, useAction } from "./kit";
 
@@ -75,7 +76,8 @@ export function Crop({
 
   const percent = (n: number) => `${n * 100}%`;
   const style = box && { left: percent(box.x), top: percent(box.y), width: percent(box.w), height: percent(box.h) };
-  return (
+  // Outside any dialog it was opened from, whose styles would apply to it.
+  return createPortal(
     <Dialog title="Crop picture" onClose={onClose}>
       <div className="crop-area">
         <div className="crop">
@@ -114,6 +116,7 @@ export function Crop({
           Use picture
         </Button>
       </footer>
-    </Dialog>
+    </Dialog>,
+    document.body,
   );
 }

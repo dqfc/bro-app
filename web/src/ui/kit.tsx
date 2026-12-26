@@ -134,6 +134,8 @@ export function Dialog({ title, onClose, wide, bare, className, children }: { ti
       className={`dialog ${wide ? "wide" : ""} ${bare ? "bare" : ""} ${className ?? ""}`}
       aria-label={title}
       onCancel={(e) => {
+        // Dialogs opened from this one, and file pickers, send this too.
+        if (e.target !== ref.current) return;
         e.preventDefault();
         onClose();
       }}
