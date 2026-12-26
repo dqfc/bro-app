@@ -272,7 +272,8 @@ struct MessageRow: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            AuthorName(message: message)
+            Button { if message.webhook == nil { store.sheet = .profile(message.authorId) } } label: { AuthorName(message: message) }
+                .buttonStyle(.plain)
             Text(message.date, style: .time).font(.caption).foregroundStyle(Color.soft)
             if message.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Color.soft).accessibilityLabel("Pinned") }
         }

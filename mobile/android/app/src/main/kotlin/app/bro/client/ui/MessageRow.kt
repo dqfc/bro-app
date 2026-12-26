@@ -254,7 +254,7 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
             if (head) Box(Modifier.quietClick { if (m.webhook == null) Store.sheet = Sheet.Profile(m.authorId) }) { AuthorPicture(m) } else Spacer(Modifier.width(40.dp))
             Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
                 if (head) Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AuthorName(m, Modifier.weight(1f, fill = false))
+                    AuthorName(m, Modifier.weight(1f, fill = false).quietClick { if (m.webhook == null) Store.sheet = Sheet.Profile(m.authorId) })
                     Soft(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.createdAt)), size = 12)
                     if (m.pinned) Icon(Ico.Pin, "Pinned", Modifier.size(13.dp), tint = C.soft)
                 }

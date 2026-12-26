@@ -10,13 +10,13 @@ final class Smoke: XCTestCase {
     }
     func tap(_ label: String, last: Bool = false, wait: Double = 12) {
         let q = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", label, label))
-        XCTAssert(q.firstMatch.waitForExistence(timeout: wait), "never saw \(label)")
+        guard q.firstMatch.waitForExistence(timeout: wait) else { XCTFail("never saw \(label)"); shot("missing \(label)"); return }
         let all = q.allElementsBoundByIndex
         ((last ? all.last : all.first { $0.isHittable }) ?? q.firstMatch).tap()
         sleep(1)
     }
     func testEverything() {
-        continueAfterFailure = false
+        continueAfterFailure = true
         let env = ProcessInfo.processInfo.environment
         app.launchEnvironment = ["BRO_SERVER": "http://localhost:8787"]
         app.launch()
