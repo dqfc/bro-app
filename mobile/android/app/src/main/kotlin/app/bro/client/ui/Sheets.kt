@@ -58,6 +58,7 @@ import app.bro.client.FriendState
 import app.bro.client.Invite
 import app.bro.client.Markdown
 import app.bro.client.Message
+import app.bro.client.Note
 import app.bro.client.PickedFile
 import app.bro.client.Role
 import app.bro.client.Server
@@ -246,6 +247,26 @@ private fun Nickname(user: User) {
     }
 }
 
+/** Something only you can see about someone. */
+@Composable
+private fun NoteSection(userId: String) {
+    var saved by remember(userId) { mutableStateOf<String?>(null) }
+    var note by remember(userId) { mutableStateOf("") }
+    val action = rememberAction()
+    fun show(got: Note) {
+        saved = got.note
+        note = got.note
+    }
+    LaunchedEffect(userId) { action.run { show(Api.get("notes/$userId")) } }
+    Section("Note") {
+        Field(note, { if (saved != null) note = it.take(1000) }, "Note", hint = "Only you see this.", lines = 6)
+        ErrorText(action.error)
+        if (saved != null && note.trim() != saved) SmallButton("Save note", strong = true, enabled = !action.busy) {
+            action.run { show(Api.call("PUT", "notes/$userId", obj("note" to note.trim()))) }
+        }
+    }
+}
+
 @Composable
 private fun Profile(user: User) {
     val action = rememberAction()
@@ -331,6 +352,7 @@ private fun About(user: User, mine: Boolean, friend: FriendState?) {
         }
     }
     if (friend == FriendState.Friend) Nickname(user)
+    if (!mine) NoteSection(user.id)
     if (!mine && !user.isBot) Section("Call volume") {
         Slider(
             Store.prefs.volumes[user.id] ?: 1f,

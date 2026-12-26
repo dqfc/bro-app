@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.media.MediaPlayer
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -45,16 +48,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -94,7 +103,9 @@ import app.bro.client.formatBytes
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.min
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // Text
 
@@ -241,12 +252,17 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
         Store.sheet = Sheet.Options(latest)
     }
     val pinged = Store.me?.id in m.mentions
+    val pull = remember { Animatable(0f) }
     Column(
         Modifier.fillMaxWidth().background(if (pinged) C.go.copy(alpha = 0.12f) else Color.Transparent).then(modifier)
             .combinedClickable(
                 interactionSource = null, indication = null, onLongClickLabel = "Message options",
                 onLongClick = ::options,
             ) {}
+            .swipeLeft(pull) {
+                Store.editing = null
+                Store.replyingTo[latest.channelId] = latest
+            }
             .padding(14.dp, if (head) 10.dp else 2.dp, 14.dp, 2.dp),
     ) {
         if (m.replyTo != null || m.replyDeleted) Reply(m)
@@ -273,6 +289,45 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
                 if (m.reactions.isNotEmpty()) Reactions(m)
             }
         }
+    }
+}
+
+/** Dragging something left past a point runs `act`. Scrolling up and down carries on as usual. */
+@Composable
+private fun Modifier.swipeLeft(pull: Animatable<Float, AnimationVector1D>, act: () -> Unit): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val moves = rememberCoroutineScope()
+    val icon = rememberVectorPainter(Ico.Reply)
+    val soft = C.soft
+    val strong = C.accentText
+    return pointerInput(Unit) {
+        val far = 56.dp.toPx()
+        var at = 0f
+        fun settle() {
+            at = 0f
+            moves.launch { pull.animateTo(0f) }
+        }
+        detectHorizontalDragGestures(
+            onDragStart = { at = 0f },
+            onDragEnd = {
+                if (at <= -far) act()
+                settle()
+            },
+            onDragCancel = ::settle,
+        ) { change, amount ->
+            change.consume()
+            val next = (at + amount).coerceIn(-80.dp.toPx(), 0f)
+            if (next <= -far && at > -far) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            at = next
+            moves.launch { pull.snapTo(next) }
+        }
+    }.drawWithContent {
+        val by = pull.value
+        val far = 56.dp.toPx()
+        if (by < 0) translate(size.width - 42.dp.toPx(), (size.height - 22.dp.toPx()) / 2) {
+            with(icon) { draw(Size(22.dp.toPx(), 22.dp.toPx()), min(1f, -by / far), ColorFilter.tint(if (by <= -far) strong else soft)) }
+        }
+        translate(by) { this@drawWithContent.drawContent() }
     }
 }
 

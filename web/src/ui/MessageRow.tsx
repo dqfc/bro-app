@@ -9,6 +9,7 @@ import { canManage, openModal, selectChannel, set, useStore, type PendingMessage
 import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
 import { InviteCard } from "./Invite";
+import { useSwipe } from "./swipe";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
@@ -89,10 +90,13 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
     document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
   };
 
+  const swipe = useSwipe(!m.system && !editing, reply);
+
   return (
     <article
       data-id={m.id}
       className={`msg ${head ? "head" : ""} ${m.system ? "system" : ""} ${me && m.mentions.includes(me.id) ? "pinged" : ""} ${open ? "open" : ""}`}
+      {...swipe}
       onContextMenu={(e) => {
         // Long press on a phone opens the actions. Text and links keep theirs.
         if (!matchMedia("(pointer: coarse)").matches || (e.target as Element).closest("a, img, video")) return;
@@ -100,6 +104,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
         setOpen("menu");
       }}
     >
+      <CornerUpLeft className="swipe-hint" aria-hidden />
       {!m.system && (m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
       <div className="gutter">{m.system === "pin" ? <Pin aria-hidden /> : m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
       <div className="msg-main">

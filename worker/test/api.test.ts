@@ -429,6 +429,15 @@ describe("friends", () => {
     expect((await call("PATCH", `friends/${samId}`, { nickname: "" }, owner)).data).toEqual({ userId: samId, state: "friend" });
     expect((await call("PATCH", "friends/nobody", { nickname: "x" }, owner)).status).toBe(404);
 
+    // Notes are only ever shown to whoever wrote them.
+    expect((await call("PUT", `notes/${samId}`, { note: " Likes tea\nOwes me a fiver " }, owner)).data).toEqual({ note: "Likes tea\nOwes me a fiver" });
+    expect((await call("GET", `notes/${samId}`, undefined, owner)).data).toEqual({ note: "Likes tea\nOwes me a fiver" });
+    expect((await call("GET", `notes/${samId}`, undefined, sam)).data).toEqual({ note: "" });
+    expect((await call("GET", `notes/${olive}`, undefined, sam)).data).toEqual({ note: "" });
+    expect((await call("PUT", `notes/${samId}`, { note: "x".repeat(1001) }, owner)).status).toBe(400);
+    expect((await call("PUT", "notes/nobody", { note: "x" }, owner)).status).toBe(404);
+    expect((await call("PUT", `notes/${samId}`, { note: "" }, owner)).data).toEqual({ note: "" });
+
     // Kim is friends with Sam, so Sam is a mutual friend of Olive and Kim.
     const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
     const kimId = (await call("GET", "me", undefined, kim)).data.id;

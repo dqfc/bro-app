@@ -327,6 +327,38 @@ private struct Mutual: View {
     }
 }
 
+/** Something only you can see about someone. */
+private struct NoteSection: View {
+    var userId: String
+    private struct Saved: Decodable { var note: String }
+    @State private var saved: String?
+    @State private var note = ""
+    @State private var action = Action()
+
+    var body: some View {
+        Section {
+            TextField("Add a note", text: $note, axis: .vertical).lineLimit(1...6).disabled(saved == nil)
+            if let saved, note.trimmingCharacters(in: .whitespacesAndNewlines) != saved {
+                Button("Save note") {
+                    action.run { show(try await Api.call("PUT", "notes/\(userId)", ["note": String(note.prefix(1000))])) }
+                }
+                .disabled(action.busy)
+            }
+            ErrorText(action.error)
+        } header: {
+            Text("Note")
+        } footer: {
+            Text("Only you see this.")
+        }
+        .task { if saved == nil { action.run { show(try await Api.call("GET", "notes/\(userId)")) } } }
+    }
+
+    private func show(_ got: Saved) {
+        saved = got.note
+        note = got.note
+    }
+}
+
 private struct ProfileView: View {
     var user: User
     @State private var store = Store.shared
@@ -417,6 +449,7 @@ private struct ProfileView: View {
                 Text("Only you see this. Leave it empty to use their own name.")
             }
         }
+        if !mine { NoteSection(userId: user.id).id(user.id) }
         if !mine && !user.isBot {
             Section("Call volume") {
                 Slider(value: Binding(

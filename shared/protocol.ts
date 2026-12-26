@@ -3,6 +3,7 @@
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_ATTACHMENTS = 10;
+export const MAX_NOTE_LENGTH = 1000;
 export const MESSAGE_PAGE = 50;
 export const MAX_EMBEDS = 5;
 export const MAX_BOTS_PER_USER = 10;

@@ -261,6 +261,7 @@ struct MessageRow: View {
         .padding(.horizontal, 14)
         .padding(.top, head ? 10 : 2)
         .padding(.bottom, 2)
+        .modifier(SwipeToReply(message: message))
         .background(pinged ? Color.go.opacity(0.12) : .clear)
         .contentShape(Rectangle())
         // The empty tap keeps the long press from holding up scrolling.

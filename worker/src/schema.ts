@@ -100,4 +100,10 @@ export const MIGRATIONS: string[][] = [
     `UPDATE files SET host_tries = 5 WHERE store = 'e2'
       AND type IN ('image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp')`,
   ],
+  [
+    // What someone has written about someone else, for themselves.
+    `CREATE TABLE notes (
+      user_id TEXT NOT NULL, about_id TEXT NOT NULL, note TEXT NOT NULL,
+      PRIMARY KEY (user_id, about_id))`,
+  ],
 ];

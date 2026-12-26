@@ -6,8 +6,8 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 
 - Servers with text and voice channels, plus direct and group messages
 - Calls with camera, screen sharing (up to 640p), per-person volume and push-to-talk
-- Replies, reactions, pins, forwarding, mentions, search, formatting and unread counts
-- Profiles with banners, pronouns and statuses, friends with private nicknames, and custom emoji that work everywhere
+- Replies (swipe a message left on a phone), reactions, pins, forwarding, mentions, search, formatting and unread counts
+- Profiles with banners, pronouns and statuses, friends with private nicknames and notes, and custom emoji that work everywhere
 - Files up to 50 MB
 - Bots, slash commands and webhooks, described in the [API docs](docs/API.md)
 

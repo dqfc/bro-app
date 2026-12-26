@@ -211,6 +211,9 @@ enum class FriendState {
 }
 
 @Serializable
+data class Note(val note: String)
+
+@Serializable
 data class Friend(val userId: String, val state: FriendState, val nickname: String? = null)
 
 @Serializable

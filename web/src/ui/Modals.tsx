@@ -1,6 +1,6 @@
 import { Check, Hash, MessageCircle, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import type { Channel, Invite, Message, Server, User } from "../../../shared/protocol";
+import { MAX_NOTE_LENGTH, type Channel, type Invite, type Message, type Server, type User } from "../../../shared/protocol";
 import { api } from "../api";
 import { joinInvite, showServer, waitFor } from "../invites";
 import { plain } from "../markdown";
@@ -306,6 +306,49 @@ function Nickname({ user }: { user: Person }) {
   );
 }
 
+/** Something only you can see about someone. */
+function Note({ userId }: { userId: string }) {
+  const [saved, setSaved] = useState<string>();
+  const [note, setNote] = useState("");
+  const { busy, error, run } = useAction();
+  const path = `notes/${userId}`;
+  useEffect(() => {
+    let here = true;
+    void run(async () => {
+      const got = await api<{ note: string }>("GET", path);
+      if (!here) return;
+      setSaved(got.note);
+      setNote(got.note);
+    });
+    return () => {
+      here = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(async () => {
+          const got = await api<{ note: string }>("PUT", path, { note });
+          setSaved(got.note);
+          setNote(got.note);
+        });
+      }}
+    >
+      <Field label="Note" hint="Only you see this.">
+        <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={MAX_NOTE_LENGTH} disabled={saved === undefined} />
+      </Field>
+      {saved !== undefined && note.trim() !== saved && (
+        <Button type="submit" busy={busy}>
+          Save note
+        </Button>
+      )}
+      <ErrorText>{error}</ErrorText>
+    </form>
+  );
+}
+
 const PROFILE_TABS = ["About", "Friends", "Servers", "Groups"] as const;
 
 /** What you have in common with someone, one kind at a time. */
@@ -417,7 +460,8 @@ function Profile({ user }: { user: Person }) {
               ))}
             </div>
           )}
-          {friend === "friend" && <Nickname user={user} />}
+          {friend === "friend" && <Nickname key={user.id} user={user} />}
+          {!mine && <Note key={user.id} userId={user.id} />}
           {!mine && !user.isBot && (
             <Field label={`Call volume: ${Math.round(volume * 100)}%`}>
               <input

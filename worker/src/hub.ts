@@ -5,6 +5,7 @@ import {
   MAX_EMOJIS_PER_SERVER,
   MAX_BOTS_PER_USER,
   MAX_MESSAGE_LENGTH,
+  MAX_NOTE_LENGTH,
   MAX_WEBHOOKS_PER_CHANNEL,
   MESSAGE_PAGE,
   type Attachment,
@@ -291,6 +292,9 @@ export class Hub extends DurableObject<Env> {
         return this.nameFriend(c);
       case "DELETE friends":
         return this.removeFriend(c);
+      case "GET notes":
+      case "PUT notes":
+        return this.noteRoute(c);
       case "POST dms":
         return this.openDm(c);
       case "POST invites":
@@ -1177,7 +1181,6 @@ export class Hub extends DurableObject<Env> {
     return this.one<{ nickname: string }>("SELECT nickname FROM nicknames WHERE user_id = ? AND friend_id = ?", userId, friendId)?.nickname;
   }
 
-  /** Sets or clears your own name for a friend. */
   /** Only ever your own friends, so it can't be used to look through someone else's. */
   private mutualFriends(me: string, other: string): string[] {
     const accepted = (id: string) => this.friendsOf(id).filter((f) => f.state === "friend").map((f) => f.userId);
@@ -1185,6 +1188,7 @@ export class Hub extends DurableObject<Env> {
     return accepted(me).filter((id) => theirs.has(id));
   }
 
+  /** Sets or clears your own name for a friend. */
   private nameFriend(c: Ctx): Response {
     const me = c.user.id;
     const other = c.p[1] ?? "";
@@ -1195,6 +1199,20 @@ export class Hub extends DurableObject<Env> {
     const friend = this.friendsOf(me).find((f) => f.userId === other)!;
     this.broadcast([me], { t: "friend_update", d: friend });
     return json(friend);
+  }
+
+  /** Your private note about someone. Nothing else ever reads these. */
+  private noteRoute(c: Ctx): Response {
+    const me = c.user.id;
+    const about = this.one<{ id: string }>("SELECT id FROM users WHERE id = ?", c.p[1] ?? "")?.id;
+    if (!about) throw new HttpError(404, "That person isn't here");
+    if (c.req.method === "PUT") {
+      const note = str(c.body.note, "Note", 0, MAX_NOTE_LENGTH).trim();
+      if (note) this.run("INSERT OR REPLACE INTO notes VALUES (?, ?, ?)", me, about, note);
+      else this.run("DELETE FROM notes WHERE user_id = ? AND about_id = ?", me, about);
+    }
+    const note = this.one<{ note: string }>("SELECT note FROM notes WHERE user_id = ? AND about_id = ?", me, about)?.note ?? "";
+    return json({ note });
   }
 
   /** Unfriends someone, declines their request, or takes yours back. */
