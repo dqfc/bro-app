@@ -34,6 +34,7 @@ await call("PUT", `channels/${id}/messages/${own.id}/reactions/${encodeURICompon
 await say({ content: "https://example.com/a/fairly/long/link" });
 await say({ content: "Plain one" });
 await say({ content: "A longer plain message that takes up a couple of lines, so there is plenty of text to put a finger on" }, o);
+await say({ content: "https://klipy.com/gifs/test-gif" });
 await say({ content: "Plain two" });
 await call("POST", "friends", { username: "olive" }, p);
 writeFileSync("/tmp/say.json", JSON.stringify({ token: p, channel: id }));

@@ -19,15 +19,8 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9.]*.app | sort -V | tail -1)"; xcodebuild -version; xcrun simctl list runtimes
           bash .github/smoke/server.sh & a=$!
           brew install --quiet xcodegen
-          cp .github/smoke/Swipe.swift mobile/ios/Bro/UI/Swipe.swift
           cd mobile/ios
           python3 - <<'P'
-          p='Bro/UI/MessageRow.swift'; s=open(p).read()
-          a='.modifier(SwipeToReply(message: message))'; assert s.count(a)==1
-          s=s.replace(a,'.modifier(SwipeToReply(on: swipeVariant != "outer", message: message))')
-          b='.onLongPressGesture(minimumDuration: 0.35, perform: options)\n        .accessibilityElement'; assert s.count(b)==1
-          s=s.replace(b,b.replace('\n','\n        .modifier(SwipeToReply(on: swipeVariant == "outer", message: message))\n'))
-          open(p,'w').write(s)
           s=open('project.yml').read()
           s=s.replace('schemes:\n', """  Smoke:
               type: bundle.ui-testing
@@ -60,7 +53,7 @@ jobs:
           set +e
           xcodebuild test-without-building -project Bro.xcodeproj -scheme Bro -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/b" -resultBundlePath "$RUNNER_TEMP/r.xcresult" 2>&1 | grep -E 'RESULT|error|Test Case|TEST' | tail -90; s=${PIPESTATUS[0]}
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path ../../shots
-          xcrun simctl spawn "$UDID" log show --last 20m --style compact --predicate 'process == "Bro" AND eventMessage CONTAINS "SWIPE"' | cut -c1-260 > ../../shots/swipe.log; wc -l ../../shots/swipe.log; grep -v " with " ../../shots/swipe.log | head -60; exit $s
+          exit $s
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: "swipe-${{ matrix.on }}", path: shots }
