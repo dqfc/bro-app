@@ -39,6 +39,7 @@ jobs:
           adb reverse tcp:8787 tcp:8787
           adb install -r mobile/android/app/build/outputs/apk/debug/app-debug.apk
           for p in RECORD_AUDIO CAMERA POST_NOTIFICATIONS BLUETOOTH_CONNECT; do adb shell pm grant app.bro.client android.permission.$p || true; done
+          npm i --silent --prefix "$RUNNER_TEMP/pw" playwright-core; node .github/smoke/peer.mjs "$RUNNER_TEMP/pw" > shots/peer.log 2>&1 &
           adb logcat -c
           adb shell am start -n app.bro.client/.MainActivity
           python3 .github/smoke/android.py shots
@@ -86,10 +87,11 @@ jobs:
           xcrun simctl install "$UDID" "$RUNNER_TEMP"/b/Build/Products/Debug-iphonesimulator/Bro.app
           xcrun simctl privacy "$UDID" grant microphone app.bro.client
           export TEST_RUNNER_BRO_TOKEN="$(cat "$RUNNER_TEMP/token")"
+          mkdir -p ../../shots; npm i --silent --prefix "$RUNNER_TEMP/pw" playwright-core; (cd ../.. && node .github/smoke/peer.mjs "$RUNNER_TEMP/pw" > "$RUNNER_TEMP/peer.log" 2>&1 &)
           set +e
           xcodebuild test-without-building -project Bro.xcodeproj -scheme Bro -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/b" -resultBundlePath "$RUNNER_TEMP/r.xcresult" 2>&1 | grep -vE '^\s*t = ' | tail -60; s=${PIPESTATUS[0]}
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path ../../shots
-          cp ~/Library/Logs/DiagnosticReports/Bro* ../../shots/ 2>/dev/null; exit $s
+          cp "$RUNNER_TEMP/peer.log" ../../shots/; cp ~/Library/Logs/DiagnosticReports/Bro* ../../shots/ 2>/dev/null; exit $s
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: ios-shots, path: shots }

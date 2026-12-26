@@ -33,7 +33,7 @@ try:
     tap("hello from Android", hold=True); shot("options"); back()
     for _ in range(6): adb("shell", "input", "swipe", "500", "700", "500", "1700", "150")
     time.sleep(2); shot("older"); tap("Latest messages"); shot("latest")
-    back(); tap("Kitchen"); time.sleep(4); shot("voice"); tap("Mute"); shot("muted"); tap("Unmute"); tap("Leave call"); back()
+    back(); tap("Kitchen"); time.sleep(12); shot("voice"); tap("Mute"); shot("muted"); tap("Unmute"); tap("Turn camera on"); time.sleep(6); shot("camera"); tap("Leave call"); back()
     tap("Settings"); shot("settings"); tap("Look and sound"); tap("Test sound"); shot("look"); back(); back()
     tap("Add a server"); shot("add-server"); back()
 finally:
