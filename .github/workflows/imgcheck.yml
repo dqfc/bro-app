@@ -19,7 +19,8 @@ jobs:
       - name: From GitHub
         run: |
           python3 -c 'import os;k=os.environ["FREEIMAGE_API_KEY"];print("key length",len(k),"trimmed",len(k.strip()),"letters and digits only",k.strip().isalnum())'
-          curl -sS -m 30 --form-string "key=$(echo -n "$FREEIMAGE_API_KEY" | tr -d '[:space:]')" -F action=upload -F format=json -F "source=@web/public/icon-192.png;type=image/png" https://freeimage.host/api/1/upload -w '\nstatus %{http_code}\n' | cut -c1-400
+          curl -sS -m 30 --form-string "key=$(echo -n "$FREEIMAGE_API_KEY" | tr -d '[:space:]')" -F action=upload -F format=json -F "source=@web/public/icon-192.png;type=image/png" https://freeimage.host/api/1/upload -w '\nstatus %{http_code} to %{redirect_url}\n' | cut -c1-400
+          curl -sS -m 30 -F key=not-a-real-key -F source=x https://freeimage.host/api/1/upload -w '\nstatus made-up key %{http_code} to %{redirect_url}\n' | cut -c1-400
       - name: From Cloudflare
         run: |
           npm ci --no-audit --no-fund --silent
