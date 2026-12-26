@@ -1,0 +1,20 @@
+name: Image host timing
+on:
+  push:
+    paths: [".github/workflows/imgtime.yml"]
+permissions:
+  contents: read
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      IMGFLY_API_KEY: ${{ secrets.IMGFLY_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          python3 -c "import os,struct,zlib;w=900;raw=b''.join(b'\0'+os.urandom(w*3) for _ in range(900));c=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d));open('big.png','wb').write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,900,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b''))"
+          up() { curl -sS -m 55 --form-string "key=$IMGFLY_API_KEY" -F action=upload -F format=json $3 -F "source=@$2;type=image/png" https://imgfly.me/api/1/upload -o "$1.json" -w "$1: %{http_code} sent after %{time_pretransfer}s, answered after %{time_total}s\n"; }
+          up icon web/public/icon-512.png "-F expiration=PT5M" & sleep 1; up big big.png "-F expiration=PT5M" & wait
+          up again web/public/icon-maskable.png "-F expiration=PT5M"
+          python3 -c "import json;[print(n, json.load(open(n+'.json')).get('error') or 'stored') for n in ('icon','big','again')]"
