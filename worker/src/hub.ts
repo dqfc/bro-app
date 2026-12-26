@@ -276,6 +276,7 @@ export class Hub extends DurableObject<Env> {
       case "PATCH webhooks":
         return this.manageWebhook(c);
       case "GET friends":
+        if (p[2] === "mutual") return json(this.mutualFriends(c.user.id, p[1] ?? ""));
         return json(this.friendsOf(c.user.id));
       case "POST friends":
         return this.addFriend(c);
@@ -1169,6 +1170,13 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** Sets or clears your own name for a friend. */
+  /** Only ever your own friends, so it can't be used to look through someone else's. */
+  private mutualFriends(me: string, other: string): string[] {
+    const accepted = (id: string) => this.friendsOf(id).filter((f) => f.state === "friend").map((f) => f.userId);
+    const theirs = new Set(other === me ? [] : accepted(other));
+    return accepted(me).filter((id) => theirs.has(id));
+  }
+
   private nameFriend(c: Ctx): Response {
     const me = c.user.id;
     const other = c.p[1] ?? "";

@@ -1,5 +1,5 @@
 import { Check, Hash, MessageCircle, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import type { Channel, Invite, Message, Server, User } from "../../../shared/protocol";
 import { api } from "../api";
 import { joinInvite, showServer, waitFor } from "../invites";
@@ -10,7 +10,7 @@ import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
 import { canManage, channelTitle, findChannel, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
 import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
-import { IconButton, Avatar, Button, copy, Dialog, ErrorText, Field, STATUS_LABEL, useAction } from "./kit";
+import { IconButton, Avatar, Button, copy, Dialog, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
 import { EmojiText } from "./Emoji";
 import { ServerSettings } from "./ServerSettings";
 import { Settings } from "./Settings";
@@ -306,7 +306,54 @@ function Nickname({ user }: { user: Person }) {
   );
 }
 
+const PROFILE_TABS = ["About", "Friends", "Servers", "Groups"] as const;
+
+/** What you have in common with someone, one kind at a time. */
+function Mutual({ user, tab }: { user: Person; tab: "Friends" | "Servers" | "Groups" }) {
+  const s = useStore();
+  const [friends, setFriends] = useState<string[] | null>(null);
+  const { error, run } = useAction();
+  useEffect(() => {
+    if (tab === "Friends") void run(async () => setFriends(await api<string[]>("GET", `friends/${user.id}/mutual`)));
+  }, [tab, user.id]);
+
+  const rows: { id: string; name: string; note: string; user?: Person; url?: string | null; open: () => void }[] | undefined =
+    tab === "Friends"
+      ? friends?.flatMap((id) => {
+          const u = s.users[id];
+          return u ? [{ id, name: u.displayName, note: `@${u.username}`, user: u, open: () => openModal({ kind: "profile", userId: id }) }] : [];
+        })
+      : tab === "Servers"
+        ? s.servers
+            .filter((x) => x.members.some((m) => m.userId === user.id))
+            .map((x) => ({ id: x.id, name: x.name, note: `${x.members.length} members`, url: x.iconUrl, open: () => (close(), showServer(x.id)) }))
+        : s.dms
+            .filter((d) => (d.memberIds?.length ?? 0) > 2 && d.memberIds!.includes(user.id))
+            .map((d) => ({ id: d.id, name: channelTitle(d, s), note: `${d.memberIds!.length} people`, open: () => (close(), selectChannel(d.id)) }));
+
+  if (error) return <ErrorText>{error}</ErrorText>;
+  if (!rows) return <p className="muted">Loading</p>;
+  if (!rows.length) return <p className="muted">No mutual {tab.toLowerCase()}</p>;
+  return (
+    <div>
+      <p className="muted">
+        {rows.length} mutual {rows.length === 1 ? tab.toLowerCase().slice(0, -1) : tab.toLowerCase()}
+      </p>
+      {rows.map((r) => (
+        <button type="button" className="person" key={r.id} onClick={r.open}>
+          {r.user ? <Avatar user={r.user} size={36} presence /> : <Picture id={r.id} name={r.name} url={r.url} />}
+          <div className="dm-text">
+            <span>{r.name}</span>
+            <small>{r.note}</small>
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function Profile({ user }: { user: Person }) {
+  const [tab, setTab] = useState<(typeof PROFILE_TABS)[number]>("About");
   const me = useStore((s) => s.me);
   const status = useStore((s) => s.presence[user.id] ?? "offline");
   const volume = useStore((s) => s.prefs.volumes[user.id] ?? 1);
@@ -341,37 +388,51 @@ function Profile({ user }: { user: Person }) {
         {user.pronouns && <p>{user.pronouns}</p>}
         <p className="muted">{user.disabled ? "Account turned off" : STATUS_LABEL[status]}</p>
       </div>
-      {user.bio && (
-        <p className="bio">
-          <EmojiText text={user.bio} />
-        </p>
-      )}
-      {owner && <p className="muted">Made by {owner.displayName}</p>}
-      {shared.length > 0 && !mine && <p className="muted">You're both in {shared.map((s) => s.name).join(", ")}</p>}
-      {user.commands.length > 0 && (
-        <div className="commands">
-          {user.commands.map((c) => (
-            <p key={c.name}>
-              <code>
-                /{c.name} {c.usage}
-              </code>{" "}
-              {c.description}
-            </p>
+      {!mine && (
+        <div className="friend-tabs" role="tablist" aria-label="Profile">
+          {PROFILE_TABS.filter((t) => t !== "Friends" || !user.isBot).map((t) => (
+            <button type="button" role="tab" key={t} aria-label={t === "About" ? t : `Mutual ${t.toLowerCase()}`} aria-selected={t === tab} onClick={() => setTab(t)}>
+              {t}
+            </button>
           ))}
         </div>
       )}
-      {friend === "friend" && <Nickname user={user} />}
-      {!mine && !user.isBot && (
-        <Field label={`Call volume: ${Math.round(volume * 100)}%`}>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.05}
-            value={volume}
-            onChange={(e) => setPrefs({ volumes: { ...useStore.getState().prefs.volumes, [user.id]: Number(e.target.value) } })}
-          />
-        </Field>
+      {tab === "About" ? (
+        <>
+          {user.bio && (
+            <p className="bio">
+              <EmojiText text={user.bio} />
+            </p>
+          )}
+          {owner && <p className="muted">Made by {owner.displayName}</p>}
+          {user.commands.length > 0 && (
+            <div className="commands">
+              {user.commands.map((c) => (
+                <p key={c.name}>
+                  <code>
+                    /{c.name} {c.usage}
+                  </code>{" "}
+                  {c.description}
+                </p>
+              ))}
+            </div>
+          )}
+          {friend === "friend" && <Nickname user={user} />}
+          {!mine && !user.isBot && (
+            <Field label={`Call volume: ${Math.round(volume * 100)}%`}>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={volume}
+                onChange={(e) => setPrefs({ volumes: { ...useStore.getState().prefs.volumes, [user.id]: Number(e.target.value) } })}
+              />
+            </Field>
+          )}
+        </>
+      ) : (
+        <Mutual user={user} tab={tab} />
       )}
       <ErrorText>{error}</ErrorText>
       <footer className="dialog-foot">

@@ -1,6 +1,9 @@
 export const isDesktop = "__TAURI_INTERNALS__" in window;
 export const isTouch = matchMedia("(pointer: coarse)").matches;
+export const isAndroid = !isDesktop && /Android/.test(navigator.userAgent);
 export const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+export const APK_URL = "https://github.com/dqfc/bro-app/releases/latest/download/BroApp-Android.apk";
 
 export function load<T>(key: string, fallback: T): T {
   try {

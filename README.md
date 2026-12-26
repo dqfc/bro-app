@@ -6,7 +6,8 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 
 - Servers with text and voice channels, plus direct and group messages
 - Calls with camera, screen sharing (up to 640p), per-person volume and push-to-talk
-- Replies, reactions, pins, mentions, search, formatting and unread counts
+- Replies, reactions, pins, forwarding, mentions, search, formatting and unread counts
+- Profiles with banners, pronouns and statuses, friends with private nicknames, and custom emoji that work everywhere
 - Files up to 50 MB
 - Bots, slash commands and webhooks, described in the [API docs](docs/API.md)
 
@@ -53,6 +54,11 @@ If you use your own domain, set the repository **variable** `BRO_URL` to its add
 | `shared` | Types used by both the backend and the app |
 
 Calls go directly between people, and through the relay only when that isn't possible.
+
+## Phone apps
+
+- **Android** checks each release's `release.txt` when it opens. If there's a newer version, it downloads the APK and asks to install it. The first time, Android asks you to allow installs from Bro app.
+- **iPhone** screen sharing runs in an app extension. When you sideload the IPA, keep its app extensions, or the share button won't work.
 
 ## Work on it
 

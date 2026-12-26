@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { api, errorText, getToken } from "../api";
 import { openModal, selectChannel, set, toast, totalMentions, useStore } from "../store";
 import { useVoice, voice } from "../voice";
-import { isTouch } from "../platform";
+import { isAndroid, isTouch, load, save } from "../platform";
 import { preloadSounds, startRinging, stopRinging } from "../sounds";
 import { Auth, parseLink, type AuthLink } from "./Auth";
 import { AudioOutput, IncomingCall } from "./Call";
 import { Chat } from "./Chat";
+import { GetApp } from "./GetApp";
 import { MemberList, SidePanel } from "./Panels";
 import { Modals } from "./Modals";
 import { Sidebar } from "./Sidebar";
@@ -14,6 +15,7 @@ import { Logo } from "./Logo";
 
 export function App() {
   const phase = useStore((s) => s.phase);
+  const [offerApp, setOfferApp] = useState(() => isAndroid && !load("stayInBrowser", false));
   const [link, setLink] = useState<AuthLink | null>(() => parseLink(location.hash));
 
   useEffect(() => {
@@ -47,6 +49,18 @@ export function App() {
       selectChannel(link.value);
     }
   }, [link, phase]);
+
+  // Email links have something to do first, so they skip this.
+  if (offerApp && link?.kind !== "reset" && link?.kind !== "verify") {
+    return (
+      <GetApp
+        onContinue={() => {
+          save("stayInBrowser", true);
+          setOfferApp(false);
+        }}
+      />
+    );
+  }
 
   return (
     <>

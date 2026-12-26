@@ -560,6 +560,12 @@ a.mention:hover { text-decoration: underline; }
 .top-person:hover { background: var(--hover); }
 .top-person .dot { border-color: var(--bg); }
 .profile .dot { border-color: var(--raised); width: 20px; height: 20px; right: 2px; bottom: 2px; }
+.profile-dialog .friend-tabs { margin: 0 0 -4px -8px; }
+.profile-dialog .friend-tabs button { padding: 0 12px; }
+.profile-dialog .person { margin-left: -8px; width: calc(100% + 16px); }
+.profile-dialog .person > .pic { flex: none; width: 36px; height: 36px; font-size: 13px; }
+.profile-dialog .person small { color: var(--soft); }
+.btn { text-decoration: none; }
 .bio { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commands { display: grid; gap: 4px; font-size: 14px; }
 .pick-list { max-height: 330px; overflow-y: auto; }

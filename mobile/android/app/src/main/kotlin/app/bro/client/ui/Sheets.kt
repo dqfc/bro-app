@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -42,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +68,7 @@ import app.bro.client.attempt
 import app.bro.client.errorText
 import app.bro.client.escaped
 import app.bro.client.obj
+import app.bro.client.scope
 import app.bro.client.unlessCancelled
 import app.bro.client.waitFor
 import java.text.DateFormat
@@ -256,9 +260,68 @@ private fun Profile(user: User) {
         if (user.pronouns.isNotEmpty()) Text(user.pronouns, fontSize = 15.sp)
         Soft(if (user.disabled) "Account turned off" else Store.status(user.id).label, size = 13)
     }
+    var tab by remember(user.id) { mutableStateOf(ProfileTab.About) }
+    if (!mine) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(C.field).padding(4.dp).selectableGroup()) {
+        for (t in ProfileTab.entries) if (t != ProfileTab.Friends || !user.isBot) Box(
+            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (t == tab) C.page else Color.Transparent)
+                .selectable(t == tab, role = androidx.compose.ui.semantics.Role.Tab) { tab = t }.padding(vertical = 9.dp),
+            Alignment.Center,
+        ) { Text(t.name, color = if (t == tab) C.ink else C.soft, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    }
+    if (tab == ProfileTab.About) About(user, mine, friend) else Mutual(user, tab)
+    ErrorText(action.error)
+    ProfileActions(user, mine, friend, shared, action)
+}
+
+private enum class ProfileTab { About, Friends, Servers, Groups }
+
+/** What you have in common with someone, one kind at a time. */
+@Composable
+private fun Mutual(user: User, tab: ProfileTab) {
+    var friends by remember(user.id) { mutableStateOf<List<String>?>(null) }
+    val loading = rememberAction()
+    LaunchedEffect(user.id, tab) {
+        if (tab == ProfileTab.Friends) loading.run { friends = Api.call("GET", "friends/${user.id}/mutual") }
+    }
+    Section("Mutual ${tab.name.lowercase()}") {
+        val count = when (tab) {
+            ProfileTab.Friends -> {
+                val people = friends?.mapNotNull { Store.users[it] }
+                people?.forEach { person -> PersonRow(person, "@${person.username}", click = { Store.sheet = Sheet.Profile(person.id) }) }
+                ErrorText(loading.error)
+                people?.size
+            }
+            ProfileTab.Servers -> {
+                val servers = Store.servers.filter { s -> s.members.any { it.userId == user.id } }
+                for (s in servers) PlaceRow(s.id, s.name, s.iconUrl, "${s.members.size} members") { scope.launch { showServer(s.id) } }
+                servers.size
+            }
+            else -> {
+                val groups = Store.dms.filter { it.memberIds.orEmpty().size > 2 && user.id in it.memberIds.orEmpty() }
+                for (g in groups) PlaceRow(g.id, Store.title(g), null, "${g.memberIds.orEmpty().size} people") { Store.open(g.id) }
+                groups.size
+            }
+        }
+        if (count == 0) Soft("No mutual ${tab.name.lowercase()}") else if (count == null && loading.error == null) Soft("Loading")
+    }
+}
+
+@Composable
+private fun PlaceRow(id: String, name: String, url: String?, note: String, click: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = click).padding(6.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Picture(id, name, url, 40.dp)
+    Column(Modifier.weight(1f)) {
+        Text(name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Soft(note, size = 13, lines = 1)
+    }
+}
+
+@Composable
+private fun About(user: User, mine: Boolean, friend: FriendState?) {
     if (user.bio.isNotEmpty()) EmojiText(user.bio)
     user.botOwnerId?.let { Soft("Made by ${Store.name(it)}") }
-    if (!mine && shared.isNotEmpty()) Soft("You're both in ${shared.joinToString(", ") { it.name }}")
     if (user.commands.isNotEmpty()) Section("Commands") {
         for (c in user.commands) Column {
             Text("/${c.name} ${c.usage}", style = Mono)
@@ -276,7 +339,10 @@ private fun Profile(user: User) {
             colors = SliderDefaults.colors(thumbColor = C.go, activeTrackColor = C.go, inactiveTrackColor = C.field),
         )
     }
-    ErrorText(action.error)
+}
+
+@Composable
+private fun ProfileActions(user: User, mine: Boolean, friend: FriendState?, shared: List<Server>, action: Action) {
     Column {
         if (mine) {
             Line(Ico.Edit, "Edit profile") { Store.sheet = Sheet.Settings }

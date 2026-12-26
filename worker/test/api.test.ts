@@ -430,6 +430,17 @@ describe("friends", () => {
     expect((await call("PATCH", `friends/${samId}`, { nickname: "" }, owner)).data).toEqual({ userId: samId, state: "friend" });
     expect((await call("PATCH", "friends/nobody", { nickname: "x" }, owner)).status).toBe(404);
 
+    // Kim is friends with Sam, so Sam is a mutual friend of Olive and Kim.
+    const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
+    const kimId = (await call("GET", "me", undefined, kim)).data.id;
+    await add({ userId: samId }, kim);
+    expect((await call("GET", `friends/${kimId}/mutual`, undefined, owner)).data).toEqual([]);
+    await add({ userId: kimId }, sam);
+    expect((await call("GET", `friends/${kimId}/mutual`, undefined, owner)).data).toEqual([samId]);
+    expect((await call("GET", `friends/${olive}/mutual`, undefined, kim)).data).toEqual([samId]);
+    expect((await call("GET", `friends/${samId}/mutual`, undefined, owner)).data).toEqual([]);
+    await call("DELETE", `friends/${samId}`, undefined, kim);
+
     expect((await call("DELETE", `friends/${samId}`, undefined, owner)).status).toBe(200);
     await samWs.next("friend_remove", (e) => e.d.userId === olive);
     expect((await call("GET", "friends", undefined, sam)).data).toEqual([]);

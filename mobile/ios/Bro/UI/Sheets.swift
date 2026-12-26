@@ -263,12 +263,77 @@ private struct ProfileTop: View {
     }
 }
 
+private enum ProfileTab: String, CaseIterable {
+    case about = "About", friends = "Friends", servers = "Servers", groups = "Groups"
+}
+
+/** What you have in common with someone, one kind at a time. */
+private struct Mutual: View {
+    var user: User
+    var tab: ProfileTab
+    @State private var store = Store.shared
+    @State private var friends: [String]?
+    @State private var loading = Action()
+
+    var body: some View {
+        switch tab {
+        case .about: EmptyView()
+        case .friends:
+            Section {
+                if let friends {
+                    let people = friends.compactMap { store.users[$0] }
+                    ForEach(people) { person in
+                        Button { store.sheet = .profile(person.id) } label: { PersonRow(user: person, note: "@\(person.username)") {} }
+                    }
+                    empty(people.isEmpty)
+                } else if let error = loading.error {
+                    ErrorText(error)
+                } else {
+                    ProgressView()
+                }
+            } header: { Text("Mutual friends") }
+            .task(id: user.id) { loading.run { friends = try await Api.call("GET", "friends/\(user.id)/mutual") } }
+        case .servers:
+            let servers = store.servers.filter { $0.members.contains { $0.userId == user.id } }
+            Section("Mutual servers") {
+                ForEach(servers) { server in
+                    Button { Task { await showServer(server.id) } } label: { row(server.id, server.name, server.iconUrl, "\(server.members.count) members") }
+                }
+                empty(servers.isEmpty)
+            }
+        case .groups:
+            let groups = store.dms.filter { ($0.memberIds ?? []).count > 2 && ($0.memberIds ?? []).contains(user.id) }
+            Section("Mutual groups") {
+                ForEach(groups) { group in
+                    Button { store.open(group.id) } label: { row(group.id, store.title(group), nil, "\((group.memberIds ?? []).count) people") }
+                }
+                empty(groups.isEmpty)
+            }
+        }
+    }
+
+    @ViewBuilder private func empty(_ yes: Bool) -> some View {
+        if yes { Text("No mutual \(tab.rawValue.lowercased())").foregroundStyle(Color.soft) }
+    }
+
+    private func row(_ id: String, _ name: String, _ url: String?, _ note: String) -> some View {
+        HStack(spacing: 12) {
+            Picture(id: id, name: name, url: url, size: 38)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).fontWeight(.medium).foregroundStyle(Color.ink).lineLimit(1)
+                Text(note).font(.footnote).foregroundStyle(Color.soft)
+            }
+        }
+    }
+}
+
 private struct ProfileView: View {
     var user: User
     @State private var store = Store.shared
     @State private var action = Action()
     @State private var nickname: String
     @State private var naming = Action()
+    @State private var tab = ProfileTab.about
 
     init(user: User) {
         self.user = user
@@ -288,47 +353,20 @@ private struct ProfileView: View {
                     if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.subheadline) }
                     Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.footnote).foregroundStyle(Color.soft)
                 }
-                if !user.bio.isEmpty { EmojiText(user.bio) }
-                if let owner = user.botOwnerId { Text("Made by \(store.name(owner))").foregroundStyle(Color.soft) }
-                if !mine && !shared.isEmpty { Text("You're both in \(shared.map(\.name).joined(separator: ", "))").foregroundStyle(Color.soft) }
-            }
-            if !user.commands.isEmpty {
-                Section("Commands") {
-                    ForEach(user.commands, id: \.name) { c in
-                        VStack(alignment: .leading) {
-                            Text("/\(c.name) \(c.usage)").font(.callout.monospaced())
-                            Text(c.description).font(.footnote).foregroundStyle(Color.soft)
-                        }
+                if !mine {
+                    Picker("Profile", selection: $tab) {
+                        ForEach(ProfileTab.allCases.filter { $0 != .friends || !user.isBot }, id: \.self) { Text($0.rawValue) }
                     }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+                if tab == .about {
+                    if !user.bio.isEmpty { EmojiText(user.bio) }
+                    if let owner = user.botOwnerId { Text("Made by \(store.name(owner))").foregroundStyle(Color.soft) }
                 }
             }
-            if friend == .friend {
-                Section {
-                    TextField(user.realName ?? user.displayName, text: $nickname)
-                        .autocorrectionDisabled()
-                        .onSubmit(saveNickname)
-                    let current = user.realName == nil ? "" : user.displayName
-                    if nickname.trimmingCharacters(in: .whitespaces) != current {
-                        Button("Save nickname", action: saveNickname).disabled(naming.busy)
-                    }
-                    ErrorText(naming.error)
-                } header: {
-                    Text("Nickname")
-                } footer: {
-                    Text("Only you see this. Leave it empty to use their own name.")
-                }
-            }
-            if !mine && !user.isBot {
-                Section("Call volume") {
-                    Slider(value: Binding(
-                        get: { store.prefs.volumes[user.id] ?? 1 },
-                        set: {
-                            store.prefs.volumes[user.id] = $0
-                            Voice.shared.applyOutput()
-                        }
-                    ), in: 0...1)
-                }
-            }
+            Mutual(user: user, tab: tab)
+            if tab == .about { about(mine: mine, friend: friend) }
             Section {
                 if let error = action.error { ErrorText(error) }
                 if mine {
@@ -350,6 +388,46 @@ private struct ProfileView: View {
         }
         .titled("Profile")
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder private func about(mine: Bool, friend: FriendState?) -> some View {
+        if !user.commands.isEmpty {
+            Section("Commands") {
+                ForEach(user.commands, id: \.name) { c in
+                    VStack(alignment: .leading) {
+                        Text("/\(c.name) \(c.usage)").font(.callout.monospaced())
+                        Text(c.description).font(.footnote).foregroundStyle(Color.soft)
+                    }
+                }
+            }
+        }
+        if friend == .friend {
+            Section {
+                TextField(user.realName ?? user.displayName, text: $nickname)
+                    .autocorrectionDisabled()
+                    .onSubmit(saveNickname)
+                let current = user.realName == nil ? "" : user.displayName
+                if nickname.trimmingCharacters(in: .whitespaces) != current {
+                    Button("Save nickname", action: saveNickname).disabled(naming.busy)
+                }
+                ErrorText(naming.error)
+            } header: {
+                Text("Nickname")
+            } footer: {
+                Text("Only you see this. Leave it empty to use their own name.")
+            }
+        }
+        if !mine && !user.isBot {
+            Section("Call volume") {
+                Slider(value: Binding(
+                    get: { store.prefs.volumes[user.id] ?? 1 },
+                    set: {
+                        store.prefs.volumes[user.id] = $0
+                        Voice.shared.applyOutput()
+                    }
+                ), in: 0...1)
+            }
+        }
     }
 
     private func saveNickname() {
