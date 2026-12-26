@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.selected
@@ -394,7 +395,7 @@ fun Picture(id: String, name: String, url: String?, size: Dp, modifier: Modifier
     val hue = hues[(id.hashCode().toUInt() % 8u).toInt()]
     val initials = name.split(" ").filter { it.isNotEmpty() }.take(2).joinToString("") { String(Character.toChars(it.codePointAt(0))) }.uppercase()
     RemoteImage(Store.media(url), null, modifier.size(size).clip(RoundedCornerShape(size * 0.36f))) {
-        Box(Modifier.size(size).background(Color.hsv(hue, 0.55f, 0.62f)), Alignment.Center) {
+        Box(Modifier.size(size).background(Color.hsv(hue, 0.55f, 0.62f)).clearAndSetSemantics {}, Alignment.Center) {
             Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.38f).sp, lineHeight = (size.value * 0.4f).sp)
         }
     }

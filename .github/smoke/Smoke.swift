@@ -31,6 +31,7 @@ final class Smoke: XCTestCase {
         tap("Accept"); tap("All Friends"); shot("04-all-friends")
         app.navigationBars.buttons.firstMatch.tap(); sleep(1)
         shot("05-back")
+        tap("Bro app"); shot("05-server")
         tap("general"); sleep(2); shot("06-chat")
         let box = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
         box.tap(); box.typeText("hello from iPhone"); shot("07-typing")
