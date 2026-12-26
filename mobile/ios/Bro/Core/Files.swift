@@ -112,32 +112,35 @@ enum Files {
         return CGSize(width: max(1, size.width * scale), height: max(1, size.height * scale))
     }
 
-    /** Fits an emoji inside a small square, keeping see-through parts see-through. */
-    static func small(_ source: URL, _ side: CGFloat) throws -> PickedFile {
-        guard let image = UIImage(contentsOfFile: source.path) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
-        let size = fit(image.size, side)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.opaque = false
-        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-        guard let data = drawn.pngData() else { throw ApiError(status: 0, message: "Couldn't read that picture") }
-        let url = try temporary("emoji.png")
-        try data.write(to: url)
-        return PickedFile(url: url, name: "emoji.png", type: "image/png", width: Int(size.width), height: Int(size.height))
+    /** Animated GIFs would stop moving. */
+    static func canCrop(_ url: URL) -> Bool {
+        guard let kind = UTType(filenameExtension: url.pathExtension) else { return false }
+        return kind.conforms(to: .image) && !kind.conforms(to: .gif) && !kind.conforms(to: .svg)
     }
 
-    /** Cuts the middle out of a picture at this size. */
-    static func crop(_ source: URL, _ width: Int, _ height: Int) throws -> PickedFile {
+    /** Cuts the box out of a picture, and shrinks it to fit. */
+    static func cut(_ source: URL, _ box: CropBox, within limit: CGSize) throws -> PickedFile {
         guard let image = UIImage(contentsOfFile: source.path) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
-        let size = CGSize(width: width, height: height)
-        let scale = max(size.width / image.size.width, size.height / image.size.height)
-        let drawn = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let full = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let part = CGSize(width: full.width * box.w, height: full.height * box.h)
+        let scale = min(1, limit.width / part.width, limit.height / part.height)
+        let size = CGSize(width: max(1, (part.width * scale).rounded()), height: max(1, (part.height * scale).rounded()))
+        // The rest can be see-through, which JPEG can't be.
+        let photo = ["jpg", "jpeg", "heic", "heif"].contains(source.pathExtension.lowercased())
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-            image.draw(in: CGRect(x: (size.width - drawn.width) / 2, y: (size.height - drawn.height) / 2, width: drawn.width, height: drawn.height))
+        format.opaque = photo
+        let drawn = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            context.cgContext.interpolationQuality = .high
+            image.draw(in: CGRect(x: -box.x * full.width * scale, y: -box.y * full.height * scale, width: full.width * scale, height: full.height * scale))
         }
-        return PickedFile(url: try save(small, as: "picture.jpg"), name: "picture.jpg", type: "image/jpeg", width: width, height: height)
+        guard let data = photo ? drawn.jpegData(compressionQuality: 0.9) : drawn.pngData() else { throw ApiError(status: 0, message: "Couldn't read that picture") }
+        let url = try temporary("\(source.deletingPathExtension().lastPathComponent).\(photo ? "jpg" : "png")")
+        try data.write(to: url)
+        return PickedFile(
+            url: url, name: url.lastPathComponent, type: photo ? "image/jpeg" : "image/png", width: Int(size.width), height: Int(size.height),
+            preview: drawn.preparingThumbnail(of: fit(size, 240))
+        )
     }
 
     static func download(_ url: URL, name: String) async throws -> URL {

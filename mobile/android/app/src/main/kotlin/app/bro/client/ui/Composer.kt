@@ -65,10 +65,12 @@ import app.bro.client.App
 import app.bro.client.Attachment
 import app.bro.client.Channel
 import app.bro.client.ChannelType
+import app.bro.client.CropBox
 import app.bro.client.Files
 import app.bro.client.Limits
 import app.bro.client.Local
 import app.bro.client.Permits
+import app.bro.client.PickedFile
 import app.bro.client.Sheet
 import app.bro.client.Socket
 import app.bro.client.Store
@@ -91,6 +93,10 @@ private class Upload {
     var preparing by mutableStateOf(true)
     var done by mutableStateOf<Attachment?>(null)
     var error by mutableStateOf<String?>(null)
+
+    /** What was picked, so cropping again starts from the full picture. */
+    var original by mutableStateOf<PickedFile?>(null)
+    var box: CropBox? = null
     var job: Job? = null
 }
 
@@ -105,13 +111,13 @@ fun Composer(channel: Channel) {
     val editing = Store.editing?.takeIf { it.channelId == channel.id }
     val reply = Store.replyingTo[channel.id]
 
-    fun add(uri: Uri) {
-        if (uploads.size >= Limits.ATTACHMENTS) return Store.say("Up to ${Limits.ATTACHMENTS} files per message", bad = true)
-        val item = Upload()
-        uploads += item
+    var cropping by remember { mutableStateOf<Upload?>(null) }
+
+    fun start(item: Upload, get: suspend () -> PickedFile) {
         item.job = scope.launch {
             try {
-                val file = Files.prepare(uri)
+                val file = get()
+                if (item.original == null) item.original = file
                 item.name = file.name
                 item.preview = file.preview
                 item.preparing = false
@@ -121,6 +127,13 @@ fun Composer(channel: Channel) {
                 item.error = errorText(e.unlessCancelled())
             }
         }
+    }
+
+    fun add(uri: Uri) {
+        if (uploads.size >= Limits.ATTACHMENTS) return Store.say("Up to ${Limits.ATTACHMENTS} files per message", bad = true)
+        val item = Upload()
+        uploads += item
+        start(item) { Files.prepare(uri) }
     }
 
     // Survives Android closing the app to make room for the camera.
@@ -187,6 +200,22 @@ fun Composer(channel: Channel) {
         lastTyping = 0
     }
 
+    cropping?.let { old ->
+        val original = old.original ?: return@let
+        Crop(original, start = old.box, close = { cropping = null }) { file, box ->
+            cropping = null
+            val index = uploads.indexOf(old)
+            if (index < 0) return@Crop
+            old.job?.cancel()
+            // The cropped version uploads in its place.
+            val item = Upload()
+            item.original = original
+            item.box = box
+            uploads[index] = item
+            start(item) { file }
+        }
+    }
+
     Column(Modifier.fillMaxWidth().background(C.page).padding(10.dp, 4.dp, 10.dp, 8.dp), Arrangement.spacedBy(6.dp)) {
         Typing(channel)
         Suggestions(channel, field) { word, insert ->
@@ -198,7 +227,7 @@ fun Composer(channel: Channel) {
         else if (reply != null) Context(Ico.Reply, "Replying to ${reply.webhook?.name ?: Store.name(reply.authorId)}") { Store.replyingTo.remove(channel.id) }
         if (uploads.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                for (item in uploads.toList()) UploadTile(item) {
+                for (item in uploads.toList()) UploadTile(item, crop = { cropping = item }) {
                     item.job?.cancel()
                     uploads -= item
                 }
@@ -259,7 +288,7 @@ private fun Context(icon: ImageVector, text: String, cancel: () -> Unit) = Row(
 }
 
 @Composable
-private fun UploadTile(item: Upload, remove: () -> Unit) = Box(Modifier.width(if (item.error == null) 88.dp else 140.dp).clip(RoundedCornerShape(9.dp)).background(C.field)) {
+private fun UploadTile(item: Upload, crop: () -> Unit, remove: () -> Unit) = Box(Modifier.width(if (item.error == null) 88.dp else 140.dp).clip(RoundedCornerShape(9.dp)).background(C.field)) {
     Column(Modifier.padding(bottom = 6.dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().height(64.dp), Alignment.Center) {
             val preview = item.preview
@@ -274,6 +303,9 @@ private fun UploadTile(item: Upload, remove: () -> Unit) = Box(Modifier.width(if
         if (item.done == null && item.error == null) LinearProgressIndicator({ item.progress }, Modifier.fillMaxWidth().padding(horizontal = 6.dp), color = C.go, trackColor = C.line)
     }
     IconButton(Ico.Close, "Remove ${item.name}", Modifier.align(Alignment.TopEnd).padding(3.dp), Color.White, Color.Black.copy(alpha = 0.6f), 28.dp, 15.dp, run = remove)
+    if (item.original?.let(Files::canCrop) == true) {
+        IconButton(Ico.Crop, "Crop ${item.name}", Modifier.align(Alignment.TopStart).padding(3.dp), Color.White, Color.Black.copy(alpha = 0.6f), 28.dp, 15.dp, run = crop)
+    }
 }
 
 @Composable

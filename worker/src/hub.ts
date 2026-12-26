@@ -169,6 +169,7 @@ export class Hub extends DurableObject<Env> {
         this.ticketSecret = randomToken();
         this.setMeta("ticket_secret", this.ticketSecret);
       }
+      await this.scheduleAlarm();
     });
   }
 

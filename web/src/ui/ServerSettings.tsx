@@ -5,7 +5,9 @@ import { api, errorText, uploadFile } from "../api";
 import { mediaUrl } from "../media";
 import { apiBase } from "../platform";
 import { myRole, openModal, useStore } from "../store";
-import { ImagePicker, PICTURES, resize } from "./ImagePicker";
+import { canCrop } from "../crop";
+import { Crop } from "./Crop";
+import { ImagePicker, PICTURES } from "./ImagePicker";
 import { attempt, Avatar, Button, copy, ErrorText, Field, IconButton, Picture, ServerIcon, useAction } from "./kit";
 import { InviteForm, inviteLink } from "./Modals";
 import { TabbedDialog } from "./Tabs";
@@ -127,10 +129,15 @@ function Channels({ server }: { server: Server }) {
 function Emojis({ server }: { server: Server }) {
   const [name, setName] = useState("");
   const [file, setFile] = useState<{ file: File; preview: string } | null>(null);
+  const [cropping, setCropping] = useState<File | null>(null);
   const { busy, error, run } = useAction();
   const drop = () => {
     if (file) URL.revokeObjectURL(file.preview);
     setFile(null);
+  };
+  const take = (next: File) => {
+    drop();
+    setFile({ file: next, preview: URL.createObjectURL(next) });
   };
   return (
     <>
@@ -138,7 +145,7 @@ function Emojis({ server }: { server: Server }) {
         onSubmit={(e) => {
           e.preventDefault();
           void run(async () => {
-            const uploaded = await uploadFile(await resize(file!.file, 128, 128, false)).promise;
+            const uploaded = await uploadFile(file!.file).promise;
             await api("POST", `servers/${server.id}/emojis`, { name, fileId: uploaded.id });
             setName("");
             drop();
@@ -156,8 +163,8 @@ function Emojis({ server }: { server: Server }) {
               const next = e.target.files?.[0];
               e.target.value = "";
               if (!next) return;
-              drop();
-              setFile({ file: next, preview: URL.createObjectURL(next) });
+              if (canCrop(next)) setCropping(next);
+              else take(next);
               if (!name) setName(next.name.replace(/\.\w+$/, "").replace(/\W+/g, "_").replace(/^_+|_+$/g, "").toLowerCase().slice(0, 32));
             }}
           />
@@ -182,6 +189,17 @@ function Emojis({ server }: { server: Server }) {
         </Field>
         <ErrorText>{error}</ErrorText>
       </form>
+      {cropping && (
+        <Crop
+          file={cropping}
+          fit={128}
+          onClose={() => setCropping(null)}
+          onDone={(done) => {
+            setCropping(null);
+            take(done);
+          }}
+        />
+      )}
       <ul className="rows">
         {server.emojis.map((e) => (
           <li key={e.id}>

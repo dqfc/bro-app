@@ -22,9 +22,39 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** A file on its way to being sent. It's always our own temporary copy. */
 class PickedFile(val file: File, val name: String, val type: String, val width: Int? = null, val height: Int? = null, val preview: Bitmap? = null)
+
+/** A part of a picture, in fractions of its width and height. */
+data class CropBox(val x: Float = 0f, val y: Float = 0f, val w: Float = 1f, val h: Float = 1f) {
+    enum class Corner(val left: Boolean, val top: Boolean) { TopLeft(true, true), TopRight(false, true), BottomLeft(true, false), BottomRight(false, false) }
+
+    fun moved(dx: Float, dy: Float) = copy(x = (x + dx).coerceIn(0f, max(0f, 1 - w)), y = (y + dy).coerceIn(0f, max(0f, 1 - h)))
+
+    /** Drags one corner by this much. The opposite corner stays where it is. */
+    fun dragged(corner: Corner, dx: Float, dy: Float, ratio: Float?, least: Float): CropBox {
+        val roomW = if (corner.left) x + w else 1 - x
+        val roomH = if (corner.top) y + h else 1 - y
+        var newW = (w + if (corner.left) -dx else dx).coerceIn(minOf(least, roomW), roomW)
+        var newH = (h + if (corner.top) -dy else dy).coerceIn(minOf(least, roomH), roomH)
+        if (ratio != null) {
+            newW = minOf(max(newW, newH * ratio), roomW, roomH * ratio)
+            newH = newW / ratio
+        }
+        return CropBox(if (corner.left) x + w - newW else x, if (corner.top) y + h - newH else y, newW, newH)
+    }
+
+    companion object {
+        /** The largest centred box. `ratio` is the box's width over its height, both as fractions. */
+        fun centred(ratio: Float): CropBox {
+            val w = minOf(1f, ratio)
+            val h = minOf(1f, 1 / ratio)
+            return CropBox((1 - w) / 2, (1 - h) / 2, w, h)
+        }
+    }
+}
 
 object Files {
     fun temporary(name: String): File {
@@ -143,39 +173,29 @@ object Files {
         return image
     }
 
-    /** Cuts a picture to fill a shape. Animated GIFs are left alone so they keep moving. */
-    suspend fun crop(uri: Uri, width: Int, height: Int): PickedFile {
-        val picked = prepare(uri)
-        if (picked.type == "image/gif") return picked
-        return withContext(Dispatchers.IO) {
-            val image = picture(picked.file, max(width, height) * 2) ?: throw ApiError(0, "Couldn't read that picture")
-            val scale = minOf(image.width.toFloat() / width, image.height.toFloat() / height)
-            val w = (width * scale).toInt()
-            val h = (height * scale).toInt()
-            val left = (image.width - w) / 2
-            val top = (image.height - h) / 2
-            val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            Canvas(out).drawBitmap(image, Rect(left, top, left + w, top + h), Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
-            png(out)
-        }
-    }
+    /** Animated GIFs would stop moving. */
+    fun canCrop(file: PickedFile) = file.type.startsWith("image/") && file.type != "image/gif" && !file.type.startsWith("image/svg")
 
-    /** Shrinks a picture to emoji size. */
-    suspend fun emoji(uri: Uri): PickedFile {
-        val picked = prepare(uri)
-        if (picked.type == "image/gif") return picked
-        return withContext(Dispatchers.IO) {
-            val image = picture(picked.file, 256) ?: throw ApiError(0, "Couldn't read that picture")
-            val scale = minOf(1f, 128f / max(image.width, image.height))
-            png(Bitmap.createScaledBitmap(image, max(1, (image.width * scale).toInt()), max(1, (image.height * scale).toInt()), true))
-        }
-    }
+    /** A picture at about the size of the screen. */
+    suspend fun view(file: PickedFile): Bitmap? = withContext(Dispatchers.IO) { picture(file.file, 1200) }
 
-    /** PNG keeps see-through pictures see-through. */
-    private fun png(image: Bitmap): PickedFile {
-        val file = temporary("picture.png")
-        file.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        return PickedFile(file, "picture.png", "image/png", image.width, image.height, image)
+    /** Cuts the box out of a picture, and shrinks it to fit. */
+    suspend fun cut(picked: PickedFile, box: CropBox, width: Int, height: Int): PickedFile = withContext(Dispatchers.IO) {
+        // Reads no more than it needs, since large photos can run a phone out of memory.
+        val side = (max(width / box.w, height / box.h) * 2).coerceAtMost(3000f).toInt()
+        val image = picture(picked.file, side) ?: throw ApiError(0, "Couldn't read that picture")
+        val left = (image.width * box.x).toInt()
+        val top = (image.height * box.y).toInt()
+        val w = (image.width * box.w).toInt().coerceIn(1, image.width - left)
+        val h = (image.height * box.h).toInt().coerceIn(1, image.height - top)
+        val scale = minOf(1f, width.toFloat() / w, height.toFloat() / h)
+        val out = Bitmap.createBitmap(max(1, (w * scale).roundToInt()), max(1, (h * scale).roundToInt()), Bitmap.Config.ARGB_8888)
+        Canvas(out).drawBitmap(image, Rect(left, top, left + w, top + h), Rect(0, 0, out.width, out.height), Paint(Paint.FILTER_BITMAP_FLAG))
+        // The rest can be see-through, which JPEG can't be.
+        val photo = picked.type == "image/jpeg"
+        val file = temporary("${picked.file.nameWithoutExtension}.${if (photo) "jpg" else "png"}")
+        if (photo) save(out, file) else file.outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        PickedFile(file, file.name, if (photo) "image/jpeg" else "image/png", out.width, out.height, small(out))
     }
 
     /** Saves a file to the phone's Downloads folder. */

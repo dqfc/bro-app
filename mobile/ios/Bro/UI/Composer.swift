@@ -15,6 +15,9 @@ struct Composer: View {
         var preparing = true
         var done: Attachment?
         var error: String?
+        /** What was picked, so cropping again starts from the full picture. */
+        var original: PickedFile?
+        var box: CropBox?
         @ObservationIgnored var task: Task<Void, Never>?
         init(name: String) { self.name = name }
     }
@@ -33,6 +36,7 @@ struct Composer: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var choosingFiles = false
     @State private var takingPhoto = false
+    @State private var cropping: Item?
     @State private var editText = ""
     @State private var lastTyping = Date.distantPast
     @FocusState private var focused: Bool
@@ -123,6 +127,11 @@ struct Composer: View {
             }
             .ignoresSafeArea()
         }
+        .fullScreenCover(item: $cropping) { item in
+            if let original = item.original {
+                CropView(url: original.url, start: item.box) { file, box in replace(item, file, box) }
+            }
+        }
         .onChange(of: store.editing) { _, message in
             guard let message, message.channelId == channel.id else { return }
             editText = message.content
@@ -198,6 +207,14 @@ struct Composer: View {
                         }
                         .padding(3)
                         .accessibilityLabel("Remove \(item.name)")
+                        if let original = item.original, Files.canCrop(original.url) {
+                            Button { cropping = item } label: {
+                                Image(systemName: "crop").font(.caption.bold()).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: Circle())
+                            }
+                            .padding(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityLabel("Crop \(item.name)")
+                        }
                     }
                 }
             }
@@ -270,9 +287,25 @@ struct Composer: View {
         guard items.count < Limits.attachments else { return store.say("Up to \(Limits.attachments) files per message", bad: true) }
         let item = Item(name: name)
         items.append(item)
+        start(item) { try await Files.prepare(try await get()) }
+    }
+
+    /** Swaps a picture for its cropped version, which uploads in its place. */
+    private func replace(_ old: Item, _ file: PickedFile, _ box: CropBox) {
+        guard let index = items.firstIndex(where: { $0.id == old.id }) else { return }
+        old.task?.cancel()
+        let item = Item(name: file.name)
+        item.original = old.original
+        item.box = box
+        items[index] = item
+        start(item) { file }
+    }
+
+    private func start(_ item: Item, _ get: @escaping () async throws -> PickedFile) {
         item.task = Task {
             do {
-                let file = try await Files.prepare(try await get())
+                let file = try await get()
+                if item.original == nil { item.original = file }
                 item.name = file.name
                 item.preview = file.preview
                 item.preparing = false

@@ -1,12 +1,14 @@
-import { File as FileIcon, Plus, SendHorizontal, Smile, X } from "lucide-react";
+import { Crop as CropIcon, File as FileIcon, Plus, SendHorizontal, Smile, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type Channel } from "../../../shared/protocol";
 import { ApiError, errorText, uploadFile, type Upload } from "../api";
+import { canCrop, type Box } from "../crop";
 import { searchEmoji } from "../emoji";
 import { formatBytes } from "../media";
 import { isTouch } from "../platform";
 import { send, sendMessage } from "../socket";
 import { canManage, channelMembers, set, setDraft, toast, useStore } from "../store";
+import { Crop } from "./Crop";
 import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
 import { Avatar, IconButton, useDismiss } from "./kit";
@@ -14,6 +16,9 @@ import { Avatar, IconButton, useDismiss } from "./kit";
 interface Item {
   key: number;
   file: File;
+  /** What was picked, so cropping again starts from the full picture. */
+  original: File;
+  box?: Box;
   preview: string | null;
   progress: number;
   done: Attachment | null;
@@ -37,6 +42,7 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
   const replying = useStore((s) => s.replyingTo[channelId]);
   const replyName = useStore((s) => replying && (replying.webhook?.name ?? s.users[replying.authorId]?.displayName));
   const [items, setItems] = useState<Item[]>([]);
+  const [cropping, setCropping] = useState<Item | null>(null);
   const [emoji, setEmoji] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [caret, setCaret] = useState(0);
@@ -73,19 +79,30 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
     const list = [...files];
     const room = MAX_ATTACHMENTS - itemsRef.current.length;
     if (list.length > room) toast(`Up to ${MAX_ATTACHMENTS} files per message`, true);
-    const added = list.slice(0, room).map((file): Item => {
-      const key = nextKey++;
-      const patch = (p: Partial<Item>) => setItems((all) => all.map((i) => (i.key === key ? { ...i, ...p } : i)));
-      const upload = uploadFile(file, (progress) => patch({ progress }));
-      upload.promise.then(
-        (done) => patch({ done, progress: 1 }),
-        (err) => !(err instanceof ApiError && err.code === "cancelled") && patch({ error: errorText(err) }),
-      );
-      const preview = /^image\/(?!svg)/.test(file.type) ? URL.createObjectURL(file) : null;
-      return { key, file, preview, progress: 0, done: null, error: null, upload };
-    });
+    const added = list.slice(0, room).map((file) => start(file, file));
     setItems((all) => [...all, ...added]);
     area.current?.focus();
+  };
+
+  const start = (file: File, original: File, box?: Box): Item => {
+    const key = nextKey++;
+    const patch = (p: Partial<Item>) => setItems((all) => all.map((i) => (i.key === key ? { ...i, ...p } : i)));
+    const upload = uploadFile(file, (progress) => patch({ progress }));
+    upload.promise.then(
+      (done) => patch({ done, progress: 1 }),
+      (err) => !(err instanceof ApiError && err.code === "cancelled") && patch({ error: errorText(err) }),
+    );
+    const preview = /^image\/(?!svg)/.test(file.type) ? URL.createObjectURL(file) : null;
+    return { key, file, original, box, preview, progress: 0, done: null, error: null, upload };
+  };
+
+  /** Swaps a picture for its cropped version, which uploads in its place. */
+  const crop = (item: Item, file: File, box: Box) => {
+    setCropping(null);
+    item.upload.cancel();
+    if (item.preview) URL.revokeObjectURL(item.preview);
+    const next = start(file, item.original, box);
+    setItems((all) => all.map((i) => (i.key === item.key ? next : i)));
   };
 
   const removeItem = (item: Item) => {
@@ -280,6 +297,11 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
                 <strong>{i.file.name}</strong>
                 <small>{i.error ?? formatBytes(i.file.size)}</small>
               </span>
+              {canCrop(i.original) && (
+                <IconButton label={`Crop ${i.file.name}`} onClick={() => setCropping(i)}>
+                  <CropIcon />
+                </IconButton>
+              )}
               <IconButton label={`Remove ${i.file.name}`} onClick={() => removeItem(i)}>
                 <X />
               </IconButton>
@@ -287,6 +309,14 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
             </li>
           ))}
         </ul>
+      )}
+      {cropping && (
+        <Crop
+          file={cropping.original}
+          start={cropping.box}
+          onClose={() => setCropping(null)}
+          onDone={(file, box) => crop(cropping, file, box)}
+        />
       )}
       <div className="composer-row">
         <IconButton label="Add files" onClick={() => picker.current!.click()}>

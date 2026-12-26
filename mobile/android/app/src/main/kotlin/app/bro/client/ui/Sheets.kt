@@ -58,6 +58,7 @@ import app.bro.client.FriendState
 import app.bro.client.Invite
 import app.bro.client.Markdown
 import app.bro.client.Message
+import app.bro.client.PickedFile
 import app.bro.client.Role
 import app.bro.client.Server
 import app.bro.client.Session
@@ -593,10 +594,21 @@ private fun Members(id: String) {
 @Composable
 fun ImageField(path: String, field: String, hasImage: Boolean, what: String = "picture", width: Int = 256, height: Int = 256, current: @Composable () -> Unit) {
     val action = rememberAction()
+    var cropping by remember { mutableStateOf<PickedFile?>(null) }
+    suspend fun save(file: PickedFile) {
+        val uploaded = Api.upload(file)
+        Api.raw("PATCH", path, obj(field to uploaded.id))
+    }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) action.run {
-            val uploaded = Api.upload(Files.crop(uri, width, height))
-            Api.raw("PATCH", path, obj(field to uploaded.id))
+            val picked = Files.prepare(uri)
+            if (Files.canCrop(picked)) cropping = picked else save(picked)
+        }
+    }
+    cropping?.let { picked ->
+        Crop(picked, width, height, locked = true, close = { cropping = null }) { file, _ ->
+            cropping = null
+            action.run { save(file) }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {

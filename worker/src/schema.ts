@@ -95,4 +95,9 @@ export const MIGRATIONS: string[][] = [
     // How many more times to try moving an image from e2 to the image host.
     `ALTER TABLE files ADD COLUMN host_tries INTEGER NOT NULL DEFAULT 0`,
   ],
+  [
+    // Images from before there was an image host move there too.
+    `UPDATE files SET host_tries = 5 WHERE store = 'e2'
+      AND type IN ('image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp')`,
+  ],
 ];

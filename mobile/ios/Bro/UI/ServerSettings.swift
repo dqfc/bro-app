@@ -133,6 +133,7 @@ private struct EmojiSettings: View {
     @State private var name = ""
     @State private var picked: PhotosPickerItem?
     @State private var file: PickedFile?
+    @State private var cropping: Cropping?
     @State private var reading = Action()
     @State private var action = Action()
 
@@ -186,9 +187,17 @@ private struct EmojiSettings: View {
             picked = nil
             reading.run {
                 guard let media = try await item.loadTransferable(type: PickedMedia.self) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
-                // Animated GIFs are left alone so they keep moving.
-                file = media.url.pathExtension.lowercased() == "gif" ? try await Files.prepare(media.url) : try Files.small(media.url, 128)
+                guard Files.canCrop(media.url) else {
+                    file = try await Files.prepare(media.url)
+                    return
+                }
+                // iOS can't open this until the photo picker has finished closing.
+                try await Task.sleep(for: .milliseconds(600))
+                cropping = Cropping(url: media.url)
             }
+        }
+        .fullScreenCover(item: $cropping) { picture in
+            CropView(url: picture.url, limit: CGSize(width: 128, height: 128)) { cut, _ in file = cut }
         }
     }
 }

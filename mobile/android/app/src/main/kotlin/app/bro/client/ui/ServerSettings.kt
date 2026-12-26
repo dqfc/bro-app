@@ -141,9 +141,21 @@ private fun People(server: Server) = Column {
 private fun EmojiSettings(server: Server) {
     var name by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<PickedFile?>(null) }
+    var cropping by remember { mutableStateOf<PickedFile?>(null) }
     val reading = rememberAction()
     val action = rememberAction()
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) reading.run { file = Files.emoji(uri) } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) reading.run {
+            val picked = Files.prepare(uri)
+            if (Files.canCrop(picked)) cropping = picked else file = picked
+        }
+    }
+    cropping?.let { picked ->
+        Crop(picked, 128, 128, close = { cropping = null }) { cut, _ ->
+            cropping = null
+            file = cut
+        }
+    }
     Section(note = "Names use letters, numbers and underscores. Everyone in Bro app can use these anywhere, including in other servers.") {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             file?.preview?.let { Image(it.asImageBitmap(), null, Modifier.size(40.dp)) }

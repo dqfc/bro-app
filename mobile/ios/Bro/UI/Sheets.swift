@@ -714,7 +714,13 @@ struct ImageField<Current: View>: View {
     var what = "picture"
     @ViewBuilder var current: () -> Current
     @State private var picked: PhotosPickerItem?
+    @State private var cropping: Cropping?
     @State private var action = Action()
+
+    private func save(_ file: PickedFile) async throws {
+        let uploaded = try await Api.upload(file)
+        try await Api.raw("PATCH", path, [field: uploaded.id])
+    }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -734,11 +740,15 @@ struct ImageField<Current: View>: View {
             picked = nil
             action.run {
                 guard let media = try await item.loadTransferable(type: PickedMedia.self) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
-                // Animated GIFs are left alone so they keep moving.
-                let isGif = media.url.pathExtension.lowercased() == "gif"
-                let file = isGif ? try await Files.prepare(media.url) : what == "banner" ? try Files.crop(media.url, 960, 320) : try Files.crop(media.url, 256, 256)
-                let uploaded = try await Api.upload(file)
-                try await Api.raw("PATCH", path, [field: uploaded.id])
+                guard Files.canCrop(media.url) else { return try await save(Files.prepare(media.url)) }
+                // iOS can't open this until the photo picker has finished closing.
+                try await Task.sleep(for: .milliseconds(600))
+                cropping = Cropping(url: media.url)
+            }
+        }
+        .fullScreenCover(item: $cropping) { picture in
+            CropView(url: picture.url, shape: what == "banner" ? CGSize(width: 960, height: 320) : CGSize(width: 256, height: 256)) { file, _ in
+                action.run { try await save(file) }
             }
         }
     }

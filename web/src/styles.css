@@ -536,6 +536,15 @@ a.mention:hover { text-decoration: underline; }
 .rows small { display: block; color: var(--soft); }
 .rows .btn { min-height: 34px; padding: 0 12px; }
 .rows li > svg { color: var(--soft); width: 18px; }
+.crop-area { display: grid; place-items: center; min-height: 0; padding: 12px; overflow: hidden; border-radius: var(--radius); background: #000; }
+.crop { position: relative; line-height: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.crop img { max-width: 100%; max-height: min(56vh, 520px); -webkit-user-drag: none; }
+.crop-box { position: absolute; box-shadow: 0 0 0 9999px #000a; outline: 2px solid #fff; outline-offset: -2px; cursor: move; touch-action: none; }
+.crop-box > span { position: absolute; width: 36px; height: 36px; border: 0 solid #fff; touch-action: none; }
+.crop-box > .left { left: 0; border-left-width: 5px; } .crop-box > .right { right: 0; border-right-width: 5px; }
+.crop-box > .top { top: 0; border-top-width: 5px; } .crop-box > .bottom { bottom: 0; border-bottom-width: 5px; }
+.crop-box > .left.top, .crop-box > .right.bottom { cursor: nwse-resize; } .crop-box > .right.top, .crop-box > .left.bottom { cursor: nesw-resize; }
+.crop-box:focus-visible { outline-color: var(--go); } .crop-box > span:focus-visible { outline: none; border-color: var(--go); }
 .image-picker { display: flex; align-items: center; gap: 16px; }
 .forwarded { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--soft); }
 .forwarded svg { width: 14px; height: 14px; }
