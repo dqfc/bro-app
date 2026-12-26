@@ -228,6 +228,7 @@ enum Markdown {
 
     /** One line of plain text, for previews. */
     static func plain(_ text: String) -> String {
+        if let picture = onlyImage(text) { return picture }
         var out = text
         for (regex, with) in previews {
             out = regex.stringByReplacingMatches(in: out, range: NSRange(out.startIndex..., in: out), withTemplate: with)

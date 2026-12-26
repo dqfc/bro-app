@@ -1,13 +1,17 @@
 import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
+import { isKlipy, lookUp } from "../gifs";
+import { imagesIn, sizes, type LinkedImage } from "../images";
 import { invitesIn } from "../invites";
 import { Markdown, inline, Link, plain } from "../markdown";
 import { formatBytes, mediaUrl } from "../media";
+import { apiBase } from "../platform";
 import { canManage, openModal, selectChannel, set, useStore, type PendingMessage } from "../store";
 import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
+import { FavoriteButton } from "./GifPicker";
 import { InviteCard } from "./Invite";
 import { useSwipe } from "./swipe";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
@@ -64,6 +68,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   const canEdit = mine && !m.system && !m.forwarded;
   const forward = () => openModal({ kind: "forward", message: m });
   const path = `channels/${m.channelId}/messages/${m.id}`;
+  const linked = useLinkedImages(m.system ? "" : m.content);
   const canPin = !m.system && (manage || !channel.serverId);
 
   const react = (emoji: string) => {
@@ -136,6 +141,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
           <EditBox message={m} path={path} onDone={() => setEditing(false)} />
         ) : (
           m.content &&
+          !linked.alone &&
           !m.system && (
             <div className="content">
               <Markdown text={m.content} />
@@ -147,6 +153,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
             </div>
           )
         )}
+        {linked.view}
         {invitesIn(m.content).map((code) => (
           <InviteCard key={code} code={code} />
         ))}
@@ -317,14 +324,82 @@ function Attachments({ items }: { items: Attachment[] }) {
   );
 }
 
-function AttachmentView({ a }: { a: Attachment }) {
+/** Pictures a message links to. If that's all it says, the link itself is hidden. */
+function useLinkedImages(text: string) {
+  const [broken, setBroken] = useState<string[]>([]);
+  const images = useMemo(() => imagesIn(text), [text]).filter((i) => !broken.includes(i.link));
+  return {
+    alone: images.length === 1 && text.trim() === images[0]!.link,
+    view: images.length > 0 && (
+      <div className="attachments">
+        {images.map((i) => (
+          <LinkedPicture key={i.link} image={i} onBroken={() => setBroken((all) => [...all, i.link])} />
+        ))}
+      </div>
+    ),
+  };
+}
+
+function LinkedPicture({ image, onBroken }: { image: LinkedImage; onBroken: () => void }) {
+  const [gif, setGif] = useState(() => {
+    const known = image.klipy && lookUp(image.klipy);
+    return known && "src" in known ? known : null;
+  });
+  useEffect(() => {
+    if (!image.klipy || gif) return;
+    let here = true;
+    Promise.resolve(lookUp(image.klipy)).then(
+      (found) => here && setGif(found),
+      () => here && onBroken(),
+    );
+    return () => void (here = false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  if (image.klipy && !gif) return <div className="media" style={{ width: 260, height: 180 }} />;
+  const a = gif ? { ...image, url: gif.src, width: gif.width, height: gif.height } : image;
+  return <AttachmentView a={a} link={image.link} previewUrl={gif?.previewUrl} onBroken={onBroken} />;
+}
+
+interface AttachmentProps {
+  a: Attachment;
+  /** The link it came from, if it wasn't attached. */
+  link?: string;
+  previewUrl?: string;
+  onBroken?: () => void;
+}
+
+function AttachmentView({ a, link, previewUrl, onBroken }: AttachmentProps) {
   const [broken, setBroken] = useState(false);
+  const [size, setSize] = useState(() => sizes.get(a.url));
   const src = mediaUrl(a.url);
   if (!broken && /^image\/(?!svg)/.test(a.type)) {
+    const sized = a.width && a.height ? a : { ...a, width: size?.width ?? null, height: size?.height ?? null };
+    const gif = a.type === "image/gif" || isKlipy(a.url);
     return (
-      <button type="button" className="media" style={box(a)} onClick={() => openModal({ kind: "image", src: src!, name: a.name })}>
-        <img src={a.type === "image/gif" ? src : (mediaUrl(a.thumbUrl) ?? src)} alt={a.name} loading="lazy" onError={() => setBroken(true)} />
-      </button>
+      <div className="media-wrap">
+        <button
+          type="button"
+          className="media"
+          // A stand-in size until it loads, so the chat moves as little as possible.
+          style={sized.width ? box(sized) : { width: 260, height: 180 }}
+          onClick={() => openModal({ kind: "image", src: src!, name: a.name })}
+        >
+          <img
+            src={a.type === "image/gif" ? src : (mediaUrl(a.thumbUrl) ?? src)}
+            alt={a.name}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            onLoad={(e) => {
+              if (sized.width) return;
+              const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
+              sizes.set(a.url, { width, height });
+              setSize({ width, height });
+            }}
+            onError={() => (onBroken ? onBroken() : setBroken(true))}
+          />
+        </button>
+        {gif && <FavoriteButton gif={{ url: link ?? apiBase() + a.url, previewUrl: previewUrl ?? null, width: sized.width ?? null, height: sized.height ?? null }} />}
+      </div>
     );
   }
   if (!broken && a.type.startsWith("video/")) {
@@ -371,6 +446,7 @@ function EmbedCard({ embed: e }: { embed: Embed }) {
 
 export function PendingRow({ message: p, onRetry, onDiscard }: { message: PendingMessage; onRetry: () => void; onDiscard: () => void }) {
   const me = useStore((s) => s.me);
+  const linked = useLinkedImages(p.content);
   return (
     <article className={`msg head pending ${p.error ? "failed" : ""}`}>
       <div className="gutter">
@@ -381,11 +457,12 @@ export function PendingRow({ message: p, onRetry, onDiscard }: { message: Pendin
           <span className="author">{me?.displayName}</span>
           <span className="sending">{p.error ? "" : "Sending"}</span>
         </header>
-        {p.content && (
+        {p.content && !linked.alone && (
           <div className="content">
             <Markdown text={p.content} />
           </div>
         )}
+        {linked.view}
         <Attachments items={p.attachments} />
         {p.error && (
           <p className="error" role="alert">

@@ -15,6 +15,7 @@ const NAMES = {
   SMTP_SERVER: true,
   SMTP_EMAIL: true,
   SMTP_PASSWORD: true,
+  KLIPY_API_KEY: false,
   METERED_DOMAIN: false,
   METERED_API_KEY: false,
   VAPID_PUBLIC_KEY: false,

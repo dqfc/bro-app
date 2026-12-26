@@ -375,6 +375,8 @@ fun RemoteImage(
     label: String?,
     modifier: Modifier = Modifier,
     fill: Boolean = true,
+    loaded: ((width: Int, height: Int) -> Unit)? = null,
+    failed: (() -> Unit)? = null,
     fallback: @Composable (failed: Boolean) -> Unit,
 ) {
     if (url == null) return Box(modifier, Alignment.Center) { fallback(true) }
@@ -385,6 +387,8 @@ fun RemoteImage(
         contentScale = if (fill) ContentScale.Crop else ContentScale.Fit,
         loading = { Box(Modifier, Alignment.Center) { fallback(false) } },
         error = { Box(Modifier, Alignment.Center) { fallback(true) } },
+        onSuccess = { loaded?.invoke(it.result.image.width, it.result.image.height) },
+        onError = { failed?.invoke() },
     )
 }
 

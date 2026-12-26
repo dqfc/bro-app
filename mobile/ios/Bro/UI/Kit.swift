@@ -194,7 +194,8 @@ final class ImageLoader {
             frames.append(UIImage(cgImage: frame))
             let info = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
             let gif = info?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-            let delay = gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? 0.1
+            let webp = info?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+            let delay = gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double ?? webp?[kCGImagePropertyWebPUnclampedDelayTime] as? Double ?? 0.1
             length += delay < 0.02 ? 0.1 : delay
         }
         return UIImage.animatedImage(with: frames, duration: length)

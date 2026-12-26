@@ -248,7 +248,7 @@ struct MessageRow: View {
                             .font(.caption)
                             .foregroundStyle(Color.soft)
                     }
-                    if !message.content.isEmpty { MarkdownText(text: message.content, held: message.content.contains("://") || message.content.contains("@") ? options : nil) }
+                    if !message.content.isEmpty { MessageText(text: message.content, message: message, held: message.content.contains("://") || message.content.contains("@") ? options : nil) }
                     if message.editedAt != nil { Text("edited").font(.caption2).foregroundStyle(Color.soft) }
                     ForEach(invites(in: message.content), id: \.self) { InviteCard(code: $0) }
                     ForEach(message.attachments) { AttachmentView(attachment: $0, message: message) }
@@ -373,7 +373,7 @@ struct PendingRow: View {
                     Text(Store.shared.me?.displayName ?? "").fontWeight(.semibold)
                     if message.error == nil { Text("Sending").font(.caption).foregroundStyle(Color.soft) }
                 }
-                if !message.content.isEmpty { MarkdownText(text: message.content) }
+                MessageText(text: message.content)
                 ForEach(message.attachments) { Text($0.name).font(.footnote).foregroundStyle(Color.soft) }
                 if let error = message.error {
                     ErrorText(error)
@@ -394,9 +394,10 @@ struct PendingRow: View {
 
 // MARK: - Files
 
-private struct AttachmentView: View {
+struct AttachmentView: View {
     var attachment: Attachment
-    var message: Message
+    /** Missing while it's being sent. */
+    var message: Message?
     @State private var open = false
     @State private var shared: SharedFile?
     @State private var action = Action()
@@ -422,6 +423,9 @@ private struct AttachmentView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 .accessibilityLabel(attachment.name)
+                .overlay(alignment: .topTrailing) {
+                    if message != nil, let gif = Store.shared.favorite(from: attachment) { FavoriteButton(gif: gif) }
+                }
             } else if attachment.isVideo {
                 press {
                     ZStack {
@@ -442,6 +446,7 @@ private struct AttachmentView: View {
     }
 
     private func hold() {
+        guard let message else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         Store.shared.sheet = .file(attachment, message)
     }

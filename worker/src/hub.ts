@@ -6,12 +6,14 @@ import {
   MAX_BOTS_PER_USER,
   MAX_MESSAGE_LENGTH,
   MAX_NOTE_LENGTH,
+  MAX_FAVORITE_GIFS,
   MAX_WEBHOOKS_PER_CHANNEL,
   MESSAGE_PAGE,
   type Attachment,
   type BotCommand,
   type Channel,
   type CustomEmoji,
+  type FavoriteGif,
   type ClientOp,
   type Embed,
   type Friend,
@@ -29,7 +31,7 @@ import {
   type VoiceState,
   type Webhook,
 } from "../../shared/protocol";
-import { parseCommands, parseEmbeds, webImage } from "./embeds";
+import { parseCommands, parseEmbeds, webImage, webLink } from "./embeds";
 import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
 import { hasEmail, sendLinkEmail } from "./smtp";
@@ -292,6 +294,9 @@ export class Hub extends DurableObject<Env> {
         return this.nameFriend(c);
       case "DELETE friends":
         return this.removeFriend(c);
+      case "PUT gifs":
+      case "POST gifs":
+        return this.gifRoute(c);
       case "GET notes":
       case "PUT notes":
         return this.noteRoute(c);
@@ -1201,6 +1206,39 @@ export class Hub extends DurableObject<Env> {
     return json(friend);
   }
 
+  private gifsOf(userId: string): FavoriteGif[] {
+    return this.all<{ url: string; preview_url: string | null; width: number | null; height: number | null }>(
+      "SELECT url, preview_url, width, height FROM favorite_gifs WHERE user_id = ? ORDER BY created_at DESC, rowid DESC",
+      userId,
+    ).map((g) => ({ url: g.url, previewUrl: g.preview_url, width: g.width, height: g.height }));
+  }
+
+  /** Adds or removes a favorite GIF. */
+  private gifRoute(c: Ctx): Response {
+    const me = c.user.id;
+    const url = webLink(c.body.url);
+    if (!url) throw new HttpError(400, "That isn't a link to a GIF");
+    if (c.req.method === "POST") {
+      if (c.p[1] !== "remove") throw new HttpError(404, "Not found");
+      this.run("DELETE FROM favorite_gifs WHERE user_id = ? AND url = ?", me, url);
+    } else {
+      const count = Number(this.one("SELECT count(*) AS n FROM favorite_gifs WHERE user_id = ? AND url != ?", me, url)!.n);
+      if (count >= MAX_FAVORITE_GIFS) throw new HttpError(400, `You can have up to ${MAX_FAVORITE_GIFS} favorite GIFs`);
+      const side = (n: unknown) => (typeof n === "number" && n >= 1 && n <= 20_000 ? Math.round(n) : null);
+      this.run(
+        "INSERT OR IGNORE INTO favorite_gifs VALUES (?, ?, ?, ?, ?, ?)",
+        me,
+        url,
+        webLink(c.body.previewUrl) ?? null,
+        side(c.body.width),
+        side(c.body.height),
+        Date.now(),
+      );
+    }
+    this.broadcast([me], { t: "gifs", d: this.gifsOf(me) });
+    return json({ ok: true });
+  }
+
   /** Your private note about someone. Nothing else ever reads these. */
   private noteRoute(c: Ctx): Response {
     const me = c.user.id;
@@ -1502,7 +1540,7 @@ export class Hub extends DurableObject<Env> {
     this.notify(ch.type === "dm" ? audience.filter((x) => x !== m.authorId) : [...mentioned], (to) => ({
       title: `${(isWebhook ? null : this.nickname(to, m.authorId)) ?? m.authorName}${ch.server_id ? ` in #${ch.name}` : ""}`,
       body:
-        m.content.slice(0, 180) ||
+        (IMAGE_LINK.test(m.content) ? (/\.gif|klipy\.com\//i.test(m.content) ? "Sent a GIF" : "Sent a picture") : m.content.slice(0, 180)) ||
         (files === 1 ? "Sent a file" : files ? `Sent ${files} files` : (m.embeds[0]?.title ?? "Sent a message")),
       channelId: ch.id,
       tag: ch.id,
@@ -2201,6 +2239,8 @@ export class Hub extends DurableObject<Env> {
         presence,
         voice: conns.filter(({ conn: x }) => x.voice && visible.has(x.voice.channelId)).map(({ conn: x }) => toVoice(x)),
         fileTicket: ticket,
+        gifs: this.gifsOf(user.id),
+        klipyKey: (!user.is_bot && this.env.KLIPY_API_KEY?.trim()) || null,
         email: user.email,
         emailEnabled: hasEmail(this.env),
         vapidPublicKey: (this.env.VAPID_PRIVATE_KEY && this.env.VAPID_PUBLIC_KEY?.trim()) || null,
@@ -2396,6 +2436,8 @@ function optionalInt(value: unknown, min: number, max: number): number | null {
 }
 
 /** Mentions inside code don't count. */
+/** A message that's nothing but a link to a picture. */
+const IMAGE_LINK = /^https?:\/\/([^\s<>()\]]+\.(png|jpe?g|gif|webp|avif|bmp)|(www\.)?klipy\.com\/(gifs|stickers)\/[\w-]+)([?#]\S*)?$/i;
 const stripCode = (s: string) => s.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ");
 
 function toUser(u: UserRow): User {

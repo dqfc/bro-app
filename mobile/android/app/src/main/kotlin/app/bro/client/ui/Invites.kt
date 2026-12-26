@@ -34,13 +34,13 @@ import app.bro.client.Session
 import app.bro.client.Store
 import app.bro.client.errorText
 import app.bro.client.escaped
+import app.bro.client.hidden
 import app.bro.client.unlessCancelled
 import app.bro.client.waitFor
 import kotlinx.serialization.Serializable
 import androidx.compose.ui.text.style.TextAlign
 import java.net.URI
 
-private val hidden = Regex("""```[\s\S]*?```|`[^`\n]+`|\|\|[\s\S]+?\|\|""")
 private val inviteLink = Regex("""https?://([^/\s<>]+)/app/?#/invite/([\w-]+)""", RegexOption.IGNORE_CASE)
 
 /** The codes of any invites to this Bro app in a message, once each. Links inside code and spoilers are left alone. */

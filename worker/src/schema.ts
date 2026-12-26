@@ -106,4 +106,9 @@ export const MIGRATIONS: string[][] = [
       user_id TEXT NOT NULL, about_id TEXT NOT NULL, note TEXT NOT NULL,
       PRIMARY KEY (user_id, about_id))`,
   ],
+  [
+    `CREATE TABLE favorite_gifs (
+      user_id TEXT NOT NULL, url TEXT NOT NULL, preview_url TEXT, width INTEGER, height INTEGER, created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, url))`,
+  ],
 ];

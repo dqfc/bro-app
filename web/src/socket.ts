@@ -108,6 +108,8 @@ function loggedOut() {
     dms: [],
     friends: [],
     emojis: [],
+    gifs: [],
+    klipyKey: null,
     reads: {},
     messages: {},
     pending: {},
@@ -231,6 +233,8 @@ function handle(e: ServerEvent) {
       if (s.serverId === e.d.id && !e.d.channels.some((c) => c.id === s.channelId)) selectServer(e.d.id);
       return;
     }
+    case "gifs":
+      return set({ gifs: e.d });
     case "emojis":
       return set({ emojis: e.d });
     case "server_remove":

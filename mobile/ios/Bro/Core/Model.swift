@@ -126,6 +126,9 @@ struct Attachment: Codable, Identifiable, Hashable {
     var height: Int?
     var url: String
     var thumbUrl: String?
+    /** The link it came from, if it wasn't attached. */
+    var link: String?
+    var previewUrl: String?
 
     var isImage: Bool { type.hasPrefix("image/") && !type.hasPrefix("image/svg") }
     var isVideo: Bool { type.hasPrefix("video/") }
@@ -228,6 +231,8 @@ struct ReadyPayload: Decodable {
     var dms: [Channel]
     var friends: [Friend]
     var emojis: [CustomEmoji]?
+    var gifs: [FavoriteGif]?
+    var klipyKey: String?
     var reads: [ReadState]
     var presence: [String: Presence]
     var voice: [VoiceState]

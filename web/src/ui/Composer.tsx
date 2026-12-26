@@ -1,9 +1,10 @@
 import { Crop as CropIcon, File as FileIcon, Plus, SendHorizontal, Smile, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type Channel } from "../../../shared/protocol";
+import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type Channel, type FavoriteGif } from "../../../shared/protocol";
 import { ApiError, errorText, uploadFile, type Upload } from "../api";
 import { canCrop, type Box } from "../crop";
 import { searchEmoji } from "../emoji";
+import { sizes } from "../images";
 import { formatBytes } from "../media";
 import { isTouch } from "../platform";
 import { send, sendMessage } from "../socket";
@@ -11,6 +12,7 @@ import { canManage, channelMembers, set, setDraft, toast, useStore } from "../st
 import { Crop } from "./Crop";
 import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
+import { GifPicker } from "./GifPicker";
 import { Avatar, IconButton, useDismiss } from "./kit";
 
 interface Item {
@@ -51,6 +53,9 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
   const area = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const emojiRef = useDismiss(emoji, () => setEmoji(false));
+  const [gifs, setGifs] = useState(false);
+  const gifRef = useDismiss(gifs, () => setGifs(false));
+  const canFindGifs = useStore((s) => !!s.klipyKey);
   const lastTyping = useRef(0);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -219,6 +224,13 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
     lastTyping.current = 0;
     area.current?.focus();
   };
+  /** GIFs go straight away, leaving whatever's in the box for later. */
+  const sendGif = (gif: FavoriteGif) => {
+    setGifs(false);
+    if (gif.width && gif.height && !sizes.has(gif.url)) sizes.set(gif.url, { width: gif.width, height: gif.height });
+    void sendMessage(channelId, gif.url, [], replying?.id ?? null);
+    cancelReply();
+  };
   const cancelReply = () => set((s) => ({ replyingTo: { ...s.replyingTo, [channelId]: undefined } }));
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -347,6 +359,14 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
             addFiles(e.clipboardData.files);
           }}
         />
+        {canFindGifs && (
+          <div className="emoji-anchor" ref={gifRef}>
+            <IconButton label="GIFs" aria-expanded={gifs} onClick={() => setGifs(!gifs)}>
+              <span className="gif-icon">GIF</span>
+            </IconButton>
+            {gifs && <GifPicker onPick={sendGif} />}
+          </div>
+        )}
         <div className="emoji-anchor" ref={emojiRef}>
           <IconButton label="Emoji" aria-expanded={emoji} onClick={() => setEmoji(!emoji)}>
             <Smile />

@@ -58,6 +58,14 @@ await Promise.all([
     if (!image.ok) throw new Error(`the image came back as ${image.status}`);
   }),
 
+  service("GIFs", ["KLIPY_API_KEY"], async () => {
+    const res = await fetch(`https://api.klipy.com/api/v1/${encodeURIComponent(s.KLIPY_API_KEY)}/gifs/trending?per_page=8`);
+    const reply = await res.json().catch(() => null);
+    if (!reply?.result) throw new Error(`KLIPY returned ${res.status} ${reply?.errors?.message ?? ""}`);
+    const file = reply.data.data.find((g) => g.file)?.file.md;
+    if (!file?.webp?.url) throw new Error("KLIPY sent GIFs in a form the app doesn't expect");
+  }),
+
   service("Call relay", ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"], async () => {
     const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${s.TURN_KEY_ID}/credentials/generate-ice-servers`, {
       method: "POST",

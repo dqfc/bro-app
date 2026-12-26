@@ -191,5 +191,5 @@ object Markdown {
     fun links(text: String): List<String> = address.findAll(text).map { trimUrl(it.value) }.distinct().toList()
 
     /** One line of plain text, for previews. */
-    fun plain(text: String): String = previews.fold(text) { out, (regex, with) -> out.replace(regex, with) }.trim()
+    fun plain(text: String): String = onlyImage(text) ?: previews.fold(text) { out, (regex, with) -> out.replace(regex, with) }.trim()
 }

@@ -8,7 +8,7 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 - Calls with camera, screen sharing (up to 640p), per-person volume and push-to-talk
 - Replies (swipe a message left on a phone), reactions, pins, forwarding, mentions, search, formatting and unread counts
 - Profiles with banners, pronouns and statuses, friends with private nicknames and notes, and custom emoji that work everywhere
-- Files up to 50 MB
+- Files up to 50 MB, pictures shown from their links, and a GIF picker with favorites
 - Bots, slash commands and webhooks, described in the [API docs](docs/API.md)
 
 ## Set it up
@@ -38,6 +38,7 @@ Optional:
 |---|---|
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Push notifications in browsers. Make a pair with `npx web-push generate-vapid-keys`. |
 | `GOOGLE_SERVICES_JSON`, `FIREBASE_SERVICE_ACCOUNT_JSON` | Push notifications on Android, for the package `app.bro.client` |
+| `KLIPY_API_KEY` | Finding GIFs with KLIPY. Everyone who signs in gets this key, because KLIPY only takes searches straight from people's devices. A testing key does 100 searches an hour. |
 | `METERED_DOMAIN`, `METERED_API_KEY` | A Metered relay instead of Cloudflare's |
 
 If you use your own domain, set the repository **variable** `BRO_URL` to its address so the apps connect there.

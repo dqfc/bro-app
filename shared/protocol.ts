@@ -4,6 +4,7 @@ export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_ATTACHMENTS = 10;
 export const MAX_NOTE_LENGTH = 1000;
+export const MAX_FAVORITE_GIFS = 500;
 export const MESSAGE_PAGE = 50;
 export const MAX_EMBEDS = 5;
 export const MAX_BOTS_PER_USER = 10;
@@ -200,6 +201,15 @@ export interface Friend {
   nickname?: string;
 }
 
+export interface FavoriteGif {
+  /** Where the GIF is, which is also what gets sent. */
+  url: string;
+  /** A smaller one for the picker. */
+  previewUrl: string | null;
+  width: number | null;
+  height: number | null;
+}
+
 export interface ReadyPayload {
   connId: string;
   me: User;
@@ -214,6 +224,10 @@ export interface ReadyPayload {
   voice: VoiceState[];
   /** Appended to e2 file links, because media tags can't send headers. */
   fileTicket: string;
+  /** Your favorite GIFs, newest first. */
+  gifs: FavoriteGif[];
+  /** For searching GIFs. KLIPY wants to hear from people's own devices, so this has to be sent to them. */
+  klipyKey: string | null;
   vapidPublicKey: string | null;
   /** Only ever sent to its owner. */
   email: string | null;
@@ -255,6 +269,7 @@ export type ServerEvent =
   | { t: "presence"; d: { userId: string; status: PresenceStatus | "offline" } }
   | { t: "user_update"; d: User }
   | { t: "emojis"; d: CustomEmoji[] }
+  | { t: "gifs"; d: FavoriteGif[] }
   | { t: "server_upsert"; d: Server }
   | { t: "server_remove"; d: { id: string } }
   | { t: "dm_upsert"; d: Channel }

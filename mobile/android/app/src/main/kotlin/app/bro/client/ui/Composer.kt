@@ -238,9 +238,10 @@ fun Composer(channel: Channel) {
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     IconButton(Ico.Plus, "Add files", back = C.field, size = 44.dp) { menu = true }
-                    Menu(menu, { menu = false }, listOf(
+                    Menu(menu, { menu = false }, listOfNotNull(
                         MenuItem(Ico.Image, "Photos and videos") { pickMedia.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
                         MenuItem(Ico.Camera, "Take a photo") { takePhoto() },
+                        if (Store.klipyKey == null) null else MenuItem(Ico.Gif, "GIFs") { Store.sheet = Sheet.Gifs(channel.id) },
                         MenuItem(Ico.Smile, "Emoji") { Store.sheet = Sheet.Emoji(channel.id) },
                         MenuItem(Ico.File, "Files") { pickFiles.launch(arrayOf("*/*")) },
                     ))

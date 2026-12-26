@@ -4,11 +4,7 @@ import SwiftUI
 func invites(in text: String) -> [String] {
     guard text.contains("#/invite/"), let base = URLComponents(string: Session.server), var host = base.host else { return [] }
     if let port = base.port { host += ":\(port)" }
-    var visible = text
-    // Links inside code and spoilers are left alone.
-    for hidden in [#"```[\s\S]*?```"#, #"`[^`\n]+`"#, #"\|\|[\s\S]+?\|\|"#] {
-        visible = visible.replacingOccurrences(of: hidden, with: " ", options: .regularExpression)
-    }
+    let visible = withoutHidden(text)
     let pattern = "https?://" + NSRegularExpression.escapedPattern(for: host) + #"/app/?#/invite/[\w-]+"#
     var codes: [String] = []
     var from = visible.startIndex

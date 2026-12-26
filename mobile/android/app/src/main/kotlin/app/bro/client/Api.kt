@@ -97,6 +97,10 @@ object Api {
         })
     }
 
+    /** Asks another service something, giving its status and answer. */
+    suspend fun outside(request: Request): Pair<Int, String> =
+        withContext(Dispatchers.IO) { client.newCall(request).await().use { it.code to it.body.string() } }
+
     suspend fun raw(method: String, path: String, body: JsonObject? = null): String {
         val content = when {
             body != null -> body.toString()

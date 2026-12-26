@@ -93,6 +93,7 @@ import androidx.media3.ui.PlayerView
 import app.bro.client.Attachment
 import app.bro.client.CustomEmoji
 import app.bro.client.Embed
+import app.bro.client.Favorites
 import app.bro.client.Files
 import app.bro.client.Markdown
 import app.bro.client.Message
@@ -100,6 +101,7 @@ import app.bro.client.Pending
 import app.bro.client.Sheet
 import app.bro.client.Store
 import app.bro.client.formatBytes
+import app.bro.client.linkedSizes
 import java.io.IOException
 import java.text.DateFormat
 import java.util.Date
@@ -281,7 +283,7 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
                     }
                 }
                 // Links swallow long presses, so messages with one listen for them first.
-                if (m.content.isNotEmpty()) MarkdownText(m.content, held = if ("://" in m.content || '@' in m.content) ::options else null)
+                if (m.content.isNotEmpty()) MessageText(m.content, m, held = if ("://" in m.content || '@' in m.content) ::options else null)
                 if (m.editedAt != null) Soft("edited", size = 11)
                 for (code in remember(m.content) { invitesIn(m.content) }) InviteCard(code)
                 m.attachments.forEach { AttachmentView(it, m) }
@@ -391,7 +393,7 @@ fun PendingRow(channelId: String, p: Pending) = Row(
             Bold(Store.me?.displayName ?: "")
             if (p.error == null) Soft("Sending", size = 12)
         }
-        if (p.content.isNotEmpty()) MarkdownText(p.content)
+        if (p.content.isNotEmpty()) MessageText(p.content)
         for (a in p.attachments) Soft(a.name, size = 13)
         if (p.error != null) {
             ErrorText(p.error)
@@ -406,9 +408,10 @@ fun PendingRow(channelId: String, p: Pending) = Row(
 // Files
 
 @Composable
-private fun AttachmentView(a: Attachment, m: Message) {
+fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null) {
     val haptics = LocalHapticFeedback.current
     fun hold() {
+        if (m == null) return
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         Store.sheet = Sheet.File(a, m)
     }
@@ -419,8 +422,14 @@ private fun AttachmentView(a: Attachment, m: Message) {
     val size = if (scale > 0) Modifier.size(maxOf(60f, w * scale).dp, maxOf(44f, h * scale).dp) else Modifier.size(260.dp, 180.dp)
     val frame = size.clip(RoundedCornerShape(10.dp)).background(C.field).combinedClickable(onClickLabel = "Open", onLongClickLabel = "File options", onLongClick = ::hold) { Store.viewer = a }
     when {
-        a.isImage -> RemoteImage(Store.media(if (a.type == "image/gif") a.url else a.thumbUrl ?: a.url), a.name, frame) { failed ->
-            if (failed) Soft(a.name, Modifier.padding(8.dp), 13)
+        a.isImage -> Box {
+            val link = a.link
+            RemoteImage(
+                Store.media(if (a.type == "image/gif") a.url else a.thumbUrl ?: a.url), a.name, frame,
+                loaded = { width, height -> if (link != null && w == 0 && width > 0 && height > 0) linkedSizes[link] = width to height },
+                failed = broken,
+            ) { failed -> if (failed) Soft(a.name, Modifier.padding(8.dp), 13) }
+            if (m != null) Favorites.from(a)?.let { FavoriteButton(it, Modifier.align(Alignment.TopEnd)) }
         }
         a.isVideo -> Box(frame.semantics(mergeDescendants = true) { contentDescription = "Play ${a.name}" }, Alignment.Center) {
             var image by remember { mutableStateOf<Bitmap?>(null) }

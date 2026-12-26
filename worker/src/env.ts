@@ -23,6 +23,9 @@ export interface Env {
   METERED_DOMAIN?: string;
   METERED_API_KEY?: string;
 
+  /** Finding GIFs. */
+  KLIPY_API_KEY?: string;
+
   // Email, for password resets
   SMTP_SERVER?: string;
   SMTP_EMAIL?: string;

@@ -122,6 +122,9 @@ data class Attachment(
     val height: Int? = null,
     val url: String,
     val thumbUrl: String? = null,
+    /** The link it came from, if it wasn't attached. */
+    val link: String? = null,
+    val previewUrl: String? = null,
 ) {
     val isImage get() = type.startsWith("image/") && !type.startsWith("image/svg")
     val isVideo get() = type.startsWith("video/")
@@ -225,6 +228,8 @@ data class Ready(
     val dms: List<Channel>,
     val friends: List<Friend> = emptyList(),
     val emojis: List<CustomEmoji> = emptyList(),
+    val gifs: List<FavoriteGif> = emptyList(),
+    val klipyKey: String? = null,
     val reads: List<ReadState>,
     val presence: Map<String, Presence>,
     val voice: List<VoiceState>,

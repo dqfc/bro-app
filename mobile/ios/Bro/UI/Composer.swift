@@ -75,6 +75,9 @@ struct Composer: View {
                             Button("Take a photo", systemImage: "camera") { takingPhoto = true }
                         }
                         Button("Files", systemImage: "folder") { choosingFiles = true }
+                        if store.klipyKey != nil {
+                            Button("GIFs", systemImage: "photo.stack") { store.sheet = .gifs(channel.id) }
+                        }
                         Button("Emoji", systemImage: "face.smiling") { store.sheet = .emoji(channel.id) }
                     } label: {
                         Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 40, height: 40).background(Color.field, in: Circle())

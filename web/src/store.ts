@@ -3,6 +3,7 @@ import type {
   Attachment,
   Channel,
   CustomEmoji,
+  FavoriteGif,
   Friend,
   Message,
   PresenceStatus,
@@ -124,6 +125,8 @@ export interface State {
   voice: VoiceState[];
   fileTicket: string;
   vapidPublicKey: string | null;
+  gifs: FavoriteGif[];
+  klipyKey: string | null;
   email: string | null;
   emailEnabled: boolean;
 
@@ -168,6 +171,8 @@ export const useStore = create<State>()(() => ({
   voice: [],
   fileTicket: "",
   vapidPublicKey: null,
+  gifs: [],
+  klipyKey: null,
   email: null,
   emailEnabled: false,
   serverId: load<string | null>("serverId", null),
@@ -226,6 +231,8 @@ export function applyReady(d: ReadyPayload) {
     voice: d.voice,
     fileTicket: d.fileTicket,
     vapidPublicKey: d.vapidPublicKey,
+    gifs: d.gifs,
+    klipyKey: d.klipyKey,
     email: d.email,
     emailEnabled: d.emailEnabled,
     // Anything cached may be out of date after a reconnect.

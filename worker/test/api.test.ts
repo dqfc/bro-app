@@ -438,6 +438,21 @@ describe("friends", () => {
     expect((await call("PUT", "notes/nobody", { note: "x" }, owner)).status).toBe(404);
     expect((await call("PUT", `notes/${samId}`, { note: "" }, owner)).data).toEqual({ note: "" });
 
+    // Favorite GIFs, kept in step across your own devices.
+    const gif = { url: "https://klipy.com/gifs/hello-hi-662", previewUrl: "https://static.klipy.com/ii/a/c.gif", width: 498, height: 280 };
+    const second = { url: "https://example.com/cat.gif", previewUrl: null, width: null, height: null };
+    for (const g of [gif, second, gif]) expect((await call("PUT", "gifs", g, sam)).status).toBe(200);
+    expect((await call("PUT", "gifs", { url: "javascript:alert(1)" }, sam)).status).toBe(400);
+    const gifWs = await new Client(sam).open();
+    expect(gifWs.ready.gifs).toEqual([second, gif]);
+    expect(gifWs.ready.klipyKey).toBe("gif-key");
+    expect((await call("POST", "gifs/remove", { url: second.url }, sam)).status).toBe(200);
+    await gifWs.next("gifs", (e) => e.d.length === 1 && e.d[0].url === gif.url);
+    gifWs.close();
+    const mine = await new Client(owner).open();
+    expect(mine.ready.gifs).toEqual([]);
+    mine.close();
+
     // Kim is friends with Sam, so Sam is a mutual friend of Olive and Kim.
     const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
     const kimId = (await call("GET", "me", undefined, kim)).data.id;

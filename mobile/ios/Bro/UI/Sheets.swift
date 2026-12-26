@@ -30,6 +30,7 @@ struct SheetContent: View {
         case .file(let attachment, let message): FileOptions(attachment: attachment, message: message)
         case .forward(let message): ForwardView(message: message)
         case .emoji(let id): EmojiPicker(title: "Emoji") { store.setDraft(id, (store.drafts[id] ?? "") + $0 + " ") }
+        case .gifs(let id): GifPicker(channelId: id)
         case .pins(let id): Pins(channelId: id)
         case .search(let id): SearchView(channelId: id)
         case .members(let id): MembersView(id: id)
@@ -526,13 +527,20 @@ private struct FileOptions: View {
         List {
             Button("Copy \(kind) link", systemImage: "link") {
                 Store.shared.sheet = nil
-                copy(Store.shared.link(attachment.url), "Link copied")
+                copy(attachment.link ?? Store.shared.link(attachment.url), "Link copied")
+            }
+            if let gif = Store.shared.favorite(from: attachment) {
+                let on = Store.shared.isFavorite(gif)
+                Button(on ? "Remove from favorites" : "Add to favorites", systemImage: on ? "star.slash" : "star") {
+                    Store.shared.sheet = nil
+                    Store.shared.favorite(gif, !on)
+                }
             }
             Button("Message options", systemImage: "ellipsis.circle") { Store.shared.sheet = .message(message) }
         }
         .foregroundStyle(Color.ink)
         .titled(attachment.name)
-        .presentationDetents([.height(230), .medium])
+        .presentationDetents([.height(280), .medium])
     }
 }
 

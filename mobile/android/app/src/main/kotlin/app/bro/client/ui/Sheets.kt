@@ -53,6 +53,7 @@ import app.bro.client.Api
 import app.bro.client.Attachment
 import app.bro.client.Channel
 import app.bro.client.ChannelType
+import app.bro.client.Favorites
 import app.bro.client.Files
 import app.bro.client.FriendState
 import app.bro.client.Invite
@@ -95,6 +96,7 @@ fun SheetContent(sheet: Sheet, close: () -> Unit) {
         is Sheet.Options -> Panel("Message", close) { Options(sheet.message) }
         is Sheet.React -> EmojiPicker("Add reaction", close) { Store.react(sheet.message, it) }
         is Sheet.Emoji -> EmojiPicker("Emoji", close) { Store.pickedEmoji = it }
+        is Sheet.Gifs -> GifPicker(sheet.channelId, close)
         is Sheet.File -> Panel(sheet.attachment.name, close) { FileOptions(sheet.attachment, sheet.message) }
         is Sheet.Forward -> ForwardSheet(sheet.message, close)
         is Sheet.Pins -> Pins(sheet.channelId, close)
@@ -481,7 +483,14 @@ private fun FileOptions(a: Attachment, m: Message) = Column {
     val kind = if (a.isImage) "image" else if (a.isVideo) "video" else "file"
     Line(Ico.Link, "Copy $kind link") {
         Store.sheet = null
-        copy(Store.link(a.url), "Link copied")
+        copy(a.link ?: Store.link(a.url), "Link copied")
+    }
+    Favorites.from(a)?.let { gif ->
+        val on = Favorites.has(gif)
+        Line(if (on) Ico.StarOn else Ico.Star, if (on) "Remove from favorites" else "Add to favorites") {
+            Store.sheet = null
+            Favorites.set(gif, !on)
+        }
     }
     Line(Ico.Download, "Download") {
         Store.sheet = null

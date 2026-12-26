@@ -124,6 +124,7 @@ export async function setup() {
     E2_ACCESS_KEY_ID: "test",
     E2_SECRET_ACCESS_KEY: "test",
     IMGFLY_API_KEY: "image-key",
+    KLIPY_API_KEY: "gif-key",
     IMAGE_HOST_ORIGIN: `http://127.0.0.1:${S3_PORT}`,
   };
   worker = spawn(

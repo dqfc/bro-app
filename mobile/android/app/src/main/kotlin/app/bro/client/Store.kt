@@ -46,6 +46,7 @@ sealed interface Sheet {
     data class File(val attachment: Attachment, val message: Message) : Sheet
     data class Forward(val message: Message) : Sheet
     data class Emoji(val channelId: String) : Sheet
+    data class Gifs(val channelId: String) : Sheet
 }
 
 /** A message that arrived somewhere you aren't looking. */
@@ -68,6 +69,11 @@ object Store {
 
     /** Every server's own emoji, because they can be used anywhere. */
     var emojis by mutableStateOf<List<CustomEmoji>>(emptyList())
+    /** Favorite GIFs, newest first. */
+    var gifs by mutableStateOf<List<FavoriteGif>>(emptyList())
+
+    /** For finding GIFs. Missing if the backend has no key. */
+    var klipyKey by mutableStateOf<String?>(null)
     var reads by mutableStateOf<Map<String, ReadState>>(emptyMap())
     var presence by mutableStateOf<Map<String, Presence>>(emptyMap())
     var myStatus by mutableStateOf(Local.load("status", Presence.Online))
@@ -165,6 +171,14 @@ object Store {
 
     /** A link to share. It has no ticket, so it only opens for people who can see the file in Bro app. */
     fun link(url: String): String = if (url.startsWith("/api/")) Session.server + url else url
+
+    /** Where to load something that may be a link to one of our own files. */
+    fun showable(url: String): String? = media(ownFile(url)?.first ?: url)
+
+    /** Runs something that nobody waits for. */
+    fun later(run: suspend () -> Unit) {
+        scope.launch { run() }
+    }
 
     /** Reads a link to a file on this Bro app, giving its path and name. */
     fun ownFile(link: String): Pair<String, String>? {
@@ -275,6 +289,8 @@ object Store {
         servers = emptyList()
         dms = emptyList()
         friends = emptyList()
+        gifs = emptyList()
+        klipyKey = null
         reads = emptyMap()
         voice = emptyList()
         messages.clear()
@@ -401,6 +417,7 @@ object Store {
                 dms = if (dms.any { it.id == dm.id }) dms.map { if (it.id == dm.id) dm else it } else listOf(dm) + dms
             }
             "emojis" -> emojis = event.body()
+            "gifs" -> gifs = event.body()
             "friend_update" -> {
                 val friend: Friend = event.body()
                 val known = friends.find { it.userId == friend.userId }?.state
@@ -476,6 +493,8 @@ object Store {
         me = d.me
         friends = d.friends
         emojis = d.emojis
+        gifs = d.gifs
+        klipyKey = d.klipyKey
         users = d.users.associate { it.id to named(it) }
         servers = d.servers
         dms = d.dms

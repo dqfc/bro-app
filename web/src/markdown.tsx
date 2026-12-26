@@ -1,6 +1,8 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { invitesIn } from "./invites";
-import { apiBase, openExternal } from "./platform";
+import { onlyImage } from "./images";
+import { ownFile, trimUrl } from "./links";
+import { openExternal } from "./platform";
 import { mediaUrl } from "./media";
 import { findEmoji, get, openModal } from "./store";
 import { EmojiView } from "./ui/Emoji";
@@ -11,24 +13,6 @@ import { EmojiView } from "./ui/Emoji";
  */
 
 const LINK = /https?:\/\/[^\s<>]+/g;
-
-function trimUrl(url: string): string {
-  // Leave trailing punctuation outside the link, but keep balanced brackets.
-  let out = url.replace(/[.,!?;:'"]+$/, "");
-  while (out.endsWith(")") && out.split("(").length < out.split(")").length) out = out.slice(0, -1).replace(/[.,!?;:'"]+$/, "");
-  return out;
-}
-
-/** A link to a file on this Bro app. */
-function ownFile(href: string): { path: string; name: string } | null {
-  const m = /^(https?:\/\/[^/]+)(\/api\/files\/[\w-]+\/([^?#/]+))/i.exec(href);
-  if (!m || m[1]!.toLowerCase() !== apiBase().toLowerCase()) return null;
-  try {
-    return { path: m[2]!, name: decodeURIComponent(m[3]!) };
-  } catch {
-    return { path: m[2]!, name: m[3]! };
-  }
-}
 
 export function Link({ href, children }: { href: string; children: ReactNode }) {
   const file = ownFile(href);
@@ -263,6 +247,7 @@ export function Markdown({ text }: { text: string }) {
 
 /** One-line plain text for previews. */
 export const plain = (text: string) =>
+  onlyImage(text) ??
   text
     .replace(/```[\w+#-]*\n?|```/g, "")
     .replace(/\|\|[\s\S]+?\|\|/g, "[spoiler]")

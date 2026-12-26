@@ -41,6 +41,7 @@ jobs:
           SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
           SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
           METERED_DOMAIN: ${{ secrets.METERED_DOMAIN }}
           METERED_API_KEY: ${{ secrets.METERED_API_KEY }}
           VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
