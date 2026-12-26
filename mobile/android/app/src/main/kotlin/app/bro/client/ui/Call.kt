@@ -157,20 +157,25 @@ private fun TileView(t: Tile, live: Boolean, modifier: Modifier, big: Boolean = 
 private fun Controls() {
     val silent = Voice.muted || Voice.deafened
     var outputs by remember { mutableStateOf(false) }
-    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-        Control(if (silent) Ico.MicOff else Ico.Mic, if (silent) "Unmute" else "Mute", silent) { Voice.toggleMute() }
-        Control(if (Voice.deafened) Ico.HeadphonesOff else Ico.Headphones, if (Voice.deafened) "Undeafen" else "Deafen", Voice.deafened) { Voice.toggleDeafen() }
-        Control(if (Voice.cameraOn) Ico.Video else Ico.VideoOff, if (Voice.cameraOn) "Turn camera off" else "Turn camera on", Voice.cameraOn) { Voice.toggleCamera() }
-        if (Voice.cameraOn) Control(Ico.Flip, "Switch camera", false) { Voice.flipCamera() }
-        Control(if (Voice.screenOn) Ico.ScreenOff else Ico.Screen, if (Voice.screenOn) "Stop sharing" else "Share your screen", Voice.screenOn) { Voice.toggleScreen() }
-        Box {
-            Control(outputIcon(CallAudio.output), "Sound comes from: ${CallAudio.output.label}", false) { outputs = true }
-            Menu(outputs, { outputs = false }, CallAudio.choices.map { o ->
-                MenuItem(if (o == CallAudio.output) Ico.Check else outputIcon(o), o.label) { CallAudio.choose(o) }
-            })
-        }
-        Box(Modifier.width(60.dp).height(48.dp).clip(CircleShape).background(C.danger).clickable { Voice.leave() }, Alignment.Center) {
-            Icon(Ico.HangUp, "Leave call", Modifier.size(22.dp), tint = Color.White)
+    BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
+        // Shrinks to fit narrow phones once there's a button for switching cameras.
+        val count = if (Voice.cameraOn) 7 else 6
+        val size = minOf(48.dp, (maxWidth - 8.dp - 6.dp * (count - 1)) / count)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Control(size, if (silent) Ico.MicOff else Ico.Mic, if (silent) "Unmute" else "Mute", silent) { Voice.toggleMute() }
+            Control(size, if (Voice.deafened) Ico.HeadphonesOff else Ico.Headphones, if (Voice.deafened) "Undeafen" else "Deafen", Voice.deafened) { Voice.toggleDeafen() }
+            Control(size, if (Voice.cameraOn) Ico.Video else Ico.VideoOff, if (Voice.cameraOn) "Turn camera off" else "Turn camera on", Voice.cameraOn) { Voice.toggleCamera() }
+            if (Voice.cameraOn) Control(size, Ico.Flip, "Switch camera", false) { Voice.flipCamera() }
+            Control(size, if (Voice.screenOn) Ico.ScreenOff else Ico.Screen, if (Voice.screenOn) "Stop sharing" else "Share your screen", Voice.screenOn) { Voice.toggleScreen() }
+            Box {
+                Control(size, outputIcon(CallAudio.output), "Sound comes from: ${CallAudio.output.label}", false) { outputs = true }
+                Menu(outputs, { outputs = false }, CallAudio.choices.map { o ->
+                    MenuItem(if (o == CallAudio.output) Ico.Check else outputIcon(o), o.label) { CallAudio.choose(o) }
+                })
+            }
+            Box(Modifier.width(size + 8.dp).height(size).clip(CircleShape).background(C.danger).clickable { Voice.leave() }, Alignment.Center) {
+                Icon(Ico.HangUp, "Leave call", Modifier.size(22.dp), tint = Color.White)
+            }
         }
     }
 }
@@ -183,8 +188,8 @@ private fun outputIcon(output: CallAudio.Output): ImageVector = when (output) {
 }
 
 @Composable
-private fun Control(icon: ImageVector, label: String, lit: Boolean, run: () -> Unit) =
-    IconButton(icon, label, tint = if (lit) C.goInk else C.ink, back = if (lit) C.go else C.field, size = 48.dp, run = run)
+private fun Control(size: Dp, icon: ImageVector, label: String, lit: Boolean, run: () -> Unit) =
+    IconButton(icon, label, tint = if (lit) C.goInk else C.ink, back = if (lit) C.go else C.field, size = size, run = run)
 
 // Video
 
