@@ -324,7 +324,7 @@ private struct DmRow: View {
         let note = store.voice.contains { $0.channelId == channel.id } ? "In a call" : others.count > 1 ? "\(others.count + 1) people" : first?.statusText ?? ""
         Button { store.open(channel.id) } label: {
             HStack(spacing: 12) {
-                Avatar(user: first, size: 38, presence: others.count == 1)
+                DmPicture(channel: channel, size: 38, presence: true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(store.title(channel)).fontWeight(unread ? .bold : .medium).foregroundStyle(Color.ink).lineLimit(1)
                     if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }

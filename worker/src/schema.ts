@@ -112,4 +112,5 @@ export const MIGRATIONS: string[][] = [
       PRIMARY KEY (user_id, url))`,
   ],
   [`ALTER TABLE favorite_gifs ADD COLUMN video_url TEXT`],
+  [`ALTER TABLE channels ADD COLUMN icon_url TEXT`, `ALTER TABLE channels ADD COLUMN icon_file TEXT`],
 ];

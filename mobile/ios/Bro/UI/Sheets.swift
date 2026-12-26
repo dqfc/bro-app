@@ -16,7 +16,7 @@ struct SheetContent: View {
         case .addServer: AddServer()
         case .serverSettings(let id): if let server = store.server(id) { ServerSettings(server: server) }
         case .createChannel(let id, let type): CreateChannel(serverId: id, type: type)
-        case .editChannel(let id): if let channel = store.channel(id) { EditChannel(channel: channel) }
+        case .editChannel(let id): if let channel = store.channel(id) { if channel.type == .dm { EditGroup(channel: channel) } else { EditChannel(channel: channel) } }
         case .invite(let id):
             if let server = store.server(id) {
                 Form { InviteForm(server: server) }.titled("Invite people").presentationDetents([.medium, .large])
@@ -145,6 +145,40 @@ private struct CreateChannel: View {
         }
         .titled("Create a channel")
         .presentationDetents([.medium])
+    }
+}
+
+private struct EditGroup: View {
+    var channel: Channel
+    @State private var name: String
+    @State private var action = Action()
+
+    init(channel: Channel) {
+        self.channel = channel
+        _name = State(initialValue: channel.name)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ImageField(path: "channels/\(channel.id)", field: "iconFileId", hasImage: channel.iconUrl != nil) { DmPicture(channel: channel, size: 72) }
+            }
+            Section {
+                TextField(Store.shared.others(channel).map(Store.shared.name).joined(separator: ", "), text: $name)
+                SubmitButton("Save", action, disabled: name == channel.name) {
+                    action.run {
+                        try await Api.raw("PATCH", "channels/\(channel.id)", ["name": name])
+                        Store.shared.sheet = nil
+                    }
+                }
+            } header: {
+                Text("Group name")
+            } footer: {
+                Text("Leave it empty to use everyone's names.")
+            }
+        }
+        .titled("Edit group")
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -303,10 +337,10 @@ private struct Mutual: View {
                 empty(servers.isEmpty)
             }
         case .groups:
-            let groups = store.dms.filter { ($0.memberIds ?? []).count > 2 && ($0.memberIds ?? []).contains(user.id) }
+            let groups = store.dms.filter { $0.isGroup && ($0.memberIds ?? []).contains(user.id) }
             Section("Mutual groups") {
                 ForEach(groups) { group in
-                    Button { store.open(group.id) } label: { row(group.id, store.title(group), nil, "\((group.memberIds ?? []).count) people") }
+                    Button { store.open(group.id) } label: { row(group.id, store.title(group), group.iconUrl, "\((group.memberIds ?? []).count) people") }
                 }
                 empty(groups.isEmpty)
             }

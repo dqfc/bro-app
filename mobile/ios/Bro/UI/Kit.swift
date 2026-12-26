@@ -283,6 +283,22 @@ struct Picture: View {
     }
 }
 
+/** A group's picture, or the first other person's if it has none. */
+struct DmPicture: View {
+    var channel: Channel
+    var size: CGFloat = 40
+    var presence = false
+
+    var body: some View {
+        let others = Store.shared.others(channel)
+        if let icon = channel.iconUrl {
+            Picture(id: channel.id, name: Store.shared.title(channel), url: icon, size: size).accessibilityHidden(true)
+        } else {
+            Avatar(user: others.first.flatMap { Store.shared.users[$0] }, size: size, presence: presence && others.count == 1)
+        }
+    }
+}
+
 struct Avatar: View {
     var user: User?
     var size: CGFloat = 40

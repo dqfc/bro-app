@@ -15,13 +15,14 @@ struct ForwardView: View {
         var detail: String
         var user: User?
         var channelId: String?
+        var dm: Channel?
     }
 
     private var chats: [Place] {
         store.dms.map { dm in
             let others = store.others(dm)
             let user = others.first.flatMap { store.users[$0] }
-            return Place(id: dm.id, label: store.title(dm), detail: others.count == 1 ? "@\(user?.username ?? "")" : "Group", user: user, channelId: dm.id)
+            return Place(id: dm.id, label: store.title(dm), detail: others.count == 1 ? "@\(user?.username ?? "")" : "Group", user: user, channelId: dm.id, dm: dm)
         }
     }
 
@@ -64,7 +65,9 @@ struct ForwardView: View {
 
     private func row(_ place: Place) -> some View {
         HStack(spacing: 12) {
-            if let user = place.user {
+            if let dm = place.dm {
+                DmPicture(channel: dm, size: 36)
+            } else if let user = place.user {
                 Avatar(user: user, size: 36)
             } else {
                 Image(systemName: "number").foregroundStyle(Color.soft).frame(width: 36, height: 36)

@@ -261,7 +261,7 @@ private fun DmRow(channel: Channel) {
             .clickable { Store.open(channel.id) }.padding(horizontal = 8.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        Avatar(first, 40.dp, presence = others.size == 1)
+        DmPicture(channel, 40.dp, presence = true)
         Column(Modifier.weight(1f)) {
             Text(Store.title(channel), fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (note.isNotEmpty()) EmojiText(note, color = C.soft, size = 13, lines = 1)

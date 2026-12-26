@@ -87,7 +87,7 @@ fun SheetContent(sheet: Sheet, close: () -> Unit) {
         Sheet.AddServer -> Panel("Add a server", close) { AddServer() }
         is Sheet.ServerSettings -> Store.server(sheet.id)?.let { ServerSettings(it, close) }
         is Sheet.CreateChannel -> Panel("Create a channel", close) { CreateChannel(sheet.serverId, sheet.type) }
-        is Sheet.EditChannel -> Store.channel(sheet.id)?.let { Panel("Edit channel", close) { EditChannel(it) } }
+        is Sheet.EditChannel -> Store.channel(sheet.id)?.let { if (it.type == ChannelType.Dm) Panel("Edit group", close) { EditGroup(it) } else Panel("Edit channel", close) { EditChannel(it) } }
         is Sheet.Invite -> Store.server(sheet.serverId)?.let { Panel("Invite people", close) { InviteForm(it) } }
         is Sheet.Join -> Panel("Server invite", close) { JoinServer(sheet.code) }
         Sheet.Settings -> SettingsScreen(close)
@@ -153,6 +153,22 @@ private fun CreateChannel(serverId: String, start: ChannelType) {
                 waitFor { Store.channel(made.id) != null }
                 Store.open(made.id)
             }
+        }
+    }
+}
+
+@Composable
+private fun EditGroup(channel: Channel) {
+    var name by remember { mutableStateOf(channel.name) }
+    val action = rememberAction()
+    ImageField("channels/${channel.id}", "iconFileId", channel.iconUrl != null) { DmPicture(channel, 76.dp) }
+    Field(name, { name = it }, "Group name", hint = Store.title(channel.copy(name = "")))
+    Soft("Leave it empty to use everyone's names.", size = 13)
+    ErrorText(action.error)
+    BigButton("Save", busy = action.busy, enabled = name != channel.name) {
+        action.run {
+            Api.raw("PATCH", "channels/${channel.id}", obj("name" to name))
+            Store.sheet = null
         }
     }
 }
@@ -322,8 +338,8 @@ private fun Mutual(user: User, tab: ProfileTab) {
                 servers.size
             }
             else -> {
-                val groups = Store.dms.filter { it.memberIds.orEmpty().size > 2 && user.id in it.memberIds.orEmpty() }
-                for (g in groups) PlaceRow(g.id, Store.title(g), null, "${g.memberIds.orEmpty().size} people") { Store.open(g.id) }
+                val groups = Store.dms.filter { it.isGroup && user.id in it.memberIds.orEmpty() }
+                for (g in groups) PlaceRow(g.id, Store.title(g), g.iconUrl, "${g.memberIds.orEmpty().size} people") { Store.open(g.id) }
                 groups.size
             }
         }

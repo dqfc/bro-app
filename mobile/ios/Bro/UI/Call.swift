@@ -191,7 +191,7 @@ struct IncomingCall: View {
                 Avatar(user: store.users[ring.fromUserId], size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.name(ring.fromUserId)).fontWeight(.bold).lineLimit(1)
-                    Text((channel.memberIds?.count ?? 0) > 2 ? "Calling \(store.title(channel))" : "Is calling you").font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                    Text(channel.isGroup ? "Calling \(store.title(channel))" : "Is calling you").font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
                 }
                 Spacer()
                 Button { store.stopRinging() } label: {

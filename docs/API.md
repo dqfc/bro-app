@@ -280,7 +280,7 @@ An attachment's `url` is either a full address, or a path starting with `/api/fi
 | `GET servers/:id` | One server |
 | `GET channels/:id` | One channel |
 | `POST servers/:id/channels` | Create one. Takes `name`, `type` (`text` or `voice`) and `topic`. Needs an admin. |
-| `PATCH channels/:id` | Change `name` or `topic`. Needs an admin. |
+| `PATCH channels/:id` | Change `name` or `topic`. Needs an admin. In a group chat, anyone in it can change `name` or `iconFileId` (an uploaded image's ID). |
 | `DELETE channels/:id` | Delete it and everything in it. Needs an admin. |
 | `POST dms` | Open a direct message. Takes `userIds`, a list. Returns the channel. |
 | `POST channels/:id/webhooks` | Create a webhook. Takes `name` and `avatarUrl`. Needs an admin. |

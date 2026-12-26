@@ -37,7 +37,7 @@ import {
   useStore,
 } from "../store";
 import { useVoice, voice } from "../voice";
-import { Avatar, IconButton, ServerIcon, STATUS_LABEL, StatusDot, useDismiss } from "./kit";
+import { Avatar, DmPicture, IconButton, ServerIcon, STATUS_LABEL, StatusDot, useDismiss } from "./kit";
 import { EmojiText } from "./Emoji";
 
 const Badge = ({ n }: { n: number }) => (n ? <span className="badge" aria-label={`${n} unread`}>{n > 99 ? "99+" : n}</span> : null);
@@ -274,7 +274,7 @@ function DmPane() {
               className={`dm ${c.id === state.channelId ? "on" : ""} ${isUnread(c, state) ? "unread" : ""}`}
               onClick={() => selectChannel(c.id)}
             >
-              <Avatar user={state.users[others[0] ?? ""]} size={34} presence={others.length === 1} />
+              <DmPicture channel={c} size={34} presence />
               <span className="dm-text">
                 <span>{dmName(c, state)}</span>
                 <small>

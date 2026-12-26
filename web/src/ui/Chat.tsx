@@ -4,14 +4,14 @@ import type { Channel, Message } from "../../../shared/protocol";
 import { errorText } from "../api";
 import { isTouch, save } from "../platform";
 import { deliver, discard, loadAround, loadLatest, loadNewer, loadOlder, markRead } from "../socket";
-import { channelTitle, findChannel, openModal, set, toast, useStore } from "../store";
+import { channelTitle, findChannel, isGroup, openModal, set, toast, useStore } from "../store";
 import { useVoice, voice } from "../voice";
 import { isWatching } from "../notifications";
 import { CallView } from "./Call";
 import { Composer } from "./Composer";
 import { Friends } from "./Friends";
 import { EmojiText } from "./Emoji";
-import { Avatar, IconButton } from "./kit";
+import { Avatar, DmPicture, IconButton } from "./kit";
 import { MessageRow, PendingRow } from "./MessageRow";
 
 export function Chat() {
@@ -61,6 +61,14 @@ function ChannelView({ channel }: { channel: Channel }) {
                   <EmojiText text={person.statusText} />
                 </small>
               )}
+            </span>
+          </button>
+        ) : isGroup(channel) ? (
+          <button type="button" className="top-person" title="Edit group" onClick={() => openModal({ kind: "edit-channel", channelId: channel.id })}>
+            <DmPicture channel={channel} size={34} />
+            <span className="dm-text">
+              <h1>{title}</h1>
+              <small>{channel.memberIds!.length} people</small>
             </span>
           </button>
         ) : (

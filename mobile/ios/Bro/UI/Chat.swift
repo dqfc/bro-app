@@ -49,10 +49,26 @@ struct ChannelScreen: View {
         .accessibilityHint("Opens their profile")
     }
 
+    /** A group's picture and name, which open its settings. */
+    private func group(_ channel: Channel) -> some View {
+        Button { store.sheet = .editChannel(channel.id) } label: {
+            HStack(spacing: 10) {
+                DmPicture(channel: channel, size: 32)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(store.title(channel)).font(.headline).foregroundStyle(Color.ink)
+                    Text("\((channel.memberIds ?? []).count) people").font(.caption).foregroundStyle(Color.soft)
+                }
+                .lineLimit(1)
+            }
+        }
+        .accessibilityHint("Edits the group")
+    }
+
     @ToolbarContentBuilder private func tools(_ channel: Channel, busy: Bool) -> some ToolbarContent {
         if channel.type == .dm, store.others(channel).count == 1, let user = store.users[store.others(channel)[0]] {
             ToolbarItem(placement: .principal) { person(user) }
         }
+        if channel.isGroup { ToolbarItem(placement: .principal) { group(channel) } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if channel.type == .dm && voice.channelId != id {
                 Button(busy ? "Join call" : "Start call", systemImage: "phone.fill") { voice.join(id) }
@@ -62,6 +78,7 @@ struct ChannelScreen: View {
                 Button("Search", systemImage: "magnifyingglass") { store.sheet = .search(id) }
                 if channel.type != .voice { Button("Pinned messages", systemImage: "pin") { store.sheet = .pins(id) } }
                 Button("People", systemImage: "person.2") { store.sheet = .members(id) }
+                if channel.isGroup { Button("Edit group", systemImage: "pencil") { store.sheet = .editChannel(id) } }
                 if store.canManage(channel.serverId) { Button("Edit channel", systemImage: "pencil") { store.sheet = .editChannel(id) } }
             } label: {
                 Image(systemName: "ellipsis.circle").accessibilityLabel("More")

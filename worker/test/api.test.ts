@@ -585,6 +585,26 @@ describe("forwarding", () => {
   });
 });
 
+describe("groups", () => {
+  it("lets anyone in a group change its name and picture", async () => {
+    const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
+    const kimWs = await new Client(kim).open();
+    const group = (await call("POST", "dms", { userIds: [id(samWs), id(kimWs)] }, owner)).data as Channel;
+    expect(group).toMatchObject({ name: "", iconUrl: null });
+    const icon = (await upload(sam, "us.png", "image/png", new Uint8Array(300).fill(4))).data;
+    expect((await call("PATCH", `channels/${group.id}`, { name: " Campers ", iconFileId: icon.id }, sam)).status).toBe(200);
+    const changed = await kimWs.next("dm_upsert", (e) => e.d.name === "Campers");
+    expect(changed.d.iconUrl).toContain(icon.id);
+    // Changing one leaves the other alone.
+    await call("PATCH", `channels/${group.id}`, { iconFileId: null }, kim);
+    expect((await call("GET", `channels/${group.id}`, undefined, owner)).data).toMatchObject({ name: "Campers", iconUrl: null });
+    kimWs.close();
+
+    const pair = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    expect((await call("PATCH", `channels/${pair.id}`, { name: "Us" }, sam)).status).toBe(400);
+  });
+});
+
 describe("removing people", () => {
   it("cuts off access straight away", async () => {
     await call("PATCH", `servers/${server.id}/members/${id(samWs)}`, { role: "member" }, owner);

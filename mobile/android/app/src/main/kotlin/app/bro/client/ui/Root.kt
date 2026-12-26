@@ -48,6 +48,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.bro.client.Channel
 import app.bro.client.R
 import app.bro.client.Sheet
 import app.bro.client.Store
@@ -161,7 +162,7 @@ private fun Shell() = BoxWithConstraints(Modifier.fillMaxSize()) {
 
 /** The bar at the top of a page. */
 @Composable
-fun TopBar(title: String, back: (() -> Unit)?, close: Boolean = false, person: User? = null, actions: @Composable () -> Unit = {}) {
+fun TopBar(title: String, back: (() -> Unit)?, close: Boolean = false, person: User? = null, group: Channel? = null, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().background(C.side).heightIn(min = 54.dp).padding(start = if (back == null) 16.dp else 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (back != null) IconButton(if (close) Ico.Close else Ico.Back, if (close) "Close" else "Back", run = back)
         if (person != null) Row(
@@ -172,6 +173,15 @@ fun TopBar(title: String, back: (() -> Unit)?, close: Boolean = false, person: U
             Column {
                 Bold(title, size = 17)
                 if (person.statusText.isNotEmpty()) EmojiText(person.statusText, color = C.soft, size = 13, lines = 1)
+            }
+        } else if (group != null) Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable(onClickLabel = "Edit group") { Store.sheet = Sheet.EditChannel(group.id) }.padding(6.dp, 5.dp),
+            Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
+        ) {
+            DmPicture(group, 36.dp)
+            Column {
+                Bold(title, size = 17)
+                Soft("${group.memberIds.orEmpty().size} people", size = 13)
             }
         } else Bold(title, Modifier.weight(1f).padding(horizontal = 6.dp), 18)
         actions()

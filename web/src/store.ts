@@ -320,6 +320,8 @@ export function dmName(ch: Channel, s: State = get()): string {
   return others.map((id) => s.users[id]?.displayName ?? "Unknown").join(", ") || "Just you";
 }
 
+export const isGroup = (ch: Channel) => (ch.memberIds?.length ?? 0) > 2;
+
 export function channelTitle(ch: Channel, s: State = get()): string {
   return ch.type === "dm" ? dmName(ch, s) : ch.name;
 }

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Channel, VoiceState } from "../../../shared/protocol";
-import { channelTitle, findChannel, selectChannel, set, useStore } from "../store";
+import { channelTitle, findChannel, isGroup, selectChannel, set, useStore } from "../store";
 import { canShareScreen, useVoice, voice } from "../voice";
 import { Avatar, Button, IconButton } from "./kit";
 
@@ -178,7 +178,7 @@ export function IncomingCall() {
   const channel = useStore((s) => findChannel(s.ringing?.channelId ?? null, s));
   const title = useStore((s) => (channel ? channelTitle(channel, s) : ""));
   if (!ringing || !channel) return null;
-  const group = (channel.memberIds?.length ?? 0) > 2;
+  const group = isGroup(channel);
   return (
     <div className="incoming" role="alertdialog" aria-label="Incoming call">
       <Avatar user={from} size={56} />

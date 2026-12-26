@@ -1,9 +1,9 @@
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import type { PresenceStatus, Server, User } from "../../../shared/protocol";
+import type { Channel, PresenceStatus, Server, User } from "../../../shared/protocol";
 import { errorText } from "../api";
 import { mediaUrl } from "../media";
-import { toast, useStore } from "../store";
+import { dmName, toast, useStore } from "../store";
 
 const HUES = [32, 352, 268, 214, 176, 142, 20, 300];
 function hue(id: string) {
@@ -38,6 +38,19 @@ export function Avatar({ user, size = 40, presence = false }: { user: User | und
     <span className="avatar" style={{ "--size": `${size}px` } as React.CSSProperties}>
       <Picture id={user?.id ?? "?"} name={user?.displayName ?? "?"} url={user?.avatarUrl} />
       {status && <StatusDot status={status} />}
+    </span>
+  );
+}
+
+/** A group's picture, or the first other person's if it has none. */
+export function DmPicture({ channel, size = 40, presence = false }: { channel: Channel; size?: number; presence?: boolean }) {
+  const others = (channel.memberIds ?? []).filter((id) => id !== useStore.getState().me?.id);
+  const first = useStore((s) => s.users[others[0] ?? ""]);
+  const name = useStore((s) => dmName(channel, s));
+  if (!channel.iconUrl) return <Avatar user={first} size={size} presence={presence && others.length === 1} />;
+  return (
+    <span className="avatar" style={{ "--size": `${size}px` } as React.CSSProperties}>
+      <Picture id={channel.id} name={name} url={channel.iconUrl} />
     </span>
   );
 }

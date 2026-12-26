@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.bro.client.Channel
 import app.bro.client.ChannelType
 import app.bro.client.Markdown
 import app.bro.client.Message
@@ -30,13 +31,13 @@ import app.bro.client.scope
 import app.bro.client.unlessCancelled
 import kotlinx.coroutines.launch
 
-private class Place(val id: String, val label: String, val detail: String, val user: User?, val channelId: String?)
+private class Place(val id: String, val label: String, val detail: String, val user: User?, val channelId: String?, val dm: Channel? = null)
 
 private fun places(): List<Pair<String, List<Place>>> {
     val chats = Store.dms.map { dm ->
         val others = Store.others(dm)
         val user = others.firstOrNull()?.let { Store.users[it] }
-        Place(dm.id, Store.title(dm), if (others.size == 1) "@${user?.username ?: ""}" else "Group", user, dm.id)
+        Place(dm.id, Store.title(dm), if (others.size == 1) "@${user?.username ?: ""}" else "Group", user, dm.id, dm)
     }
     val direct = Store.dms.map { Store.others(it) }.filter { it.size == 1 }.flatten().toSet()
     val people = with(Store) { users.values.filter { it.id != me?.id && !it.disabled && it.id !in direct }.byName() }
@@ -82,7 +83,8 @@ fun ForwardSheet(m: Message, close: () -> Unit) {
                 item(title) { Bold(title, Modifier.padding(8.dp, 10.dp), 13, C.soft) }
                 items(list, { "$title-${it.id}" }) { place ->
                     Row(Modifier.fillMaxWidth().padding(6.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                        if (place.user != null) Avatar(place.user, 38.dp)
+                        if (place.dm != null) DmPicture(place.dm, 38.dp)
+                        else if (place.user != null) Avatar(place.user, 38.dp)
                         else Box(Modifier.size(38.dp), Alignment.Center) { Icon(Ico.Hash, null, tint = C.soft) }
                         Column(Modifier.weight(1f)) {
                             Bold(place.label)

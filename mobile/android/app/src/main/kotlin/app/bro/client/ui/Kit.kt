@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bro.client.App
+import app.bro.client.Channel
 import app.bro.client.Presence
 import app.bro.client.Store
 import app.bro.client.User
@@ -403,6 +404,14 @@ fun Picture(id: String, name: String, url: String?, size: Dp, modifier: Modifier
             Text(initials, color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.38f).sp, lineHeight = (size.value * 0.4f).sp)
         }
     }
+}
+
+/** A group's picture, or the first other person's if it has none. */
+@Composable
+fun DmPicture(channel: Channel, size: Dp = 40.dp, presence: Boolean = false) {
+    val others = Store.others(channel)
+    if (channel.iconUrl != null) Picture(channel.id, Store.title(channel), channel.iconUrl, size)
+    else Avatar(Store.users[others.firstOrNull()], size, presence = presence && others.size == 1)
 }
 
 @Composable

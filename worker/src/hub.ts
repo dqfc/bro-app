@@ -81,6 +81,8 @@ interface ChannelRow extends Row {
   topic: string;
   position: number;
   last_message_id: number;
+  icon_url: string | null;
+  icon_file: string | null;
 }
 interface MessageRow extends Row {
   id: number;
@@ -1007,7 +1009,7 @@ export class Hub extends DurableObject<Env> {
       topic: ch.topic,
       position: ch.position,
       lastMessageId: ch.last_message_id,
-      ...(ch.type === "dm" ? { memberIds: this.audience(ch) } : {}),
+      ...(ch.type === "dm" ? { memberIds: this.audience(ch), iconUrl: ch.icon_url } : {}),
     };
   }
 
@@ -1042,8 +1044,14 @@ export class Hub extends DurableObject<Env> {
     switch (action) {
       case "PATCH ": {
         if (ch.type === "dm") {
-          if (this.audience(ch).length <= 2) throw new HttpError(400, "You can only rename group chats");
-          this.run("UPDATE channels SET name = ? WHERE id = ?", str(body.name, "Name", 0, 50).trim(), ch.id);
+          if (this.audience(ch).length <= 2) throw new HttpError(400, "You can only change group chats");
+          if (body.name !== undefined) {
+            this.run("UPDATE channels SET name = ? WHERE id = ?", str(body.name, "Name", 0, 50).trim(), ch.id);
+          }
+          if (body.iconFileId !== undefined) {
+            const file = this.claimProfileImage(body.iconFileId, user.id, ch.icon_file);
+            this.run("UPDATE channels SET icon_url = ?, icon_file = ? WHERE id = ?", file?.url ?? null, file?.id ?? null, ch.id);
+          }
           this.pushDm(ch.id);
           return json({ ok: true });
         }

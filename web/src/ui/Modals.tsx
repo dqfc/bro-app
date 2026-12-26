@@ -7,12 +7,13 @@ import { plain } from "../markdown";
 import { mediaUrl } from "../media";
 import { apiBase } from "../platform";
 import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
-import { canManage, channelTitle, findChannel, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
+import { canManage, channelTitle, findChannel, isGroup, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
 import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
-import { IconButton, Avatar, Button, copy, Dialog, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
+import { IconButton, Avatar, Button, copy, Dialog, DmPicture, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
 import { EmojiText } from "./Emoji";
 import { GifVideo } from "./GifVideo";
+import { ImagePicker } from "./ImagePicker";
 import { ServerSettings } from "./ServerSettings";
 import { Settings } from "./Settings";
 
@@ -36,7 +37,7 @@ function Current({ modal }: { modal: Modal }) {
     case "create-channel":
       return server ? <CreateChannel server={server} type={modal.type} /> : null;
     case "edit-channel":
-      return channel ? <EditChannel channel={channel} /> : null;
+      return !channel ? null : channel.type === "dm" ? <EditGroup channel={channel} /> : <EditChannel channel={channel} />;
     case "invite":
       return server ? <InvitePeople server={server} /> : null;
     case "join":
@@ -164,6 +165,37 @@ function CreateChannel({ server, type }: { server: Server; type: "text" | "voice
           <Button onClick={close}>Cancel</Button>
           <Button type="submit" look="primary" busy={busy}>
             Create channel
+          </Button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}
+
+function EditGroup({ channel }: { channel: Channel }) {
+  const { busy, error, run } = useAction();
+  const people = useStore((s) => channelTitle({ ...channel, name: "" }, s));
+  return (
+    <Dialog title="Edit group" onClose={close}>
+      <ImagePicker current={<DmPicture channel={channel} size={72} />} path={`channels/${channel.id}`} field="iconFileId" hasImage={!!channel.iconUrl} />
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const d = Object.fromEntries(new FormData(e.currentTarget));
+          void run(async () => {
+            await api("PATCH", `channels/${channel.id}`, d);
+            close();
+          });
+        }}
+      >
+        <Field label="Group name" hint="Leave it empty to use everyone's names">
+          <input className="input" name="name" maxLength={50} placeholder={people} defaultValue={channel.name} />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <footer className="dialog-foot">
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" look="primary" busy={busy}>
+            Save
           </Button>
         </footer>
       </form>
@@ -374,8 +406,8 @@ function Mutual({ user, tab }: { user: Person; tab: "Friends" | "Servers" | "Gro
             .filter((x) => x.members.some((m) => m.userId === user.id))
             .map((x) => ({ id: x.id, name: x.name, note: `${x.members.length} members`, url: x.iconUrl, open: () => (close(), showServer(x.id)) }))
         : s.dms
-            .filter((d) => (d.memberIds?.length ?? 0) > 2 && d.memberIds!.includes(user.id))
-            .map((d) => ({ id: d.id, name: channelTitle(d, s), note: `${d.memberIds!.length} people`, open: () => (close(), selectChannel(d.id)) }));
+            .filter((d) => isGroup(d) && d.memberIds!.includes(user.id))
+            .map((d) => ({ id: d.id, name: channelTitle(d, s), note: `${d.memberIds!.length} people`, url: d.iconUrl, open: () => (close(), selectChannel(d.id)) }));
 
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!rows) return <p className="muted">Loading</p>;
@@ -522,12 +554,12 @@ function Profile({ user }: { user: Person }) {
 }
 
 /** Everywhere you could send something: conversations, then people, then channels. */
-function destinations(s: State): { key: string; label: string; detail: string; userId?: string; channelId?: string }[] {
+function destinations(s: State): { key: string; label: string; detail: string; userId?: string; channelId?: string; dm?: Channel }[] {
   const direct = new Set(s.dms.flatMap((d) => (d.memberIds?.length === 2 ? d.memberIds : [])));
   return [
     ...s.dms.map((d) => {
       const others = d.memberIds?.filter((id) => id !== s.me?.id) ?? [];
-      return { key: d.id, channelId: d.id, label: channelTitle(d, s), detail: others.length === 1 ? `@${s.users[others[0]!]?.username ?? ""}` : "Group", userId: others[0] };
+      return { key: d.id, channelId: d.id, dm: d, label: channelTitle(d, s), detail: others.length === 1 ? `@${s.users[others[0]!]?.username ?? ""}` : "Group", userId: others[0] };
     }),
     ...Object.values(s.users)
       .filter((u) => u.id !== s.me?.id && !u.disabled && !direct.has(u.id))
@@ -567,7 +599,7 @@ function Forward({ message }: { message: Message }) {
       <ul className="pick-list rows">
         {list.map((d) => (
           <li key={d.key}>
-            {d.userId ? <Avatar user={s.users[d.userId]} size={34} /> : <Hash />}
+            {d.dm ? <DmPicture channel={d.dm} size={34} /> : d.userId ? <Avatar user={s.users[d.userId]} size={34} /> : <Hash />}
             <span className="dm-text grow-1">
               <span>{d.userId ? d.label : d.label.slice(1)}</span>
               <small>{d.detail}</small>

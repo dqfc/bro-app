@@ -97,7 +97,11 @@ data class Channel(
     val position: Int = 0,
     val lastMessageId: Long = 0,
     val memberIds: List<String>? = null,
-)
+    /** A group's picture, if it has one. */
+    val iconUrl: String? = null,
+) {
+    val isGroup get() = memberIds.orEmpty().size > 2
+}
 
 @Serializable
 data class Member(val userId: String, val role: Role)

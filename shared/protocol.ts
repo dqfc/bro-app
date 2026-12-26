@@ -81,6 +81,8 @@ export interface Channel {
   lastMessageId: number;
   /** DMs only */
   memberIds?: string[];
+  /** A group's picture, if it has one. DMs only. */
+  iconUrl?: string | null;
 }
 
 export interface Member {

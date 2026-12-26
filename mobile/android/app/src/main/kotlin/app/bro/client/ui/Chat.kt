@@ -64,7 +64,7 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
     LaunchedEffect(channel.id) { Store.markRead(channel.id) }
 
     Column(Modifier.fillMaxSize().background(C.page)) {
-        TopBar(Store.title(channel), back, person = Store.person(channel)) {
+        TopBar(Store.title(channel), back, person = Store.person(channel), group = channel.takeIf { it.isGroup }) {
             if (channel.type == ChannelType.Dm && !inCall) {
                 IconButton(Ico.Phone, if (busy) "Join call" else "Start call", tint = if (busy) C.accentText else C.ink) { Voice.join(channel.id) }
             }
@@ -74,6 +74,7 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
                     add(MenuItem(Ico.Search, "Search") { Store.sheet = Sheet.Search(channel.id) })
                     if (channel.type != ChannelType.Voice) add(MenuItem(Ico.Pin, "Pinned messages") { Store.sheet = Sheet.Pins(channel.id) })
                     add(MenuItem(Ico.People, "People") { Store.sheet = Sheet.Members(channel.id) })
+                    if (channel.isGroup) add(MenuItem(Ico.Edit, "Edit group") { Store.sheet = Sheet.EditChannel(channel.id) })
                     if (Store.canManage(channel.serverId)) add(MenuItem(Ico.Edit, "Edit channel") { Store.sheet = Sheet.EditChannel(channel.id) })
                 })
             }
