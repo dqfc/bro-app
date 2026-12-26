@@ -26,7 +26,7 @@ try:
     tap("Username"); adb("shell", "input", "text", "olive")
     tap("Password"); adb("shell", "input", "text", "correct%shorse"); adb("shell", "input", "keyevent", "66"); time.sleep(4)
     find("Settings", 20); shot("home")
-    tap("Friends"); shot("friends"); tap("Accept"); tap("All Friends"); shot("all-friends"); back()
+    tap("Friends"); shot("friends"); tap("Accept Priya"); tap("All Friends"); shot("all-friends"); back()
     tap("Bro app"); shot("server"); tap("general"); time.sleep(2); shot("chat")
     tap("Message #general"); adb("shell", "input", "text", "hello%sfrom%sAndroid"); time.sleep(1); shot("typing"); tap("Send"); time.sleep(1); shot("sent")
     find("hello from Android")

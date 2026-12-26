@@ -28,7 +28,7 @@ final class Smoke: XCTestCase {
         sleep(5)
         shot("02-home")
         tap("Friends"); shot("03-friends")
-        tap("Accept"); tap("All Friends"); shot("04-all-friends")
+        tap("Accept Priya"); tap("All Friends"); shot("04-all-friends")
         app.navigationBars.buttons.firstMatch.tap(); sleep(1)
         shot("05-back")
         tap("Bro app"); shot("05-server")
