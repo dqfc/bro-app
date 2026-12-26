@@ -387,7 +387,7 @@ private struct ProfileView: View {
             }
         }
         .titled("Profile")
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.8), .large])
     }
 
     @ViewBuilder private func about(mine: Bool, friend: FriendState?) -> some View {
