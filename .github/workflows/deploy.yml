@@ -1,0 +1,66 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Collect secrets
+        run: node scripts/worker-secrets.mjs "$RUNNER_TEMP/secrets.json"
+        env:
+          OWNER_SETUP_CODE: ${{ secrets.OWNER_SETUP_CODE }}
+          FREEIMAGE_API_KEY: ${{ secrets.FREEIMAGE_API_KEY }}
+          E2_ENDPOINT: ${{ secrets.E2_ENDPOINT }}
+          E2_REGION: ${{ secrets.E2_REGION }}
+          E2_BUCKET: ${{ secrets.E2_BUCKET }}
+          E2_ACCESS_KEY_ID: ${{ secrets.E2_ACCESS_KEY_ID }}
+          E2_SECRET_ACCESS_KEY: ${{ secrets.E2_SECRET_ACCESS_KEY }}
+          TURN_KEY_ID: ${{ secrets.TURN_KEY_ID }}
+          TURN_KEY_API_TOKEN: ${{ secrets.TURN_KEY_API_TOKEN }}
+          SMTP_SERVER: ${{ secrets.SMTP_SERVER }}
+          SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          METERED_DOMAIN: ${{ secrets.METERED_DOMAIN }}
+          METERED_API_KEY: ${{ secrets.METERED_API_KEY }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+
+      - name: Deploy to Cloudflare
+        working-directory: worker
+        run: npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets.json"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Check that it's up
+        run: |
+          url=$(node scripts/server-url.mjs --strict)
+          echo "Bro app is at $url" >> "$GITHUB_STEP_SUMMARY"
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors "$url/api/auth/status"
+          curl --fail --silent --show-error --output /dev/null "$url/app/"
+        env:
+          BRO_URL: ${{ vars.BRO_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

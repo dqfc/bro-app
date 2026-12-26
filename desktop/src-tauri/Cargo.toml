@@ -1,0 +1,25 @@
+[package]
+name = "bro-app"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+# WebKitGTK, the webview on Linux, has no WebRTC of its own. This adds it.
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-webrtc = { git = "https://github.com/crabnebula-dev/tauri-plugin-webrtc", rev = "5edeaa7863e0f7a8bbc8ac18cdc080a80470bb11" }
+webkit2gtk = "3"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,104 @@
+name: Desktop
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["desktop/**", "scripts/native-dist.mjs", ".github/workflows/desktop.yml"]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            runner: windows-latest
+            args: --bundles nsis
+          - name: macOS
+            runner: macos-latest
+            args: --target universal-apple-darwin --bundles app,dmg
+          - name: Linux
+            runner: ubuntu-24.04
+            args: --bundles appimage,deb
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libdbus-1-dev patchelf file xdg-utils \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-tools \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-pipewire
+
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin x86_64-apple-darwin; fi
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - run: npm ci
+      - name: Set the version
+        if: inputs.version
+        run: node scripts/set-version.mjs "$VERSION"
+        env:
+          VERSION: ${{ inputs.version }}
+
+      - name: Build the interface
+        run: |
+          export VITE_API_BASE="$(node scripts/server-url.mjs)"
+          npm run build:native
+        env:
+          BRO_URL: ${{ vars.BRO_URL }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Build the app
+        working-directory: desktop
+        run: npx tauri build --ci ${{ matrix.args }} -- --locked
+
+      - name: Collect the installers
+        run: |
+          mkdir out
+          bundle=desktop/src-tauri/target/release/bundle
+          case "$RUNNER_OS" in
+            Windows) cp "$bundle"/nsis/*-setup.exe out/BroApp-Windows.exe ;;
+            macOS) cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg out/BroApp-macOS.dmg ;;
+            Linux)
+              cp "$bundle"/appimage/*.AppImage out/BroApp-Linux.AppImage
+              cp "$bundle"/deb/*.deb out/BroApp-Linux.deb
+              ;;
+          esac
+          ls -lh out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BroApp-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error

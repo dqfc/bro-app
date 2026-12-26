@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/linux-schema.json",
+  "identifier": "linux-calls",
+  "platforms": ["linux"],
+  "windows": ["main"],
+  "permissions": ["webrtc:default"]
+}

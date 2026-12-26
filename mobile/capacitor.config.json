@@ -1,0 +1,11 @@
+{
+  "appId": "app.bro.client",
+  "appName": "Bro app",
+  "webDir": "../web/dist-native",
+  "backgroundColor": "#131416",
+  "server": { "androidScheme": "https" },
+  "android": { "adjustMarginsForEdgeToEdge": "auto" },
+  "plugins": {
+    "PushNotifications": { "presentationOptions": ["alert", "sound"] }
+  }
+}
