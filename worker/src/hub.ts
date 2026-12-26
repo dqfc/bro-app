@@ -1547,6 +1547,7 @@ export class Hub extends DurableObject<Env> {
         (files === 1 ? "Sent a file" : files ? `Sent ${files} files` : (m.embeds[0]?.title ?? "Sent a message")),
       channelId: ch.id,
       tag: ch.id,
+      messageId: id,
     }));
     return message;
   }
@@ -2024,7 +2025,7 @@ export class Hub extends DurableObject<Env> {
         throw new HttpError(400, "Invalid subscription");
       }
       stored = JSON.stringify({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
-    } else if (kind === "fcm") {
+    } else if (kind === "fcm" || kind === "android") {
       stored = str(data, "Device token", 10, 4096);
     } else {
       throw new HttpError(400, "Unknown push type");
@@ -2050,8 +2051,8 @@ export class Hub extends DurableObject<Env> {
         let sending: Promise<boolean> | null = null;
         if (sub.kind === "web" && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
           sending = sendWebPush(env, JSON.parse(sub.data) as WebSubscription, payload, contact);
-        } else if (sub.kind === "fcm" && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
-          sending = sendFcm(env, sub.data, payload);
+        } else if (sub.kind !== "web" && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+          sending = sendFcm(env, sub.data, payload, sub.kind === "android");
         }
         if (!sending) continue;
         this.ctx.waitUntil(
@@ -2295,6 +2296,7 @@ export class Hub extends DurableObject<Env> {
         body: "Is calling you",
         channelId: ch.id,
         tag: `call-${ch.id}`,
+        call: true,
       }));
     }
   }

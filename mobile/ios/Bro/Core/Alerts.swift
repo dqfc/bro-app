@@ -11,6 +11,13 @@ enum Alerts {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
+    /** Nothing can be shown until you've agreed, so this asks the first time you're in. */
+    static func askOnce() {
+        guard Store.shared.active, !Local.load("askedNotifications", false) else { return }
+        Local.save("askedNotifications", true)
+        Task { _ = await ask() }
+    }
+
     static func show(title: String, body: String, channelId: String) {
         guard Store.shared.prefs.notifications else { return }
         let content = UNMutableNotificationContent()

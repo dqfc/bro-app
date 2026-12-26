@@ -522,6 +522,7 @@ object Store {
         Voice.reconnected()
         ringing?.let { ring -> if (voice.none { it.channelId == ring.channelId }) stopRinging() }
         Push.register()
+        Alerts.askOnce()
         MainActivity.openWaiting()
     }
 

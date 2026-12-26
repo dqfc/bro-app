@@ -7,6 +7,8 @@ export interface PushPayload {
   channelId: string;
   /** Notifications with the same tag replace each other. */
   tag: string;
+  messageId?: number;
+  call?: boolean;
 }
 
 export interface WebSubscription {
@@ -146,7 +148,8 @@ async function getGoogleToken(account: { client_email: string; private_key: stri
   return googleToken.value;
 }
 
-export async function sendFcm(env: Env, deviceToken: string, payload: PushPayload): Promise<boolean> {
+/** The app shows these itself, so it can tell when it already has. Before 0.3.1 it left that to Android. */
+export async function sendFcm(env: Env, deviceToken: string, payload: PushPayload, showsItself: boolean): Promise<boolean> {
   const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON!) as {
     project_id: string;
     client_email: string;
@@ -158,13 +161,27 @@ export async function sendFcm(env: Env, deviceToken: string, payload: PushPayloa
     body: JSON.stringify({
       message: {
         token: deviceToken,
-        notification: { title: payload.title, body: payload.body },
-        data: { channelId: payload.channelId },
-        android: { priority: "HIGH", notification: { tag: payload.tag } },
+        ...(showsItself
+          ? {
+              data: {
+                title: payload.title,
+                body: payload.body,
+                channelId: payload.channelId,
+                messageId: String(payload.messageId ?? ""),
+                call: payload.call ? "1" : "",
+              },
+              // A call isn't worth ringing for once it's over.
+              android: { priority: "HIGH", ttl: payload.call ? "45s" : "86400s" },
+            }
+          : {
+              notification: { title: payload.title, body: payload.body },
+              data: { channelId: payload.channelId },
+              android: { priority: "HIGH", notification: { tag: payload.tag } },
+            }),
       },
     }),
   });
-  await res.body?.cancel();
-  if (!res.ok) console.warn("fcm failed", res.status);
+  if (!res.ok) console.warn("fcm failed", res.status, (await res.text()).slice(0, 300));
+  else await res.body?.cancel();
   return res.status !== 404;
 }

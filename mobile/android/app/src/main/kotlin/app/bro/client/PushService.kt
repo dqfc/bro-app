@@ -9,15 +9,19 @@ import kotlinx.coroutines.launch
 
 /** Notifications while the app is closed. Only works in builds that have a Firebase project. */
 object Push {
+    val available get() = FirebaseApp.getApps(App.context).isNotEmpty()
+
     fun register() {
-        if (FirebaseApp.getApps(App.context).isEmpty()) return
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { save(it) }
+        if (!available) return
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { save(it) }
+            .addOnFailureListener { Log.w("BroApp", "Google didn't give this phone a push address", it) }
     }
 
     fun save(token: String) {
         if (Session.token == null) return
         scope.launch {
-            runCatching { Api.raw("POST", "push", obj("kind" to "fcm", "data" to token)) }
+            runCatching { Api.raw("POST", "push", obj("kind" to "android", "data" to token)) }
                 .onFailure { Log.w("BroApp", "Couldn't turn on push", it) }
         }
     }
@@ -26,6 +30,13 @@ object Push {
 class PushService : FirebaseMessagingService() {
     override fun onNewToken(token: String) = onMain { Push.save(token) }
 
-    // The app is running, so the live connection shows it instead.
-    override fun onMessageReceived(message: RemoteMessage) {}
+    override fun onMessageReceived(message: RemoteMessage) {
+        // While you're in the app, the live connection takes care of it.
+        if (Store.active || Session.token == null) return
+        val data = message.data
+        val title = data["title"] ?: return
+        val channelId = data["channelId"].orEmpty()
+        if (data["call"] == "1") Alerts.ring(title, channelId, fromPush = true)
+        else Alerts.show(title, data["body"].orEmpty(), channelId, data["messageId"]?.toLongOrNull())
+    }
 }

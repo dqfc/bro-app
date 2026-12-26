@@ -50,6 +50,8 @@ jobs:
 
       - name: Try each service
         run: node scripts/check-services.mjs "$RUNNER_TEMP/secrets.json"
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
       - name: Deploy to Cloudflare
         working-directory: worker

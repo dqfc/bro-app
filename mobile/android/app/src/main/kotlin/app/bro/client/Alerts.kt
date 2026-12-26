@@ -7,7 +7,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 
@@ -16,6 +18,7 @@ object Alerts {
     const val MESSAGES = "messages"
     const val RINGING = "ringing"
     const val CALLS = "calls"
+    private const val RINGING_CLOSED = "ringing_closed"
     private const val MESSAGE_ID = 10
     private const val RING_ID = 11
     private val manager get() = App.context.getSystemService(NotificationManager::class.java)
@@ -34,6 +37,14 @@ object Alerts {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 700, 600, 700, 600, 700)
             },
+            NotificationChannel(RINGING_CLOSED, "Incoming calls while the app is closed", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
+                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build(),
+                )
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 700, 600, 700, 600, 700)
+            },
             NotificationChannel(CALLS, "Calls in progress", NotificationManager.IMPORTANCE_LOW),
         ))
     }
@@ -48,8 +59,25 @@ object Alerts {
         return manager.areNotificationsEnabled()
     }
 
-    private fun show(title: String, body: String, channelId: String) {
-        if (!Store.prefs.notifications) return
+    /** Android won't show anything until you've agreed, so this asks the first time you're in. */
+    fun askOnce() {
+        if (Build.VERSION.SDK_INT < 33 || !Store.active || Local.load("askedNotifications", false)) return
+        Local.save("askedNotifications", true)
+        Store.later { Permits.ask(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    /** What's been shown lately, since the live connection and a push can both bring the same thing. */
+    private val shown = mutableMapOf<String, Long>()
+
+    @Synchronized
+    private fun isNew(key: String): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        shown.values.removeAll { now - it > 120_000 }
+        return shown.put(key, now) == null
+    }
+
+    fun show(title: String, body: String, channelId: String, messageId: Long? = null) {
+        if (!Store.prefs.notifications || !isNew(messageId?.toString() ?: "$title\n$body")) return
         manager.notify(
             channelId, MESSAGE_ID,
             NotificationCompat.Builder(App.context, MESSAGES)
@@ -67,11 +95,12 @@ object Alerts {
 
     fun clear(channelId: String) = manager.cancel(channelId, MESSAGE_ID)
 
-    fun ring(from: String, channelId: String) {
-        if (!Store.prefs.notifications) return
+    fun ring(from: String, channelId: String, fromPush: Boolean = false) {
+        // Already ringing, with the app playing the ringtone.
+        if (!Store.prefs.notifications || (fromPush && Store.ringing?.channelId == channelId)) return
         manager.notify(
             RING_ID,
-            NotificationCompat.Builder(App.context, RINGING)
+            NotificationCompat.Builder(App.context, if (fromPush) RINGING_CLOSED else RINGING)
                 .setSmallIcon(R.drawable.ic_call)
                 .setColor(0xFF25D366.toInt())
                 .setContentTitle(from)
@@ -100,7 +129,7 @@ object Alerts {
             Store.announce(Banner(m, title, body))
         } else if (forMe) {
             // The notification makes the sound.
-            show(title, body, ch.id)
+            show(title, body, ch.id, m.id)
         }
     }
 

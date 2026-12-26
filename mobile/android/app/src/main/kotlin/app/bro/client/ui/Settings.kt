@@ -31,6 +31,7 @@ import app.bro.client.Alerts
 import app.bro.client.Api
 import app.bro.client.BuildConfig
 import app.bro.client.Message
+import app.bro.client.Push
 import app.bro.client.Session
 import app.bro.client.Sound
 import app.bro.client.Sounds
@@ -194,7 +195,11 @@ private fun LookSettings() {
         Toggle("Play them in silent mode", prefs.soundsWhenSilent, enabled = prefs.sounds) { Store.prefs = prefs.copy(soundsWhenSilent = it) }
         SmallButton("Test sound") { Sounds.play(Sound.Message, always = true) }
     }
-    Section("Notifications", "These work while Bro app is running, such as during a call. Android may stop them a while after you leave the app.") {
+    Section(
+        "Notifications",
+        if (Push.available) "For direct messages, mentions, calls and friend requests, even while Bro app is closed."
+        else "These work while Bro app is running, such as during a call. Android may stop them a while after you leave the app.",
+    ) {
         Toggle("Show notifications", prefs.notifications) { Store.prefs = prefs.copy(notifications = it) }
         SmallButton("Allow notifications on this phone") {
             attempt { asked = if (Alerts.ask()) "This phone can now notify you." else "Notifications are blocked. Allow them in your phone's settings, under Apps." }

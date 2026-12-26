@@ -2,9 +2,10 @@
 // deploy instead of the first time someone sends a file. Leaves nothing behind.
 import { readFileSync } from "node:fs";
 import tls from "node:tls";
+import { createSign } from "node:crypto";
 import { AwsClient } from "aws4fetch";
 
-const s = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const s = { ...JSON.parse(readFileSync(process.argv[2], "utf8")), GOOGLE_SERVICES_JSON: process.env.GOOGLE_SERVICES_JSON };
 
 // A service that doesn't answer must not hold up the deploy. The image host is slow but working.
 const LIMIT = 45_000;
@@ -64,6 +65,47 @@ await Promise.all([
     if (!reply?.result) throw new Error(`KLIPY returned ${res.status} ${reply?.errors?.message ?? ""}`);
     const file = reply.data.data.find((g) => g.file)?.file.md;
     if (!file?.webp?.url) throw new Error("KLIPY sent GIFs in a form the app doesn't expect");
+  }),
+
+  service("Android notifications", ["FIREBASE_SERVICE_ACCOUNT_JSON", "GOOGLE_SERVICES_JSON"], async () => {
+    const read = (name) => {
+      try {
+        return JSON.parse(s[name]);
+      } catch {
+        throw new Error(`${name} isn't a whole JSON file`);
+      }
+    };
+    const account = read("FIREBASE_SERVICE_ACCOUNT_JSON");
+    const app = read("GOOGLE_SERVICES_JSON");
+    if (!account.private_key || !account.client_email) throw new Error("FIREBASE_SERVICE_ACCOUNT_JSON isn't a service account's key");
+    if (account.project_id !== app.project_info?.project_id) throw new Error("the two files are from different Firebase projects");
+    if (!app.client?.some((c) => c.client_info?.android_client_info?.package_name === "app.bro.client")) {
+      throw new Error("GOOGLE_SERVICES_JSON isn't for the app app.bro.client");
+    }
+    const part = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      iss: account.client_email,
+      scope: "https://www.googleapis.com/auth/firebase.messaging",
+      aud: "https://oauth2.googleapis.com/token",
+      iat: now,
+      exp: now + 600,
+    };
+    const unsigned = `${part({ typ: "JWT", alg: "RS256" })}.${part(claims)}`;
+    const assertion = `${unsigned}.${createSign("RSA-SHA256").update(unsigned).sign(account.private_key, "base64url")}`;
+    const login = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }),
+    });
+    if (!login.ok) throw new Error(`Google refused the service account: ${login.status}`);
+    // Only a test, to a phone that doesn't exist. Google minding the phone means everything before it is right.
+    const res = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${(await login.json()).access_token}`, "content-type": "application/json" },
+      body: JSON.stringify({ validate_only: true, message: { token: "not-a-phone", data: { title: "Test" } } }),
+    });
+    const { error } = await res.json();
+    if (res.status !== 400 || !/token/i.test(error?.message ?? "")) throw new Error(`Firebase returned ${res.status} ${error?.status ?? ""}`);
   }),
 
   service("Call relay", ["TURN_KEY_ID", "TURN_KEY_API_TOKEN"], async () => {

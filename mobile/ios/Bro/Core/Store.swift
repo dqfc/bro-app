@@ -483,6 +483,7 @@ final class Store {
             }
         }
         Voice.shared.reconnected()
+        Alerts.askOnce()
         if let ringing, !voice.contains(where: { $0.channelId == ringing.channelId }) { stopRinging() }
     }
 
