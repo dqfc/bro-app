@@ -7,7 +7,9 @@ def keystore = System.getenv("ANDROID_KEYSTORE_PATH")
 
 android {
     namespace = "app.bro.client"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "app.bro.client"
