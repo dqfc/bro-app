@@ -22,22 +22,8 @@ jobs:
           const s = process.env, host = s.E2_ENDPOINT.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
           const aws = new AwsClient({ accessKeyId: s.E2_ACCESS_KEY_ID.trim(), secretAccessKey: s.E2_SECRET_ACCESS_KEY.trim(), region: s.E2_REGION.trim(), service: "s3", retries: 0 });
           const url = `https://${host}/${s.E2_BUCKET.trim()}/check/${crypto.randomUUID()}`;
-          console.log("put", (await aws.fetch(url, { method: "PUT", body: "0123456789" })).status);
-          try {
-            console.log("RESULT unsigned", (await fetch(url)).status);
-            const u = new URL(url);
-            u.searchParams.set("X-Amz-Expires", "86400");
-            u.searchParams.set("response-content-type", "video/mp4");
-            u.searchParams.set("response-content-disposition", `attachment; filename="a b.mp4"; filename*=UTF-8''a%20b%C3%A9.mp4`);
-            u.searchParams.set("response-cache-control", "private, max-age=604800, immutable");
-            const day = new Date(Math.floor(Date.now() / 432e5) * 432e5).toISOString().replace(/[-:]|\.\d{3}/g, "");
-            const make = () => aws.sign(u, { method: "GET", aws: { signQuery: true, datetime: day } });
-            const signed = (await make()).url;
-            console.log("RESULT same link twice", signed === (await make()).url);
-            for (const range of [null, "bytes=2-4"]) {
-              const r = await fetch(signed, { headers: { ...(range && { range }), origin: "https://example.com" } });
-              console.log("RESULT", range, r.status, await r.text(), ["content-type", "content-disposition", "cache-control", "content-range", "access-control-allow-origin", "x-content-type-options"].map((h) => `${h}=${r.headers.get(h)}`).join(" | "));
-            }
-          } finally { console.log("delete", (await aws.fetch(url, { method: "DELETE" })).status); }
+          const root = `https://${host}/${s.E2_BUCKET.trim()}`;
+          for (const q of ["", "/", "?list-type=2&max-keys=1", "?versions&max-keys=1"]) { const r = await fetch(root + q); const t = await r.text(); console.log("RESULT anyone lists", JSON.stringify(q), r.status, /<Code>(\w+)/.exec(t)?.[1] ?? "", "shows files:", /<Key>/.test(t)); }
+          const w = await fetch(url, { method: "PUT", body: "x" }); console.log("RESULT anyone writes", w.status); if (w.ok) await aws.fetch(url, { method: "DELETE" });
           J
           node t.mjs
