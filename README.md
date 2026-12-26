@@ -70,3 +70,16 @@ Then open `http://localhost:8787`. For live reloading, also run `npm run dev:web
 ```bash
 npm run typecheck && npm test
 ```
+
+## Sound credits
+
+The sounds in `web/src/assets/sounds` come from Freesound. They were converted to MP3 and had their volume adjusted. The app shows these credits in **Settings → Look and sound**.
+
+| File | Sound | License |
+|---|---|---|
+| `message.mp3` | [UI Notify New Message V02](https://freesound.org/people/zenosounds/sounds/885455/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `join.mp3` | [UI Notify Quest Update V03](https://freesound.org/people/zenosounds/sounds/885459/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `leave.mp3` | [UI Notify Quest Update V02](https://freesound.org/people/zenosounds/sounds/885458/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `mute.mp3` | [UI Notify New Friend V01](https://freesound.org/people/zenosounds/sounds/885450/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `unmute.mp3` | [UI Notify New Friend V02](https://freesound.org/people/zenosounds/sounds/885451/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `ring.mp3` | [ringtone2.wav](https://freesound.org/people/lunarrrs/sounds/650311/) by lunarrrs | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |

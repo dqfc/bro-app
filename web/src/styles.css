@@ -73,6 +73,8 @@ svg.lucide { width: 20px; height: 20px; flex: none; }
 * { scrollbar-width: thin; scrollbar-color: var(--on) transparent; }
 
 .muted { color: var(--soft); }
+.credits { margin: 8px 0; padding-left: 20px; }
+.credits li { margin: 4px 0; }
 .pad { padding: 16px; }
 .error { color: var(--danger-text); }
 .link { color: var(--link); font-weight: 550; }

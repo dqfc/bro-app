@@ -3,7 +3,7 @@ import { api, errorText, getToken } from "../api";
 import { selectChannel, set, toast, totalMentions, useStore } from "../store";
 import { useVoice, voice } from "../voice";
 import { isTouch } from "../platform";
-import { startRinging, stopRinging } from "../sounds";
+import { preloadSounds, startRinging, stopRinging } from "../sounds";
 import { Auth, parseLink, type AuthLink } from "./Auth";
 import { AudioOutput, IncomingCall } from "./Call";
 import { Chat } from "./Chat";
@@ -92,6 +92,8 @@ function Shell() {
   useEffect(() => {
     document.title = mentions ? `(${mentions}) Bro app` : "Bro app";
   }, [mentions]);
+
+  useEffect(preloadSounds, []);
 
   useEffect(() => {
     if (!ringing) return;

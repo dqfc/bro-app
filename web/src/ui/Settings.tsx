@@ -223,6 +223,43 @@ function VoiceSettings() {
   );
 }
 
+/** The licenses ask for this to be shown wherever the sounds are used. */
+const SOUNDS = [
+  { use: "Messages", title: "UI Notify New Message V02", by: "zenosounds", id: 885455 },
+  { use: "Joining a call", title: "UI Notify Quest Update V03", by: "zenosounds", id: 885459 },
+  { use: "Leaving a call", title: "UI Notify Quest Update V02", by: "zenosounds", id: 885458 },
+  { use: "Muting", title: "UI Notify New Friend V01", by: "zenosounds", id: 885450 },
+  { use: "Unmuting", title: "UI Notify New Friend V02", by: "zenosounds", id: 885451 },
+  { use: "Ringing", title: "ringtone2.wav", by: "lunarrrs", id: 650311, cc0: true },
+];
+
+function SoundCredits() {
+  return (
+    <section>
+      <h3>Sound credits</h3>
+      <ul className="credits">
+        {SOUNDS.map((s) => (
+          <li key={s.id}>
+            {s.use}:{" "}
+            <a href={`https://freesound.org/people/${s.by}/sounds/${s.id}/`} target="_blank" rel="noopener noreferrer">
+              {s.title}
+            </a>{" "}
+            by {s.by},{" "}
+            <a
+              href={s.cc0 ? "https://creativecommons.org/publicdomain/zero/1.0/" : "https://creativecommons.org/licenses/by/4.0/"}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {s.cc0 ? "CC0" : "CC BY 4.0"}
+            </a>
+          </li>
+        ))}
+      </ul>
+      <p className="muted">From Freesound. Converted to MP3, with the volume adjusted.</p>
+    </section>
+  );
+}
+
 function Look() {
   const prefs = useStore((s) => s.prefs);
   const [asked, setAsked] = useState("");
@@ -255,6 +292,7 @@ function Look() {
         Allow notifications on this device
       </Button>
       {asked && <p role="status">{asked}</p>}
+      <SoundCredits />
     </>
   );
 }
