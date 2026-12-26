@@ -1,0 +1,256 @@
+import Foundation
+
+// These match shared/protocol.ts.
+
+enum Limits {
+    static let uploadBytes = 50 * 1024 * 1024
+    static let messageLength = 4000
+    static let attachments = 10
+    static let imageHostTypes: Set<String> = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/bmp"]
+}
+
+enum Role: String, Codable, Comparable {
+    case member, admin, owner
+    private var rank: Int { self == .owner ? 2 : self == .admin ? 1 : 0 }
+    static func < (a: Role, b: Role) -> Bool { a.rank < b.rank }
+    var label: String { rawValue.capitalized }
+}
+
+enum Presence: String, Codable, CaseIterable {
+    case online, idle, dnd, offline
+    var label: String {
+        switch self {
+        case .online: return "Online"
+        case .idle: return "Away"
+        case .dnd: return "Do not disturb"
+        case .offline: return "Offline"
+        }
+    }
+}
+
+struct BotCommand: Codable, Hashable {
+    var name: String
+    var description: String
+    var usage: String
+}
+
+struct User: Codable, Identifiable, Hashable {
+    var id: String
+    var username: String
+    var displayName: String
+    var avatarUrl: String?
+    var bio: String
+    var statusText: String
+    var isAppOwner: Bool
+    var disabled: Bool
+    var isBot: Bool
+    var botOwnerId: String?
+    var commands: [BotCommand]
+}
+
+struct EmbedField: Codable, Hashable {
+    var name: String
+    var value: String
+    var inline: Bool?
+}
+
+struct Embed: Codable, Hashable {
+    var title: String?
+    var description: String?
+    var url: String?
+    var color: String?
+    var imageUrl: String?
+    var footer: String?
+    var fields: [EmbedField]?
+}
+
+struct Webhook: Codable, Identifiable, Hashable {
+    var id: String
+    var channelId: String
+    var name: String
+    var avatarUrl: String?
+    var path: String
+}
+
+enum ChannelType: String, Codable { case text, voice, dm }
+
+struct Channel: Codable, Identifiable, Hashable {
+    var id: String
+    var serverId: String?
+    var type: ChannelType
+    var name: String
+    var topic: String
+    var position: Int
+    var lastMessageId: Int
+    var memberIds: [String]?
+}
+
+struct Member: Codable, Hashable, Identifiable {
+    var userId: String
+    var role: Role
+    var id: String { userId }
+}
+
+struct Server: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var iconUrl: String?
+    var ownerId: String
+    var channels: [Channel]
+    var members: [Member]
+}
+
+struct Attachment: Codable, Identifiable, Hashable {
+    var id: String
+    var name: String
+    var type: String
+    var size: Int
+    var width: Int?
+    var height: Int?
+    var url: String
+    var thumbUrl: String?
+
+    var isImage: Bool { type.hasPrefix("image/") && !type.hasPrefix("image/svg") }
+    var isVideo: Bool { type.hasPrefix("video/") }
+    var isAudio: Bool { type.hasPrefix("audio/") }
+}
+
+struct Reaction: Codable, Hashable {
+    var emoji: String
+    var userIds: [String]
+}
+
+struct ReplyPreview: Codable, Hashable {
+    var id: Int
+    var authorId: String
+    var webhookName: String?
+    var content: String
+    var hasAttachments: Bool
+}
+
+struct WebhookAuthor: Codable, Hashable {
+    var name: String
+    var avatarUrl: String?
+}
+
+struct Message: Codable, Identifiable, Hashable {
+    var id: Int
+    var channelId: String
+    var authorId: String
+    var content: String
+    var createdAt: Double
+    var editedAt: Double?
+    var pinned: Bool
+    var replyTo: ReplyPreview?
+    var replyDeleted: Bool
+    var attachments: [Attachment]
+    var reactions: [Reaction]
+    var mentions: [String]
+    var mentionsEveryone: Bool
+    var embeds: [Embed]
+    var webhook: WebhookAuthor?
+    var nonce: String?
+
+    var date: Date { Date(timeIntervalSince1970: createdAt / 1000) }
+}
+
+struct VoiceState: Codable, Hashable, Identifiable {
+    var connId: String
+    var userId: String
+    var channelId: String
+    var muted: Bool
+    var deafened: Bool
+    var camera: Bool
+    var screen: Bool
+    var id: String { connId }
+}
+
+struct ReadState: Codable, Hashable {
+    var channelId: String
+    var lastReadId: Int
+    var mentionCount: Int
+}
+
+struct Invite: Codable, Identifiable, Hashable {
+    var code: String
+    var serverId: String
+    var serverName: String
+    var creatorId: String
+    var expiresAt: Double?
+    var maxUses: Int?
+    var uses: Int
+    var id: String { code }
+}
+
+enum FriendState: String, Codable { case friend, incoming, outgoing }
+
+struct Friend: Codable, Hashable {
+    var userId: String
+    var state: FriendState
+}
+
+struct ReadyPayload: Decodable {
+    var connId: String
+    var me: User
+    var users: [User]
+    var servers: [Server]
+    var dms: [Channel]
+    var friends: [Friend]
+    var reads: [ReadState]
+    var presence: [String: Presence]
+    var voice: [VoiceState]
+    var fileTicket: String
+    var email: String?
+    var emailEnabled: Bool
+}
+
+struct StorageInfo: Codable {
+    var usedBytes: Double
+    var limitBytes: Double
+    var fileCount: Int
+    var imageHostCount: Int
+    var cleanupDays: Int
+    var cleanupMinMb: Int
+}
+
+struct MessagePage: Decodable {
+    var messages: [Message]
+    var hasBefore: Bool
+    var hasAfter: Bool
+}
+
+// MARK: - Calls
+
+enum MediaKind: String, Codable { case mic, camera, screen }
+
+struct SignalDescription: Codable {
+    var type: String
+    var sdp: String?
+}
+
+struct SignalCandidate: Codable {
+    var candidate: String?
+    var sdpMid: String?
+    var sdpMLineIndex: Int?
+}
+
+struct SignalData: Codable {
+    var description: SignalDescription?
+    var candidate: SignalCandidate?
+    var streams: [String: MediaKind]?
+}
+
+struct IceServer: Decodable {
+    var urls: [String]
+    var username: String?
+    var credential: String?
+
+    enum CodingKeys: CodingKey { case urls, username, credential }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // Either one address or a list of them.
+        if let one = try? c.decode(String.self, forKey: .urls) { urls = [one] } else { urls = try c.decode([String].self, forKey: .urls) }
+        username = try c.decodeIfPresent(String.self, forKey: .username)
+        credential = try c.decodeIfPresent(String.self, forKey: .credential)
+    }
+}

@@ -1,0 +1,611 @@
+import PhotosUI
+import SwiftUI
+
+struct SheetContent: View {
+    var sheet: Sheet
+    @State private var store = Store.shared
+
+    var body: some View {
+        NavigationStack { content }
+            .tint(.accentText)
+            .overlays()
+    }
+
+    @ViewBuilder private var content: some View {
+        switch sheet {
+        case .addServer: AddServer()
+        case .serverSettings(let id): if let server = store.server(id) { ServerSettings(server: server) }
+        case .createChannel(let id, let type): CreateChannel(serverId: id, type: type)
+        case .editChannel(let id): if let channel = store.channel(id) { EditChannel(channel: channel) }
+        case .invite(let id):
+            if let server = store.server(id) {
+                Form { InviteForm(server: server) }.titled("Invite people").presentationDetents([.medium, .large])
+            }
+        case .settings: SettingsView()
+        case .profile(let id): if let user = store.users[id] { ProfileView(user: user) }
+        case .newDm: NewDm()
+        case .message(let message): MessageOptions(message: message)
+        case .react(let message): EmojiPicker(message: message)
+        case .pins(let id): Pins(channelId: id)
+        case .search(let id): SearchView(channelId: id)
+        case .members(let id): MembersView(id: id)
+        }
+    }
+}
+
+private struct Titled: ViewModifier {
+    var title: String
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+    }
+}
+
+extension View {
+    /** A sheet's title and close button. */
+    func titled(_ title: String) -> some View { modifier(Titled(title: title)) }
+}
+
+/** A form's main button. */
+struct SubmitButton: View {
+    var title: String
+    var action: Action
+    var disabled = false
+    var run: () -> Void
+    init(_ title: String, _ action: Action, disabled: Bool = false, run: @escaping () -> Void) {
+        self.title = title
+        self.action = action
+        self.disabled = disabled
+        self.run = run
+    }
+
+    var body: some View {
+        if let error = action.error { ErrorText(error) }
+        Button(action: run) {
+            HStack {
+                Text(title).fontWeight(.semibold)
+                Spacer()
+                if action.busy { ProgressView() }
+            }
+        }
+        .disabled(disabled || action.busy)
+    }
+}
+
+/** The new server or channel arrives over the socket a moment after the reply. */
+@MainActor
+private func waitFor(_ ready: () -> Bool) async {
+    for _ in 0..<50 where !ready() { try? await Task.sleep(for: .milliseconds(100)) }
+}
+
+private struct AddServer: View {
+    @State private var store = Store.shared
+    @State private var name = ""
+    @State private var invite = ""
+    @State private var create = Action()
+    @State private var join = Action()
+    private struct Joined: Decodable { var serverId: String }
+
+    private func show(_ id: String) async {
+        await waitFor { store.server(id) != nil }
+        store.path = []
+        store.selectServer(id)
+        store.sheet = nil
+    }
+
+    var body: some View {
+        Form {
+            Section("Create your own") {
+                TextField("Server name", text: $name)
+                SubmitButton("Create", create, disabled: name.isEmpty) {
+                    create.run {
+                        let made: Server = try await Api.call("POST", "servers", ["name": name])
+                        await show(made.id)
+                    }
+                }
+            }
+            Section("Join with an invite") {
+                TextField("Invite link or code", text: $invite).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SubmitButton("Join", join, disabled: invite.isEmpty) {
+                    join.run {
+                        let joined: Joined = try await Api.call("POST", "invites/\(escaped(inviteCode(invite)))/join", [:])
+                        await show(joined.serverId)
+                    }
+                }
+            }
+        }
+        .titled("Add a server")
+        .presentationDetents([.medium, .large])
+    }
+}
+
+private struct CreateChannel: View {
+    var serverId: String
+    @State var type: ChannelType
+    @State private var name = ""
+    @State private var action = Action()
+    private struct Made: Decodable { var id: String }
+
+    var body: some View {
+        Form {
+            Picker("Type", selection: $type) {
+                Text("Text").tag(ChannelType.text)
+                Text("Voice").tag(ChannelType.voice)
+            }
+            .pickerStyle(.segmented)
+            TextField(type == .text ? "movie-night" : "Game room", text: $name)
+            SubmitButton("Create channel", action, disabled: name.isEmpty) {
+                action.run {
+                    let made: Made = try await Api.call("POST", "servers/\(serverId)/channels", ["name": name, "type": type.rawValue])
+                    if type == .text {
+                        await waitFor { Store.shared.channel(made.id) != nil }
+                        Store.shared.open(made.id)
+                    }
+                    Store.shared.sheet = nil
+                }
+            }
+        }
+        .titled("Create a channel")
+        .presentationDetents([.medium])
+    }
+}
+
+private struct EditChannel: View {
+    var channel: Channel
+    @State private var name: String
+    @State private var topic: String
+    @State private var action = Action()
+
+    init(channel: Channel) {
+        self.channel = channel
+        _name = State(initialValue: channel.name)
+        _topic = State(initialValue: channel.topic)
+    }
+
+    var body: some View {
+        Form {
+            Section("Name") { TextField("Name", text: $name) }
+            if channel.type == .text { Section("Topic") { TextField("What this channel is for", text: $topic, axis: .vertical) } }
+            SubmitButton("Save", action, disabled: name.isEmpty) {
+                action.run {
+                    var body: [String: Any] = ["name": name]
+                    if channel.type == .text { body["topic"] = topic }
+                    try await Api.raw("PATCH", "channels/\(channel.id)", body)
+                    Store.shared.sheet = nil
+                }
+            }
+            ConfirmButton(
+                title: "Delete \(channel.name)?",
+                message: channel.type == .text ? "Every message and file in it will be gone for good." : "Anyone in it will be disconnected.",
+                action: "Delete channel",
+                run: {
+                    try await Api.raw("DELETE", "channels/\(channel.id)")
+                    Store.shared.sheet = nil
+                },
+                label: { Text("Delete channel") }
+            )
+        }
+        .titled("Edit channel")
+    }
+}
+
+func inviteLink(_ code: String) -> String { "\(Session.server)/app/#/invite/\(code)" }
+
+struct InviteForm: View {
+    var server: Server
+    var made: () -> Void = {}
+    @State private var days = 7
+    @State private var uses = 10
+    @State private var invite: Invite?
+    @State private var action = Action()
+
+    var body: some View {
+        if let invite {
+            Section {
+                Text(inviteLink(invite.code)).font(.footnote.monospaced()).textSelection(.enabled)
+                Button("Copy link", systemImage: "doc.on.doc") { copy(inviteLink(invite.code), "Invite link copied") }
+                if let url = URL(string: inviteLink(invite.code)) { ShareLink("Share link", item: url) }
+            } footer: {
+                Text("Anyone with this link can make an account and join.")
+            }
+        } else {
+            Section {
+                Picker("Expires", selection: $days) {
+                    Text("In a day").tag(1)
+                    Text("In a week").tag(7)
+                    Text("In a month").tag(30)
+                    Text("Never").tag(0)
+                }
+                Picker("Can be used", selection: $uses) {
+                    Text("Once").tag(1)
+                    Text("10 times").tag(10)
+                    Text("Any number of times").tag(0)
+                }
+                SubmitButton("Create invite link", action) {
+                    action.run {
+                        invite = try await Api.call("POST", "servers/\(server.id)/invites", [
+                            "days": days == 0 ? NSNull() : days as Any,
+                            "maxUses": uses == 0 ? NSNull() : uses as Any,
+                        ])
+                        made()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ProfileView: View {
+    var user: User
+    @State private var store = Store.shared
+    @State private var action = Action()
+
+    var body: some View {
+        let mine = user.id == store.me?.id
+        let shared = store.servers.filter { $0.members.contains { $0.userId == user.id } }
+        let friend = store.friends.first { $0.userId == user.id }?.state
+        Form {
+            Section {
+                HStack(spacing: 16) {
+                    Avatar(user: user, size: 76, presence: true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack { Text(user.displayName).font(.title3.bold()); if user.isBot { Tag("Bot") } }
+                        Text("@\(user.username)").foregroundStyle(Color.soft)
+                        Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.footnote).foregroundStyle(Color.soft)
+                    }
+                }
+                if !user.statusText.isEmpty { Text(user.statusText) }
+                if !user.bio.isEmpty { Text(user.bio) }
+                if let owner = user.botOwnerId { Text("Made by \(store.name(owner))").foregroundStyle(Color.soft) }
+                if !mine && !shared.isEmpty { Text("You're both in \(shared.map(\.name).joined(separator: ", "))").foregroundStyle(Color.soft) }
+            }
+            if !user.commands.isEmpty {
+                Section("Commands") {
+                    ForEach(user.commands, id: \.name) { c in
+                        VStack(alignment: .leading) {
+                            Text("/\(c.name) \(c.usage)").font(.callout.monospaced())
+                            Text(c.description).font(.footnote).foregroundStyle(Color.soft)
+                        }
+                    }
+                }
+            }
+            if !mine && !user.isBot {
+                Section("Call volume") {
+                    Slider(value: Binding(
+                        get: { store.prefs.volumes[user.id] ?? 1 },
+                        set: {
+                            store.prefs.volumes[user.id] = $0
+                            Voice.shared.applyOutput()
+                        }
+                    ), in: 0...1)
+                }
+            }
+            Section {
+                if let error = action.error { ErrorText(error) }
+                if mine {
+                    Button("Edit profile", systemImage: "pencil") { store.sheet = .settings }
+                } else {
+                    if !user.disabled {
+                        Button("Message", systemImage: "bubble.left") { action.run { try await store.openDm([user.id]) } }
+                    }
+                    if !user.isBot && (!user.disabled || friend != nil) { friendButton(friend) }
+                    if user.isBot && user.botOwnerId == store.me?.id {
+                        ForEach(store.servers.filter { s in store.canManage(s.id) && !shared.contains { $0.id == s.id } }) { s in
+                            Button("Add to \(s.name)", systemImage: "plus") {
+                                action.run { try await Api.raw("POST", "servers/\(s.id)/bots", ["botId": user.id]) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .titled("Profile")
+        .presentationDetents([.medium, .large])
+    }
+
+    private func friendButton(_ state: FriendState?) -> some View {
+        let label = state == .friend ? "Remove friend" : state == .outgoing ? "Cancel request" : state == .incoming ? "Accept request" : "Add friend"
+        let removing = state == .friend || state == .outgoing
+        return Button(label, systemImage: removing ? "person.badge.minus" : "person.badge.plus") {
+            action.run { if removing { try await store.removeFriend(user.id) } else { try await store.addFriend(userId: user.id) } }
+        }
+    }
+}
+
+private struct NewDm: View {
+    @State private var store = Store.shared
+    @State private var picked: Set<String> = []
+    @State private var query = ""
+    @State private var action = Action()
+
+    var body: some View {
+        let people = store.users.values
+            .filter { $0.id != store.me?.id && !$0.disabled }
+            .filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) || $0.username.localizedCaseInsensitiveContains(query) }
+            .sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
+        List {
+            if let error = action.error { ErrorText(error) }
+            if people.isEmpty {
+                Text(query.isEmpty ? "Nobody else has joined yet. Invite someone to your server first." : "Nobody matches \"\(query)\".").foregroundStyle(Color.soft)
+            }
+            ForEach(people) { user in
+                Button { if picked.contains(user.id) { picked.remove(user.id) } else { picked.insert(user.id) } } label: {
+                    PersonRow(user: user, note: "@\(user.username)") {
+                        Image(systemName: picked.contains(user.id) ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(picked.contains(user.id) ? Color.go : Color.soft)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(picked.contains(user.id) ? .isSelected : [])
+            }
+        }
+        .searchable(text: $query, prompt: "Find people")
+        .titled("New message")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button(picked.count > 1 ? "Start group" : "Message") { action.run { try await store.openDm(Array(picked)) } }
+                    .disabled(picked.isEmpty || action.busy)
+            }
+        }
+    }
+}
+
+// MARK: - Messages
+
+private struct MessageOptions: View {
+    var message: Message
+    @State private var store = Store.shared
+
+    var body: some View {
+        let mine = message.authorId == store.me?.id
+        let serverId = store.channel(message.channelId)?.serverId
+        let manage = store.canManage(serverId)
+        let path = "channels/\(message.channelId)/messages/\(message.id)"
+        List {
+            HStack {
+                ForEach(Array(Emoji.recent.prefix(5)), id: \.self) { emoji in
+                    Button {
+                        Emoji.used(emoji)
+                        store.react(message, emoji)
+                        store.sheet = nil
+                    } label: { Text(emoji).font(.system(size: 28)).frame(maxWidth: .infinity, minHeight: 44) }
+                }
+                Button { store.sheet = .react(message) } label: { Image(systemName: "face.smiling").font(.title2).frame(maxWidth: .infinity, minHeight: 44) }
+                    .accessibilityLabel("More reactions")
+            }
+            .buttonStyle(.borderless)
+            Section {
+                option("Reply", "arrowshape.turn.up.left") { store.replyingTo[message.channelId] = message }
+                if !message.content.isEmpty { option("Copy text", "doc.on.doc") { copy(message.content, "Message copied") } }
+                if mine { option("Edit", "pencil") { store.editing = message } }
+                if manage || serverId == nil {
+                    option(message.pinned ? "Unpin" : "Pin", message.pinned ? "pin.slash" : "pin") {
+                        attempt { try await Api.raw(message.pinned ? "DELETE" : "PUT", "\(path)/pin", message.pinned ? nil : [:]) }
+                    }
+                }
+                option("Copy ID", "number") { copy(String(message.id), "Message ID copied") }
+                if mine || manage {
+                    ConfirmButton(
+                        title: "Delete this message?",
+                        message: message.attachments.contains { !$0.url.hasPrefix("/api/") }
+                            ? "It'll be gone for everyone here. The image itself may stay on freeimage.host for anyone who has its link."
+                            : "It'll be gone for everyone.",
+                        action: "Delete message",
+                        run: {
+                            try await Api.raw("DELETE", path)
+                            store.sheet = nil
+                        },
+                        label: { Label("Delete", systemImage: "trash").foregroundStyle(Color.dangerText) }
+                    )
+                }
+            }
+        }
+        .foregroundStyle(Color.ink)
+        .titled("Message")
+        .presentationDetents([.medium, .large])
+    }
+
+    private func option(_ label: String, _ icon: String, run: @escaping () -> Void) -> some View {
+        Button(label, systemImage: icon) {
+            store.sheet = nil
+            run()
+        }
+    }
+}
+
+private struct EmojiPicker: View {
+    var message: Message
+    @State private var query = ""
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                if query.isEmpty {
+                    grid("Recent", Emoji.recent)
+                    ForEach(Emoji.groups) { group in grid(group.name, group.emoji.compactMap(\.first)) }
+                } else {
+                    grid(nil, Emoji.search(query))
+                }
+            }
+            .padding(14)
+        }
+        .searchable(text: $query, prompt: "Search emoji")
+        .titled("Add reaction")
+        .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder private func grid(_ title: String?, _ list: [String]) -> some View {
+        if let title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.soft) }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 46))], spacing: 6) {
+            ForEach(list, id: \.self) { emoji in
+                Button {
+                    Emoji.used(emoji)
+                    Store.shared.react(message, emoji)
+                    Store.shared.sheet = nil
+                } label: { Text(emoji).font(.system(size: 30)).frame(width: 46, height: 46) }
+                    .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+private struct FoundRow: View {
+    var message: Message
+    var body: some View {
+        let store = Store.shared
+        let channel = store.channel(message.channelId)
+        let text = Markdown.plain(message.content)
+        Button { store.open(message.channelId, jumpTo: message.id) } label: {
+            HStack(alignment: .top, spacing: 10) {
+                AuthorPicture(message: message, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        AuthorName(message: message)
+                        Spacer()
+                        Text(message.date.formatted(.dateTime.month().day().hour().minute())).font(.caption).foregroundStyle(Color.soft)
+                    }
+                    Text(text.isEmpty ? (message.attachments.first?.name ?? message.embeds.first?.title ?? "") : text).lineLimit(3)
+                    if let channel { Text(channel.type == .dm ? store.title(channel) : "#\(channel.name)").font(.caption).foregroundStyle(Color.soft) }
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct Pins: View {
+    var channelId: String
+    @State private var items: [Message]?
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            if let error { ErrorText(error) } else if let items {
+                if items.isEmpty { Text("Nothing pinned here yet. Pin a message from its menu to keep it handy.").foregroundStyle(Color.soft) }
+                ForEach(items) { FoundRow(message: $0) }
+            } else {
+                ProgressView()
+            }
+        }
+        .titled("Pinned messages")
+        .task {
+            do { items = try await Api.get("channels/\(channelId)/pins") } catch { self.error = errorText(error) }
+        }
+    }
+}
+
+private struct SearchView: View {
+    var channelId: String?
+    @State private var query = ""
+    @State private var here = false
+    @State private var items: [Message]?
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            Toggle("Only this conversation", isOn: $here)
+            if let error { ErrorText(error) }
+            if let items {
+                if items.isEmpty { Text("No messages match \"\(query)\".").foregroundStyle(Color.soft) }
+                ForEach(items) { FoundRow(message: $0) }
+            }
+        }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search messages")
+        .titled("Search")
+        .task(id: "\(query)|\(here)") {
+            error = nil
+            let q = query.trimmingCharacters(in: .whitespaces)
+            guard !q.isEmpty else { return items = nil }
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+            var path = "search?q=\(escaped(q))"
+            if here, let channelId {
+                path += "&channelId=\(channelId)"
+            } else if let server = Store.shared.channel(channelId)?.serverId {
+                path += "&serverId=\(server)"
+            }
+            do {
+                let found: [Message] = try await Api.get(path)
+                items = found
+            } catch is CancellationError {
+            } catch {
+                self.error = errorText(error)
+            }
+        }
+    }
+}
+
+/** Everyone in a server or conversation. */
+private struct MembersView: View {
+    var id: String
+    @State private var store = Store.shared
+
+    var body: some View {
+        let channel = store.channel(id)
+        let server = store.server(id) ?? store.server(channel?.serverId)
+        let ids = server?.members.map(\.userId) ?? channel?.memberIds ?? []
+        let people = ids.compactMap { store.users[$0] }.sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
+        List {
+            group("Here now", people.filter { store.presence[$0.id] != nil }, server)
+            group("Offline", people.filter { store.presence[$0.id] == nil }, server)
+        }
+        .titled("People")
+        .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder private func group(_ title: String, _ people: [User], _ server: Server?) -> some View {
+        if !people.isEmpty {
+            Section("\(title) (\(people.count))") {
+                ForEach(people) { user in
+                    let role = server?.members.first { $0.userId == user.id }?.role
+                    Button { store.sheet = .profile(user.id) } label: {
+                        PersonRow(user: user, note: user.statusText) {
+                            if let role, role > .member { Text(role.label).font(.caption).foregroundStyle(Color.soft) }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+/** Changes a profile, bot or server picture. */
+struct ImageField<Current: View>: View {
+    var path: String
+    var field: String
+    var hasImage: Bool
+    @ViewBuilder var current: () -> Current
+    @State private var picked: PhotosPickerItem?
+    @State private var action = Action()
+
+    var body: some View {
+        HStack(spacing: 14) {
+            current()
+            VStack(alignment: .leading, spacing: 8) {
+                PhotosPicker(selection: $picked, matching: .images, preferredItemEncoding: .compatible) { Text(action.busy ? "Uploading" : "Change picture") }
+                if hasImage {
+                    Button("Remove", role: .destructive) { action.run { try await Api.raw("PATCH", path, [field: NSNull()]) } }
+                }
+                ErrorText(action.error)
+            }
+            .buttonStyle(.borderless)
+            .disabled(action.busy)
+        }
+        .onChange(of: picked) { _, item in
+            guard let item else { return }
+            picked = nil
+            action.run {
+                guard let media = try await item.loadTransferable(type: PickedMedia.self) else { throw ApiError(status: 0, message: "Couldn't read that picture") }
+                // Animated GIFs are left alone so they keep moving.
+                let isGif = media.url.pathExtension.lowercased() == "gif"
+                let file = isGif ? try await Files.prepare(media.url) : try Files.square(media.url)
+                let uploaded = try await Api.upload(file)
+                try await Api.raw("PATCH", path, [field: uploaded.id])
+            }
+        }
+    }
+}

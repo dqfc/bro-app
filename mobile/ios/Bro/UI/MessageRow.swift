@@ -1,0 +1,554 @@
+import AVKit
+import SwiftUI
+
+struct MarkdownText: View {
+    var text: String
+    var small = false
+    @State private var shown = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(Markdown.blocks(text).enumerated()), id: \.offset) { _, block in view(block) }
+        }
+        .tint(.accentText)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "bro" else { return .systemAction }
+            if url.host == "spoiler" { shown = true }
+            if url.host == "user" { Store.shared.sheet = .profile(url.lastPathComponent) }
+            return .handled
+        })
+    }
+
+    @ViewBuilder private func view(_ block: Markdown.Block) -> some View {
+        let body: Font = small ? .subheadline : .body
+        switch block {
+        case .jumbo(let emoji): Text(emoji).font(.system(size: 40))
+        case .text(let parts): Text(styled(parts)).font(body)
+        case .heading(let level, let parts): Text(styled(parts)).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+        case .quote(let parts):
+            Text(styled(parts)).font(body)
+                .padding(.leading, 12)
+                .overlay(alignment: .leading) { Capsule().fill(Color.soft.opacity(0.5)).frame(width: 3) }
+        case .code(let code):
+            ScrollView(.horizontal) { Text(code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(10) }
+                .background(Color.field, in: RoundedRectangle(cornerRadius: 8))
+        case .list(let ordered, let start, let items):
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(items.enumerated()), id: \.offset) { i, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(ordered ? "\(start + i)." : "•").foregroundStyle(Color.soft)
+                        Text(styled(item))
+                    }
+                    .font(body)
+                }
+            }
+        }
+    }
+
+    private func styled(_ parts: [Markdown.Inline]) -> AttributedString {
+        parts.reduce(into: AttributedString()) { $0 += styled($1) }
+    }
+
+    private func styled(_ part: Markdown.Inline) -> AttributedString {
+        switch part {
+        case .text(let s): return AttributedString(s)
+        case .code(let s):
+            var out = AttributedString(s)
+            out.inlinePresentationIntent = .code
+            out.backgroundColor = .field
+            return out
+        case .link(let label, let url):
+            var out = AttributedString(label)
+            out.link = URL(string: url)
+            out.underlineStyle = .single
+            return out
+        case .bold(let inner): return adding(.stronglyEmphasized, to: inner)
+        case .italic(let inner): return adding(.emphasized, to: inner)
+        case .strike(let inner):
+            var out = styled(inner)
+            out.strikethroughStyle = .single
+            return out
+        case .underline(let inner):
+            var out = styled(inner)
+            out.underlineStyle = .single
+            return out
+        case .spoiler(let inner):
+            var out = styled(inner)
+            if shown {
+                out.backgroundColor = .field
+            } else {
+                // Same colour on both, so there's nothing to read until it's pressed.
+                out = AttributedString(String(repeating: "\u{2588}", count: min(24, max(4, out.characters.count))))
+                out.foregroundColor = .soft
+                out.link = URL(string: "bro://spoiler/show")
+            }
+            return out
+        case .mention(let name):
+            let lower = name.lowercased()
+            let user = Store.shared.users.values.first { $0.username == lower }
+            guard user != nil || lower == "everyone" else { return AttributedString("@\(name)") }
+            var out = AttributedString("@\(user?.displayName ?? "everyone")")
+            out.inlinePresentationIntent = .stronglyEmphasized
+            out.foregroundColor = .accentText
+            out.backgroundColor = Color.go.opacity(user != nil && user?.id == Store.shared.me?.id ? 0.35 : 0.14)
+            if let user { out.link = URL(string: "bro://user/\(user.id)") }
+            return out
+        }
+    }
+
+    private func adding(_ intent: InlinePresentationIntent, to inner: [Markdown.Inline]) -> AttributedString {
+        var out = styled(inner)
+        for run in out.runs { out[run.range].inlinePresentationIntent = (run.inlinePresentationIntent ?? []).union(intent) }
+        return out
+    }
+}
+
+struct AuthorPicture: View {
+    var message: Message
+    var size: CGFloat = 40
+    var body: some View {
+        if let hook = message.webhook {
+            Picture(id: hook.name, name: hook.name, url: hook.avatarUrl, size: size)
+        } else {
+            Avatar(user: Store.shared.users[message.authorId], size: size)
+        }
+    }
+}
+
+struct AuthorName: View {
+    var message: Message
+    var body: some View {
+        let user = Store.shared.users[message.authorId]
+        HStack(spacing: 5) {
+            Text(message.webhook?.name ?? user?.displayName ?? "Unknown").fontWeight(.semibold).lineLimit(1)
+            if message.webhook != nil { Tag("Webhook") } else if user?.isBot == true { Tag("Bot") }
+        }
+    }
+}
+
+struct MessageRow: View {
+    var message: Message
+    var channel: Channel
+    var head: Bool
+    @State private var store = Store.shared
+
+    var body: some View {
+        let pinged = store.me.map { message.mentions.contains($0.id) } ?? false
+        VStack(alignment: .leading, spacing: 3) {
+            if message.replyTo != nil || message.replyDeleted { reply }
+            HStack(alignment: .top, spacing: 12) {
+                Group {
+                    if head {
+                        Button { if message.webhook == nil { store.sheet = .profile(message.authorId) } } label: { AuthorPicture(message: message) }
+                            .buttonStyle(.plain)
+                    } else {
+                        Color.clear.frame(height: 1)
+                    }
+                }
+                .frame(width: 40)
+                VStack(alignment: .leading, spacing: 4) {
+                    if head { header }
+                    if !message.content.isEmpty { MarkdownText(text: message.content) }
+                    if message.editedAt != nil { Text("edited").font(.caption2).foregroundStyle(Color.soft) }
+                    ForEach(message.attachments) { AttachmentView(attachment: $0) }
+                    ForEach(Array(message.embeds.enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed) }
+                    if !message.reactions.isEmpty { reactions }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, head ? 10 : 2)
+        .padding(.bottom, 2)
+        .background(pinged ? Color.go.opacity(0.12) : .clear)
+        .contentShape(Rectangle())
+        // The empty tap keeps the long press from holding up scrolling.
+        .onTapGesture {}
+        .onLongPressGesture(minimumDuration: 0.35) {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            store.sheet = .message(message)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Message options") { store.sheet = .message(message) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            AuthorName(message: message)
+            Text(message.date, style: .time).font(.caption).foregroundStyle(Color.soft)
+            if message.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Color.soft).accessibilityLabel("Pinned") }
+        }
+    }
+
+    @ViewBuilder private var reply: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrowshape.turn.up.left.fill").font(.caption2)
+            if let r = message.replyTo {
+                let text = Markdown.plain(r.content)
+                Button { store.jumpTo = r.id } label: {
+                    HStack(spacing: 5) {
+                        Text(r.webhookName ?? store.name(r.authorId)).fontWeight(.semibold)
+                        Text(text.isEmpty ? (r.hasAttachments ? "Sent a file" : "Sent a message") : text)
+                    }
+                    .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("Original message was deleted").italic()
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(Color.soft)
+        .padding(.leading, 52)
+    }
+
+    private var reactions: some View {
+        Flow(spacing: 6) {
+            ForEach(message.reactions, id: \.emoji) { r in
+                let mine = r.userIds.contains(store.me?.id ?? "")
+                Button { store.react(message, r.emoji) } label: {
+                    HStack(spacing: 5) {
+                        Text(r.emoji)
+                        Text("\(r.userIds.count)").font(.footnote.weight(.semibold))
+                    }
+                    .padding(.horizontal, 9)
+                    .frame(height: 30)
+                    .background(mine ? Color.go.opacity(0.22) : Color.field, in: Capsule())
+                    .overlay(Capsule().stroke(mine ? Color.go : .clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(r.emoji), \(r.userIds.map(store.name).joined(separator: ", "))")
+            }
+        }
+        .padding(.top, 2)
+    }
+}
+
+/** Puts things in rows, starting a new one when they don't fit. */
+struct Flow: Layout {
+    var spacing: CGFloat
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (CGSize, [CGPoint]) {
+        var points: [CGPoint] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var row: CGFloat = 0
+        var widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width {
+                x = 0
+                y += row + spacing
+                row = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (CGSize(width: widest, height: y + row), points)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width ?? .infinity, subviews).0
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let points = arrange(bounds.width, subviews).1
+        for (view, p) in zip(subviews, points) {
+            view.place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: .unspecified)
+        }
+    }
+}
+
+struct PendingRow: View {
+    var channelId: String
+    var message: PendingMessage
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Avatar(user: Store.shared.me, size: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 7) {
+                    Text(Store.shared.me?.displayName ?? "").fontWeight(.semibold)
+                    if message.error == nil { Text("Sending").font(.caption).foregroundStyle(Color.soft) }
+                }
+                if !message.content.isEmpty { MarkdownText(text: message.content) }
+                ForEach(message.attachments) { Text($0.name).font(.footnote).foregroundStyle(Color.soft) }
+                if let error = message.error {
+                    ErrorText(error)
+                    HStack(spacing: 18) {
+                        Button("Try again") { Store.shared.deliver(channelId, message.nonce) }
+                        Button("Discard", role: .destructive) { Store.shared.dropPending(channelId, message.nonce) }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .opacity(message.error == nil ? 0.6 : 1)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+    }
+}
+
+// MARK: - Files
+
+private struct AttachmentView: View {
+    var attachment: Attachment
+    @State private var open = false
+    @State private var shared: SharedFile?
+    @State private var action = Action()
+
+    /** Reserves the right space before a picture loads, so the chat doesn't jump. */
+    private var size: CGSize {
+        guard let w = attachment.width, let h = attachment.height, w > 0, h > 0 else { return CGSize(width: 260, height: 180) }
+        let scale = min(1, 270 / CGFloat(w), 320 / CGFloat(h))
+        return CGSize(width: max(60, CGFloat(w) * scale), height: max(44, CGFloat(h) * scale))
+    }
+
+    var body: some View {
+        Group {
+            if attachment.isImage {
+                Button { open = true } label: {
+                    RemoteImage(url: Store.shared.media(attachment.type == "image/gif" ? attachment.url : attachment.thumbUrl ?? attachment.url)) { failed in
+                        ZStack {
+                            Color.field
+                            if failed { Label(attachment.name, systemImage: "photo").font(.footnote).foregroundStyle(Color.soft).padding(8) }
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .accessibilityLabel(attachment.name)
+            } else if attachment.isVideo {
+                Button { open = true } label: {
+                    ZStack {
+                        VideoThumb(attachment: attachment)
+                        Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle())
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .accessibilityLabel("Play \(attachment.name)")
+            } else {
+                file
+            }
+        }
+        .buttonStyle(.plain)
+        .fullScreenCover(isPresented: $open) { MediaViewer(attachment: attachment) }
+        .sheet(item: $shared) { ShareSheet(url: $0.url) }
+    }
+
+    private var file: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: attachment.isAudio ? "waveform" : "doc.fill").font(.title2).foregroundStyle(Color.accentText)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(attachment.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                    Text(formatBytes(Double(attachment.size))).font(.footnote).foregroundStyle(Color.soft)
+                }
+                Spacer(minLength: 4)
+                Button {
+                    action.run {
+                        guard let url = Store.shared.media(attachment.url, download: true) else { return }
+                        shared = SharedFile(url: try await Files.download(url, name: attachment.name))
+                    }
+                } label: {
+                    if action.busy { ProgressView().frame(width: 40, height: 40) } else { Image(systemName: "arrow.down.circle").font(.title2).frame(width: 40, height: 40) }
+                }
+                .accessibilityLabel("Download \(attachment.name)")
+            }
+            if attachment.isAudio, let url = Store.shared.media(attachment.url) { AudioPlayer(url: url) }
+            ErrorText(action.error)
+        }
+        .padding(10)
+        .frame(maxWidth: 320)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private struct VideoThumb: View {
+    var attachment: Attachment
+    @State private var image: UIImage?
+    @MainActor private static var known: [String: UIImage] = [:]
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fit) }
+        }
+        .task {
+            if let ready = Self.known[attachment.id] {
+                image = ready
+                return
+            }
+            guard let url = Store.shared.media(attachment.url) else { return }
+            let maker = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            maker.appliesPreferredTrackTransform = true
+            maker.maximumSize = CGSize(width: 640, height: 640)
+            guard let frame = try? await maker.image(at: CMTime(seconds: 0.1, preferredTimescale: 600)).image else { return }
+            let made = UIImage(cgImage: frame)
+            Self.known[attachment.id] = made
+            image = made
+        }
+    }
+}
+
+private struct AudioPlayer: View {
+    var url: URL
+    @State private var player: AVPlayer?
+    @State private var playing = false
+    @State private var position = 0.0
+    @State private var length = 0.0
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                let current = player ?? AVPlayer(url: url)
+                player = current
+                if playing { current.pause() } else {
+                    Sounds.shared.useAppSession()
+                    if length > 0 && position >= length - 0.2 { current.seek(to: .zero) }
+                    current.play()
+                }
+                playing.toggle()
+            } label: {
+                Image(systemName: playing ? "pause.fill" : "play.fill").frame(width: 40, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playing ? "Pause" : "Play")
+            ProgressView(value: length > 0 ? min(1, position / length) : 0)
+        }
+        .task(id: playing) {
+            while playing && !Task.isCancelled {
+                position = player?.currentTime().seconds ?? 0
+                let total = player?.currentItem?.duration.seconds ?? 0
+                length = total.isFinite ? total : 0
+                if length > 0 && position >= length - 0.1 { playing = false }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        .onDisappear {
+            player?.pause()
+            playing = false
+        }
+    }
+}
+
+/** A picture or video on its own, full screen. */
+private struct MediaViewer: View {
+    var attachment: Attachment
+    @Environment(\.dismiss) private var dismiss
+    @State private var scale = 1.0
+    @State private var settled = 1.0
+    @State private var offset = CGSize.zero
+    @State private var moved = CGSize.zero
+    @State private var player: AVPlayer?
+    @State private var shared: SharedFile?
+    @State private var action = Action()
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
+            if attachment.isVideo {
+                if let player { VideoPlayer(player: player).ignoresSafeArea(edges: .bottom).padding(.top, 52) }
+            } else {
+                RemoteImage(url: Store.shared.media(attachment.url), fill: false) { failed in
+                    if failed { Text("Couldn't load this picture").foregroundStyle(.white) } else { ProgressView().tint(.white) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .scaleEffect(scale)
+                .offset(offset)
+                .gesture(zoom.simultaneously(with: drag))
+                .onTapGesture(count: 2) { withAnimation { if scale > 1 { reset() } else { scale = 2.5; settled = 2.5 } } }
+            }
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 48, height: 48) }.accessibilityLabel("Close")
+                Text(attachment.name).font(.subheadline).lineLimit(1).frame(maxWidth: .infinity)
+                Button {
+                    action.run {
+                        guard let url = Store.shared.media(attachment.url, download: true) else { return }
+                        shared = SharedFile(url: try await Files.download(url, name: attachment.name))
+                    }
+                } label: {
+                    if action.busy { ProgressView().tint(.white).frame(width: 48, height: 48) } else { Image(systemName: "square.and.arrow.up").frame(width: 48, height: 48) }
+                }
+                .accessibilityLabel("Save or share")
+            }
+            .foregroundStyle(.white)
+            .background(.black.opacity(0.4))
+        }
+        .sheet(item: $shared) { ShareSheet(url: $0.url) }
+        .overlays()
+        .onAppear {
+            guard attachment.isVideo, let url = Store.shared.media(attachment.url) else { return }
+            Sounds.shared.useAppSession()
+            let made = AVPlayer(url: url)
+            player = made
+            made.play()
+        }
+        .onDisappear { player?.pause() }
+    }
+
+    private func reset() {
+        scale = 1
+        settled = 1
+        offset = .zero
+        moved = .zero
+    }
+
+    private var zoom: some Gesture {
+        MagnifyGesture()
+            .onChanged { scale = min(6, max(1, settled * $0.magnification)) }
+            .onEnded { _ in
+                settled = scale
+                if scale <= 1 { withAnimation { reset() } }
+            }
+    }
+
+    private var drag: some Gesture {
+        DragGesture()
+            .onChanged { offset = CGSize(width: moved.width + $0.translation.width, height: moved.height + $0.translation.height) }
+            .onEnded {
+                // Pulling down on a picture that isn't zoomed closes it.
+                if scale <= 1 && abs($0.translation.height) > 110 { return dismiss() }
+                if scale <= 1 { withAnimation { reset() } } else { moved = offset }
+            }
+    }
+}
+
+private struct EmbedCard: View {
+    var embed: Embed
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title = embed.title {
+                if let url = embed.url.flatMap({ URL(string: $0) }) {
+                    Link(title, destination: url).font(.headline)
+                } else {
+                    Text(title).font(.headline)
+                }
+            }
+            if let text = embed.description { MarkdownText(text: text, small: true) }
+            ForEach(Array((embed.fields ?? []).enumerated()), id: \.offset) { _, field in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(field.name).font(.footnote.bold())
+                    MarkdownText(text: field.value, small: true)
+                }
+            }
+            if let image = embed.imageUrl.flatMap({ URL(string: $0) }) {
+                RemoteImage(url: image, fill: false) { _ in Color.field.frame(height: 120) }
+                    .frame(maxWidth: .infinity, maxHeight: 260)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            if let footer = embed.footer { Text(footer).font(.caption).foregroundStyle(Color.soft) }
+        }
+        .padding(12)
+        .padding(.leading, 4)
+        .frame(maxWidth: 340, alignment: .leading)
+        .background(Color.field.opacity(0.6))
+        .overlay(alignment: .leading) { Rectangle().fill(Color(css: embed.color) ?? .go).frame(width: 4) }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}

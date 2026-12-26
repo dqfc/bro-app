@@ -1,0 +1,46 @@
+import Foundation
+import UserNotifications
+
+/**
+ Notifications shown by the app itself, which works while it's running. Push
+ while it's closed needs a paid Apple developer account.
+ */
+@MainActor
+enum Alerts {
+    static func ask() async -> Bool {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+
+    static func show(title: String, body: String, channelId: String) {
+        guard Store.shared.prefs.notifications else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.threadIdentifier = channelId
+        content.userInfo = ["channelId": channelId]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    static func incoming(_ m: Message) {
+        let store = Store.shared
+        guard let me = store.me, let ch = store.channel(m.channelId), !store.isWatching(m.channelId) else { return }
+        guard ch.type == .dm || m.mentions.contains(me.id), store.myStatus != .dnd else { return }
+        Sounds.shared.play(.message)
+        guard !store.active else { return }
+        let from = m.webhook?.name ?? store.name(m.authorId)
+        let text = Markdown.plain(m.content)
+        let body = text.isEmpty ? (m.attachments.isEmpty ? "Sent a message" : "Sent a file") : String(text.prefix(180))
+        show(title: ch.type == .dm ? from : "\(from) in #\(ch.name)", body: body, channelId: ch.id)
+    }
+
+    static func friend(_ userId: String, _ what: String) {
+        let store = Store.shared
+        guard store.myStatus != .dnd else { return }
+        Sounds.shared.play(.message)
+        if store.active {
+            store.say("\(store.name(userId)) \(what.prefix(1).lowercased())\(what.dropFirst())")
+        } else {
+            show(title: store.name(userId), body: what, channelId: "")
+        }
+    }
+}

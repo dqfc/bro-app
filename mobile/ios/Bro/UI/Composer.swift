@@ -1,0 +1,333 @@
+import PhotosUI
+import SwiftUI
+
+struct Composer: View {
+    var channel: Channel
+
+    @MainActor
+    @Observable
+    final class Item: Identifiable {
+        let id = UUID()
+        var name: String
+        var preview: UIImage?
+        var progress = 0.0
+        var preparing = true
+        var done: Attachment?
+        var error: String?
+        @ObservationIgnored var task: Task<Void, Never>?
+        init(name: String) { self.name = name }
+    }
+
+    private struct Suggestion: Identifiable {
+        var insert: String
+        var label: String
+        var detail: String
+        var user: User?
+        var id: String { insert + detail }
+    }
+
+    @State private var store = Store.shared
+    @State private var items: [Item] = []
+    @State private var picking = false
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var choosingFiles = false
+    @State private var takingPhoto = false
+    @State private var editText = ""
+    @State private var lastTyping = Date.distantPast
+    @FocusState private var focused: Bool
+
+    private var editing: Message? { store.editing.flatMap { $0.channelId == channel.id ? $0 : nil } }
+    private var text: Binding<String> {
+        Binding(
+            get: { editing == nil ? store.drafts[channel.id] ?? "" : editText },
+            set: { new in
+                if editing != nil { return editText = new }
+                store.setDraft(channel.id, String(new.prefix(Limits.messageLength + 500)))
+                if !new.isEmpty && Date().timeIntervalSince(lastTyping) > 4 {
+                    lastTyping = Date()
+                    Socket.shared.send(["op": "typing", "channelId": channel.id])
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        let trimmed = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tooLong = trimmed.count > Limits.messageLength
+        let uploading = items.contains { $0.done == nil && $0.error == nil }
+        let ready = !uploading && !tooLong && (!trimmed.isEmpty || items.contains { $0.done != nil } || editing?.attachments.isEmpty == false)
+
+        VStack(spacing: 6) {
+            typing
+            suggestions
+            context
+            if !items.isEmpty { files }
+            HStack(alignment: .bottom, spacing: 8) {
+                if editing == nil {
+                    Menu {
+                        Button("Photos and videos", systemImage: "photo.on.rectangle") { picking = true }
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button("Take a photo", systemImage: "camera") { takingPhoto = true }
+                        }
+                        Button("Files", systemImage: "folder") { choosingFiles = true }
+                    } label: {
+                        Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 40, height: 40).background(Color.field, in: Circle())
+                    }
+                    .accessibilityLabel("Add files")
+                }
+                TextField(channel.type == .dm ? "Message \(store.title(channel))" : "Message #\(channel.name)", text: text, axis: .vertical)
+                    .lineLimit(1...6)
+                    .focused($focused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Color.field, in: RoundedRectangle(cornerRadius: 20))
+                Button { submit(trimmed) } label: {
+                    Image(systemName: editing == nil ? "arrow.up" : "checkmark")
+                        .font(.body.bold())
+                        .foregroundStyle(ready ? Color.goInk : Color.soft)
+                        .frame(width: 40, height: 40)
+                        .background(ready ? Color.go : Color.field, in: Circle())
+                }
+                .disabled(!ready)
+                .accessibilityLabel(editing == nil ? "Send" : "Save")
+            }
+            if tooLong { ErrorText("Messages can be up to \(Limits.messageLength) characters. This one is \(trimmed.count).") }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .background(Color.page)
+        .photosPicker(isPresented: $picking, selection: $picked, maxSelectionCount: max(1, Limits.attachments - items.count), matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .onChange(of: picked) { _, chosen in
+            for item in chosen {
+                add(name: "Photo") {
+                    guard let media = try await item.loadTransferable(type: PickedMedia.self) else { throw ApiError(status: 0, message: "Couldn't read that file") }
+                    return media.url
+                }
+            }
+            if !chosen.isEmpty { picked = [] }
+        }
+        .fileImporter(isPresented: $choosingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls):
+                for url in urls {
+                    // Copied now, because the permission to read it doesn't last.
+                    let allowed = url.startAccessingSecurityScopedResource()
+                    let mine = Result { try Files.keep(url) }
+                    if allowed { url.stopAccessingSecurityScopedResource() }
+                    add(name: url.lastPathComponent) { try mine.get() }
+                }
+            case .failure(let error): store.say(errorText(error), bad: true)
+            }
+        }
+        .fullScreenCover(isPresented: $takingPhoto) {
+            CameraPicker { image in
+                takingPhoto = false
+                if let image { add(name: "Photo") { try Files.save(image, as: "photo.jpg") } }
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: store.editing) { _, message in
+            guard let message, message.channelId == channel.id else { return }
+            editText = message.content
+            focused = true
+        }
+        .onChange(of: store.replyingTo[channel.id]) { _, message in if message != nil { focused = true } }
+        .onDisappear { for item in items { item.task?.cancel() } }
+    }
+
+    // MARK: Above the box
+
+    @ViewBuilder private var typing: some View {
+        let now = Date()
+        let names = (store.typing[channel.id] ?? [:]).filter { $0.value > now && $0.key != store.me?.id }.keys.map(store.name).sorted()
+        if !names.isEmpty {
+            Text(names.count > 3 ? "Several people are typing" : "\(names.formatted(.list(type: .and))) \(names.count == 1 ? "is" : "are") typing")
+                .font(.caption)
+                .foregroundStyle(Color.soft)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 6)
+        }
+    }
+
+    @ViewBuilder private var context: some View {
+        if editing != nil {
+            bar("pencil", "Editing your message") {
+                store.editing = nil
+                editText = ""
+            }
+        } else if let reply = store.replyingTo[channel.id] {
+            bar("arrowshape.turn.up.left.fill", "Replying to \(reply.webhook?.name ?? store.name(reply.authorId))") { store.replyingTo[channel.id] = nil }
+        }
+    }
+
+    private func bar(_ icon: String, _ label: String, cancel: @escaping () -> Void) -> some View {
+        HStack {
+            Label(label, systemImage: icon).font(.footnote.weight(.semibold)).lineLimit(1)
+            Spacer()
+            Button(action: cancel) { Image(systemName: "xmark.circle.fill").frame(width: 36, height: 32) }.accessibilityLabel("Cancel")
+        }
+        .foregroundStyle(Color.soft)
+        .padding(.leading, 12)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var files: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(items) { item in
+                    ZStack(alignment: .topTrailing) {
+                        VStack(spacing: 4) {
+                            if let preview = item.preview {
+                                Image(uiImage: preview).resizable().aspectRatio(contentMode: .fill).frame(width: 84, height: 62).clipped()
+                            } else {
+                                Image(systemName: "doc.fill").font(.title2).foregroundStyle(Color.soft).frame(width: 84, height: 62)
+                            }
+                            Text(item.error ?? (item.preparing ? "Preparing" : item.name))
+                                .font(.caption2)
+                                .foregroundStyle(item.error == nil ? Color.soft : Color.dangerText)
+                                .lineLimit(item.error == nil ? 1 : 3)
+                                .padding(.horizontal, 5)
+                            if item.done == nil && item.error == nil { ProgressView(value: item.progress).padding(.horizontal, 6) }
+                        }
+                        .padding(.bottom, 6)
+                        .frame(width: item.error == nil ? 84 : 130)
+                        .background(Color.field)
+                        .clipShape(RoundedRectangle(cornerRadius: 9))
+                        Button {
+                            item.task?.cancel()
+                            items.removeAll { $0.id == item.id }
+                        } label: {
+                            Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: Circle())
+                        }
+                        .padding(3)
+                        .accessibilityLabel("Remove \(item.name)")
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    // MARK: Suggestions
+
+    @ViewBuilder private var suggestions: some View {
+        let (word, list) = find()
+        if !list.isEmpty {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(list) { s in
+                        Button {
+                            text.wrappedValue = String(text.wrappedValue.dropLast(word.count)) + s.insert
+                        } label: {
+                            HStack(spacing: 10) {
+                                if let user = s.user { Avatar(user: user, size: 26) }
+                                Text(s.label).fontWeight(.semibold).foregroundStyle(Color.ink)
+                                Text(s.detail).font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: 42)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(height: min(210, CGFloat(list.count) * 42))
+            .background(Color.field, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    private func find() -> (String, [Suggestion]) {
+        let current = text.wrappedValue
+        guard focused, let word = current.split(separator: " ", omittingEmptySubsequences: false).last?.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) else { return ("", []) }
+        let members = store.members(channel).compactMap { store.users[$0] }
+        if current.hasPrefix("/") && word.count == current.count {
+            let typed = word.dropFirst().lowercased()
+            let list = members.filter(\.isBot).flatMap { bot in
+                bot.commands.filter { $0.name.hasPrefix(typed) }.map { c in
+                    Suggestion(insert: "/\(c.name) ", label: "/\(c.name) \(c.usage)", detail: c.description.isEmpty ? bot.displayName : c.description, user: bot)
+                }
+            }
+            return (word, Array(list.prefix(8)))
+        }
+        if word.hasPrefix("@") {
+            let typed = word.dropFirst().lowercased()
+            var list = members
+                .filter { !$0.disabled && ($0.username.hasPrefix(typed) || $0.displayName.lowercased().hasPrefix(typed)) }
+                .map { Suggestion(insert: "@\($0.username) ", label: $0.displayName, detail: "@\($0.username)", user: $0) }
+            if "everyone".hasPrefix(typed) && (channel.serverId == nil || store.canManage(channel.serverId)) {
+                list.append(Suggestion(insert: "@everyone ", label: "@everyone", detail: "Notify everybody here"))
+            }
+            return (word, Array(list.prefix(8)))
+        }
+        if word.hasPrefix(":"), word.count > 2 {
+            return (word, Emoji.search(String(word.dropFirst()), limit: 6).map { Suggestion(insert: "\($0) ", label: $0, detail: "") })
+        }
+        return ("", [])
+    }
+
+    // MARK: Sending
+
+    private func add(name: String, _ get: @escaping () async throws -> URL) {
+        guard items.count < Limits.attachments else { return store.say("Up to \(Limits.attachments) files per message", bad: true) }
+        let item = Item(name: name)
+        items.append(item)
+        item.task = Task {
+            do {
+                let file = try await Files.prepare(try await get())
+                item.name = file.name
+                item.preview = file.preview
+                item.preparing = false
+                item.done = try await Api.upload(file) { item.progress = $0 }
+            } catch is CancellationError {
+            } catch {
+                item.preparing = false
+                item.error = errorText(error)
+            }
+        }
+    }
+
+    private func submit(_ content: String) {
+        if let message = editing {
+            store.editing = nil
+            editText = ""
+            if content != message.content {
+                attempt { try await Api.raw("PATCH", "channels/\(message.channelId)/messages/\(message.id)", ["content": content]) }
+            }
+            return
+        }
+        store.sendMessage(channel.id, content, items.compactMap(\.done), replyTo: store.replyingTo[channel.id]?.id)
+        items = []
+        store.setDraft(channel.id, "")
+        store.replyingTo[channel.id] = nil
+        lastTyping = .distantPast
+    }
+}
+
+/** The same emoji list the website uses. */
+enum Emoji {
+    struct Group: Decodable, Identifiable {
+        var name: String
+        var emoji: [[String]]
+        var id: String { name }
+    }
+
+    static let groups: [Group] = {
+        guard let url = Bundle.main.url(forResource: "emoji", withExtension: "json"), let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([Group].self, from: data)) ?? []
+    }()
+    static let quick = ["👍", "❤️", "😂", "🔥"]
+
+    static func search(_ query: String, limit: Int = 60) -> [String] {
+        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
+        let all = groups.flatMap(\.emoji).filter { $0.count == 2 }
+        let starts = all.filter { $0[1].split(separator: " ").contains { $0.hasPrefix(q) } }.map { $0[0] }
+        let has = all.filter { $0[1].contains(q) && !starts.contains($0[0]) }.map { $0[0] }
+        return Array((starts + has).prefix(limit))
+    }
+
+    static var recent: [String] { Local.load("emoji", quick) }
+    static func used(_ emoji: String) { Local.save("emoji", Array(([emoji] + recent.filter { $0 != emoji }).prefix(16))) }
+}

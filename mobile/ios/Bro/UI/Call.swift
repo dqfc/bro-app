@@ -1,0 +1,198 @@
+import AVKit
+import SwiftUI
+import WebRTC
+
+struct CallView: View {
+    var channel: Channel
+    var full: Bool
+    @State private var store = Store.shared
+    @State private var voice = Voice.shared
+    @State private var focus: String?
+
+    private struct Tile: Identifiable {
+        var v: VoiceState
+        var screen: Bool
+        var id: String { screen ? "\(v.connId)-screen" : v.connId }
+    }
+
+    var body: some View {
+        let inCall = voice.channelId == channel.id
+        let tiles = store.voice.filter { $0.channelId == channel.id }.flatMap { v in
+            (v.screen ? [Tile(v: v, screen: true)] : []) + [Tile(v: v, screen: false)]
+        }
+        let focused = inCall ? tiles.first { $0.id == focus } : nil
+
+        VStack(spacing: 10) {
+            if tiles.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "phone").font(.largeTitle).foregroundStyle(Color.soft)
+                    Text("Nobody's here yet").font(.title3.bold())
+                    Text("Join, and anyone in the server can hop in with you.").foregroundStyle(Color.soft).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: full ? .infinity : nil)
+            } else if let focused {
+                tile(focused, live: true, big: true).frame(maxHeight: .infinity)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 8) { ForEach(tiles.filter { $0.id != focused.id }) { tile($0, live: true, big: false).frame(width: 130, height: 90) } }
+                }
+                .scrollIndicators(.hidden)
+                .frame(height: tiles.count > 1 ? 90 : 0)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: full && tiles.count <= 2 ? 260 : 150), spacing: 10)], spacing: 10) {
+                        ForEach(tiles) { tile($0, live: inCall, big: false).frame(height: full ? (tiles.count <= 2 ? 220 : 150) : 118) }
+                    }
+                }
+            }
+            if inCall {
+                controls
+            } else {
+                BigButton(title: voice.joining ? "Joining" : "Join call", busy: voice.joining) { voice.join(channel.id) }.frame(maxWidth: 280)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .frame(height: full ? nil : focused == nil ? 230 : 380)
+        .frame(maxHeight: full ? .infinity : nil)
+        .background(Color.rail)
+    }
+
+    private func tile(_ t: Tile, live: Bool, big: Bool) -> some View {
+        let isMe = t.v.connId == store.connId
+        let media = voice.remote[t.v.connId]
+        let track: RTCVideoTrack? = t.screen ? (t.v.screen ? media?.screen : nil) : isMe ? voice.localCamera : (t.v.camera ? media?.camera : nil)
+        let connected = isMe || voice.connected[t.v.connId] == true
+        let user = store.users[t.v.userId]
+        let name = "\(user?.displayName ?? "Unknown")\(isMe ? " (you)" : "")"
+        return Button { focus = big ? nil : t.id } label: {
+            ZStack {
+                Color.field
+                if live, let track {
+                    VideoView(track: track, fill: !t.screen && !big, mirror: isMe && voice.frontCamera)
+                } else if t.screen {
+                    Text(live ? "Loading screen" : "Join to watch").font(.footnote).foregroundStyle(Color.soft)
+                } else {
+                    Avatar(user: user, size: big ? 110 : 60)
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                HStack(spacing: 5) {
+                    if t.v.deafened { Image(systemName: "speaker.slash.fill") } else if t.v.muted && !t.screen { Image(systemName: "mic.slash.fill") }
+                    Text(t.screen ? "\(name): screen" : name).lineLimit(1)
+                    if live && !connected { Text("connecting").italic() }
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(6)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.go, lineWidth: !t.screen && voice.speaking.contains(t.v.connId) ? 3 : 0))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(big ? "Back to everyone" : "Focus on \(name)")
+    }
+
+    private var controls: some View {
+        let silent = voice.muted || voice.deafened
+        return HStack(spacing: 12) {
+            control(silent ? "mic.slash.fill" : "mic.fill", silent ? "Unmute" : "Mute", lit: silent) { voice.toggleMute() }
+            control(voice.deafened ? "speaker.slash.fill" : "headphones", voice.deafened ? "Undeafen" : "Deafen", lit: voice.deafened) { voice.toggleDeafen() }
+            control(voice.cameraOn ? "video.fill" : "video.slash.fill", voice.cameraOn ? "Turn camera off" : "Turn camera on", lit: voice.cameraOn) { voice.toggleCamera() }
+            if voice.cameraOn { control("arrow.triangle.2.circlepath.camera.fill", "Switch camera", lit: false) { voice.flipCamera() } }
+            RoutePicker().frame(width: 48, height: 48).background(Color.field, in: Circle()).accessibilityLabel("Speaker or headphones")
+            Button { voice.leave() } label: {
+                Image(systemName: "phone.down.fill").foregroundStyle(.white).frame(width: 60, height: 48).background(Color.danger, in: Capsule())
+            }
+            .accessibilityLabel("Leave call")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func control(_ icon: String, _ label: String, lit: Bool, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Image(systemName: icon)
+                .foregroundStyle(lit ? Color.goInk : Color.ink)
+                .frame(width: 48, height: 48)
+                .background(lit ? Color.go : Color.field, in: Circle())
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+/** The system's own menu for choosing where sound comes out. */
+private struct RoutePicker: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .label
+        view.activeTintColor = .label
+        return view
+    }
+    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+}
+
+struct VideoView: UIViewRepresentable {
+    var track: RTCVideoTrack
+    var fill: Bool
+    var mirror: Bool
+
+    final class Coordinator { var track: RTCVideoTrack? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> RTCMTLVideoView {
+        let view = RTCMTLVideoView(frame: .zero)
+        view.clipsToBounds = true
+        // Taps are for the button around it.
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: RTCMTLVideoView, context: Context) {
+        view.videoContentMode = fill ? .scaleAspectFill : .scaleAspectFit
+        view.transform = mirror ? CGAffineTransform(scaleX: -1, y: 1) : .identity
+        guard context.coordinator.track !== track else { return }
+        context.coordinator.track?.remove(view)
+        context.coordinator.track = track
+        track.add(view)
+    }
+
+    static func dismantleUIView(_ view: RTCMTLVideoView, coordinator: Coordinator) {
+        coordinator.track?.remove(view)
+        coordinator.track = nil
+    }
+}
+
+struct IncomingCall: View {
+    @State private var store = Store.shared
+
+    var body: some View {
+        if let ring = store.ringing, let channel = store.channel(ring.channelId) {
+            HStack(spacing: 12) {
+                Avatar(user: store.users[ring.fromUserId], size: 48)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.name(ring.fromUserId)).fontWeight(.bold).lineLimit(1)
+                    Text((channel.memberIds?.count ?? 0) > 2 ? "Calling \(store.title(channel))" : "Is calling you").font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                }
+                Spacer()
+                Button { store.stopRinging() } label: {
+                    Image(systemName: "phone.down.fill").foregroundStyle(.white).frame(width: 50, height: 50).background(Color.danger, in: Circle())
+                }
+                .accessibilityLabel("Decline")
+                Button {
+                    store.open(ring.channelId)
+                    Voice.shared.join(ring.channelId)
+                } label: {
+                    Image(systemName: "phone.fill").foregroundStyle(Color.goInk).frame(width: 50, height: 50).background(Color.go, in: Circle())
+                }
+                .accessibilityLabel("Answer")
+            }
+            .buttonStyle(.plain)
+            .padding(14)
+            .background(Color.field, in: RoundedRectangle(cornerRadius: 22))
+            .shadow(color: .black.opacity(0.3), radius: 18, y: 6)
+            .padding(.horizontal, 10)
+        }
+    }
+}
