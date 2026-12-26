@@ -1,0 +1,67 @@
+/** Each entry runs once, in order. Add new entries; never edit old ones. */
+export const MIGRATIONS: string[][] = [
+  [
+    `CREATE TABLE users (
+      id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, display_name TEXT NOT NULL,
+      pw_hash TEXT NOT NULL, pw_salt TEXT NOT NULL,
+      avatar_url TEXT, avatar_file TEXT, bio TEXT NOT NULL DEFAULT '', status_text TEXT NOT NULL DEFAULT '',
+      is_app_owner INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0,
+      is_bot INTEGER NOT NULL DEFAULT 0, bot_owner TEXT, commands TEXT, created_at INTEGER NOT NULL)`,
+    `CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+    `CREATE INDEX sessions_user ON sessions(user_id)`,
+    `CREATE TABLE servers (
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, icon_url TEXT, icon_file TEXT,
+      owner_id TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+    `CREATE TABLE members (
+      server_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, joined_at INTEGER NOT NULL,
+      PRIMARY KEY (server_id, user_id))`,
+    `CREATE INDEX members_user ON members(user_id)`,
+    `CREATE TABLE channels (
+      id TEXT PRIMARY KEY, server_id TEXT, type TEXT NOT NULL, name TEXT NOT NULL, topic TEXT NOT NULL DEFAULT '',
+      position INTEGER NOT NULL DEFAULT 0, dm_key TEXT UNIQUE, last_message_id INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL)`,
+    `CREATE INDEX channels_server ON channels(server_id)`,
+    `CREATE TABLE dm_members (channel_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (channel_id, user_id))`,
+    `CREATE INDEX dm_members_user ON dm_members(user_id)`,
+    `CREATE TABLE messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id TEXT NOT NULL, author_id TEXT NOT NULL,
+      content TEXT NOT NULL, reply_to INTEGER, mentions_everyone INTEGER NOT NULL DEFAULT 0,
+      pinned INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, edited_at INTEGER,
+      embeds TEXT, webhook_name TEXT, webhook_avatar TEXT)`,
+    `CREATE INDEX messages_channel ON messages(channel_id, id)`,
+    `CREATE INDEX messages_pinned ON messages(channel_id) WHERE pinned = 1`,
+    `CREATE VIRTUAL TABLE messages_fts USING fts5(content)`,
+    `CREATE TABLE mentions (
+      user_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id INTEGER NOT NULL,
+      PRIMARY KEY (user_id, channel_id, message_id)) WITHOUT ROWID`,
+    `CREATE INDEX mentions_message ON mentions(message_id)`,
+    `CREATE TABLE reactions (
+      message_id INTEGER NOT NULL, emoji TEXT NOT NULL, user_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+      PRIMARY KEY (message_id, emoji, user_id)) WITHOUT ROWID`,
+    `CREATE TABLE reads (
+      user_id TEXT NOT NULL, channel_id TEXT NOT NULL, last_read_id INTEGER NOT NULL,
+      PRIMARY KEY (user_id, channel_id)) WITHOUT ROWID`,
+    // scope: pending (uploaded, not used yet), message, profile (avatars and server icons)
+    `CREATE TABLE files (
+      id TEXT PRIMARY KEY, uploader_id TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'pending', message_id INTEGER,
+      name TEXT NOT NULL, type TEXT NOT NULL, size INTEGER NOT NULL, width INTEGER, height INTEGER,
+      store TEXT NOT NULL, object_key TEXT, url TEXT, thumb_url TEXT,
+      ready INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`,
+    `CREATE INDEX files_message ON files(message_id)`,
+    `CREATE TABLE trash (object_key TEXT PRIMARY KEY)`,
+    `CREATE TABLE invites (
+      code TEXT PRIMARY KEY, server_id TEXT NOT NULL, creator_id TEXT NOT NULL, created_at INTEGER NOT NULL,
+      expires_at INTEGER, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0)`,
+    `CREATE INDEX invites_server ON invites(server_id)`,
+    `CREATE TABLE webhooks (
+      id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, server_id TEXT NOT NULL, creator_id TEXT NOT NULL,
+      name TEXT NOT NULL, avatar_url TEXT, token TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+    `CREATE INDEX webhooks_channel ON webhooks(channel_id)`,
+    `CREATE TABLE resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+    `CREATE TABLE push_subs (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, session_hash TEXT NOT NULL, kind TEXT NOT NULL,
+      data TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+    `CREATE INDEX push_subs_user ON push_subs(user_id)`,
+    `CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  ],
+];

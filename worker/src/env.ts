@@ -1,0 +1,28 @@
+import type { Hub } from "./hub";
+
+export interface Env {
+  HUB: DurableObjectNamespace<Hub>;
+  ASSETS: Fetcher;
+
+  E2_LIMIT_GB?: string;
+  OWNER_SETUP_CODE?: string;
+
+  FREEIMAGE_API_KEY?: string;
+  E2_ENDPOINT?: string;
+  E2_REGION?: string;
+  E2_BUCKET?: string;
+  E2_ACCESS_KEY_ID?: string;
+  E2_SECRET_ACCESS_KEY?: string;
+
+  // Either Cloudflare TURN...
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
+  // ...or Metered.
+  METERED_DOMAIN?: string;
+  METERED_API_KEY?: string;
+
+  // Optional push notifications
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
+}

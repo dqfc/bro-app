@@ -1,0 +1,233 @@
+// Types shared by the worker and every client.
+
+export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+export const MAX_MESSAGE_LENGTH = 4000;
+export const MAX_ATTACHMENTS = 10;
+export const MESSAGE_PAGE = 50;
+export const MAX_EMBEDS = 5;
+export const MAX_BOTS_PER_USER = 10;
+export const MAX_WEBHOOKS_PER_CHANNEL = 10;
+
+/** Image types freeimage.host accepts. Everything else goes to IDrive e2. */
+export const IMAGE_HOST_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+  "image/bmp",
+];
+
+export type Role = "owner" | "admin" | "member";
+export type PresenceStatus = "online" | "idle" | "dnd";
+
+export interface User {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  bio: string;
+  statusText: string;
+  isAppOwner: boolean;
+  disabled: boolean;
+  isBot: boolean;
+  /** Bots only: who made it, and the slash commands it suggests. */
+  botOwnerId: string | null;
+  commands: BotCommand[];
+}
+
+export interface BotCommand {
+  name: string;
+  description: string;
+  /** Shown after the name, such as "<dice>". */
+  usage: string;
+}
+
+export interface Embed {
+  title?: string;
+  description?: string;
+  url?: string;
+  /** Hex, such as "#ffcf33". */
+  color?: string;
+  imageUrl?: string;
+  footer?: string;
+  fields?: { name: string; value: string; inline?: boolean }[];
+}
+
+export interface Webhook {
+  id: string;
+  channelId: string;
+  serverId: string;
+  name: string;
+  avatarUrl: string | null;
+  creatorId: string;
+  /** Path to POST to, including the secret token. */
+  path: string;
+}
+
+export interface Channel {
+  id: string;
+  serverId: string | null;
+  type: "text" | "voice" | "dm";
+  name: string;
+  topic: string;
+  position: number;
+  lastMessageId: number;
+  /** DMs only */
+  memberIds?: string[];
+}
+
+export interface Member {
+  userId: string;
+  role: Role;
+}
+
+export interface Server {
+  id: string;
+  name: string;
+  iconUrl: string | null;
+  ownerId: string;
+  channels: Channel[];
+  members: Member[];
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  /** Absolute for freeimage.host, or a path on our own API for e2. */
+  url: string;
+  thumbUrl: string | null;
+}
+
+export interface Reaction {
+  emoji: string;
+  userIds: string[];
+}
+
+export interface ReplyPreview {
+  id: number;
+  authorId: string;
+  /** Set instead of a user when a webhook wrote the original. */
+  webhookName: string | null;
+  content: string;
+  hasAttachments: boolean;
+}
+
+export interface Message {
+  id: number;
+  channelId: string;
+  authorId: string;
+  content: string;
+  createdAt: number;
+  editedAt: number | null;
+  pinned: boolean;
+  replyTo: ReplyPreview | null;
+  /** True when this was a reply but the original has been deleted. */
+  replyDeleted: boolean;
+  attachments: Attachment[];
+  reactions: Reaction[];
+  mentions: string[];
+  mentionsEveryone: boolean;
+  embeds: Embed[];
+  /** Set when a webhook posted this. authorId is then the webhook's id. */
+  webhook: { name: string; avatarUrl: string | null } | null;
+  /** Echoed back so the sender can match an optimistic message. */
+  nonce?: string;
+}
+
+export interface VoiceState {
+  connId: string;
+  userId: string;
+  channelId: string;
+  muted: boolean;
+  deafened: boolean;
+  camera: boolean;
+  screen: boolean;
+}
+
+export interface ReadState {
+  channelId: string;
+  lastReadId: number;
+  /** Mentions and replies in servers, or all unread messages in DMs. */
+  mentionCount: number;
+}
+
+export interface Invite {
+  code: string;
+  serverId: string;
+  serverName: string;
+  creatorId: string;
+  expiresAt: number | null;
+  maxUses: number | null;
+  uses: number;
+}
+
+export interface ReadyPayload {
+  connId: string;
+  me: User;
+  users: User[];
+  servers: Server[];
+  dms: Channel[];
+  reads: ReadState[];
+  presence: Record<string, PresenceStatus>;
+  voice: VoiceState[];
+  /** Appended to e2 file links, because media tags can't send headers. */
+  fileTicket: string;
+  vapidPublicKey: string | null;
+}
+
+export interface SignalData {
+  description?: { type: "offer" | "answer" | "pranswer" | "rollback"; sdp?: string };
+  candidate?: {
+    candidate?: string;
+    sdpMid?: string | null;
+    sdpMLineIndex?: number | null;
+    usernameFragment?: string | null;
+  } | null;
+  /** Maps each outgoing stream id to what it carries. */
+  streams?: Record<string, "mic" | "camera" | "screen">;
+}
+
+/** Client to server, over the WebSocket. */
+export type ClientOp =
+  | { op: "identify"; token: string; status?: PresenceStatus; active?: boolean }
+  | { op: "status"; status: PresenceStatus }
+  /** Whether this device is on screen. Push goes out only when none are. */
+  | { op: "active"; active: boolean }
+  | { op: "typing"; channelId: string }
+  | { op: "voice_join"; channelId: string; muted: boolean; deafened: boolean }
+  | { op: "voice_update"; muted: boolean; deafened: boolean; camera: boolean; screen: boolean }
+  | { op: "voice_leave" }
+  | { op: "signal"; to: string; data: SignalData };
+
+/** Server to client, over the WebSocket. */
+export type ServerEvent =
+  | { t: "ready"; d: ReadyPayload }
+  | { t: "auth_failed" }
+  | { t: "message_create"; d: Message }
+  | { t: "message_update"; d: Message }
+  | { t: "message_delete"; d: { id: number; channelId: string } }
+  | { t: "typing"; d: { channelId: string; userId: string } }
+  | { t: "presence"; d: { userId: string; status: PresenceStatus | "offline" } }
+  | { t: "user_update"; d: User }
+  | { t: "server_upsert"; d: Server }
+  | { t: "server_remove"; d: { id: string } }
+  | { t: "dm_upsert"; d: Channel }
+  | { t: "read"; d: ReadState }
+  | { t: "voice_state"; d: VoiceState }
+  | { t: "voice_leave"; d: { connId: string; userId: string; channelId: string } }
+  | { t: "voice_kicked"; d: { reason: string } }
+  | { t: "call_ring"; d: { channelId: string; fromUserId: string } }
+  | { t: "signal"; d: { from: string; data: SignalData } };
+
+export interface StorageInfo {
+  usedBytes: number;
+  limitBytes: number;
+  fileCount: number;
+  imageHostCount: number;
+  cleanupDays: number;
+  cleanupMinMb: number;
+}

@@ -1,0 +1,364 @@
+import { beforeAll, describe, expect, it } from "vitest";
+import type { Channel, Message, ReadyPayload, Server, ServerEvent, User } from "../../shared/protocol";
+
+const BASE = "http://127.0.0.1:8799";
+
+async function call<T = any>(method: string, path: string, body?: unknown, token?: string) {
+  const res = await fetch(`${BASE}/api/${path}`, {
+    method,
+    headers: {
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, data: (await res.json()) as T };
+}
+
+/** A connected client that records events and lets tests wait for them. */
+class Client {
+  events: ServerEvent[] = [];
+  ready!: ReadyPayload;
+  private ws!: WebSocket;
+  constructor(private token: string) {}
+  async open(active = true) {
+    this.ws = new WebSocket(`${BASE.replace("http", "ws")}/api/ws`);
+    this.ws.onmessage = (e) => {
+      if (e.data !== "pong") this.events.push(JSON.parse(e.data as string));
+    };
+    await new Promise((ok, no) => ((this.ws.onopen = ok), (this.ws.onerror = no)));
+    this.send({ op: "identify", token: this.token, active });
+    this.ready = (await this.next("ready")).d;
+    return this;
+  }
+  send(op: object) {
+    this.ws.send(JSON.stringify(op));
+  }
+  async next<T extends ServerEvent["t"]>(
+    t: T,
+    match: (e: Extract<ServerEvent, { t: T }>) => boolean = () => true,
+  ): Promise<Extract<ServerEvent, { t: T }>> {
+    for (let i = 0; i < 100; i++) {
+      const at = this.events.findIndex((e) => e.t === t && match(e as Extract<ServerEvent, { t: T }>));
+      if (at >= 0) return this.events.splice(at, 1)[0] as Extract<ServerEvent, { t: T }>;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error(`Never got ${t}. Saw: ${this.events.map((e) => e.t).join(", ")}`);
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+let owner: string; // tokens
+let sam: string;
+let ownerWs: Client;
+let samWs: Client;
+let server: Server;
+let general: Channel;
+let lounge: Channel;
+const id = (c: Client) => c.ready.me.id;
+
+beforeAll(async () => {
+  expect((await call("GET", "auth/status")).data).toEqual({ needsSetup: true, setupReady: true });
+  const account = { username: "Olive", password: "correct horse", displayName: "Olive" };
+  expect((await call("POST", "auth/setup", { code: "nope", ...account })).status).toBe(403);
+  owner = (await call("POST", "auth/setup", { code: "let-me-in", ...account })).data.token;
+  expect((await call("POST", "auth/setup", { code: "let-me-in", ...account })).status).toBe(409);
+  ownerWs = await new Client(owner).open();
+  server = ownerWs.ready.servers[0]!;
+  general = server.channels.find((c) => c.type === "text")!;
+  lounge = server.channels.find((c) => c.type === "voice")!;
+
+  const invite = (await call("POST", `servers/${server.id}/invites`, { maxUses: 1 }, owner)).data.code;
+  expect((await call("GET", `invites/${invite}`)).data).toMatchObject({ serverName: "Bro app", inviter: "Olive" });
+  const join = await call("POST", "auth/register", { invite, username: "sam", password: "battery staple" });
+  sam = join.data.token;
+  samWs = await new Client(sam).open();
+  await ownerWs.next("server_upsert", (e) => e.d.members.length === 2);
+  // Single use, so it's spent now.
+  expect((await call("POST", "auth/register", { invite, username: "eve", password: "battery staple" })).status).toBe(404);
+});
+
+const say = async (token: string, content: string, extra: object = {}, channel = general.id) =>
+  (await call<Message>("POST", `channels/${channel}/messages`, { content, ...extra }, token)).data;
+
+async function upload(token: string, name: string, type: string, data: Uint8Array<ArrayBuffer>) {
+  const res = await fetch(`${BASE}/api/upload?${new URLSearchParams({ name, type })}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    body: data,
+  });
+  return { status: res.status, data: (await res.json()) as any };
+}
+const storedKeys = async () => (await (await fetch("http://127.0.0.1:8798/_keys")).json()) as string[];
+
+describe("accounts", () => {
+  it("logs in, and rejects bad credentials and tokens", async () => {
+    expect((await call("POST", "auth/login", { username: "sam", password: "wrong wrong" })).status).toBe(401);
+    const ok = await call("POST", "auth/login", { username: "SAM", password: "battery staple" });
+    expect(ok.status).toBe(200);
+    expect((await call("GET", "ice", undefined, "bogus")).status).toBe(401);
+    expect((await call("POST", "logout", {}, ok.data.token)).status).toBe(200);
+    expect((await call("GET", "ice", undefined, ok.data.token)).status).toBe(401);
+  });
+
+  it("lets only the app owner issue reset links, which work once", async () => {
+    expect((await call("POST", `admin/users/${id(samWs)}/reset`, {}, sam)).status).toBe(403);
+    const { token } = (await call("POST", `admin/users/${id(samWs)}/reset`, {}, owner)).data;
+    const reset = await call("POST", "auth/reset", { token, password: "a whole new one" });
+    expect(reset.status).toBe(200);
+    expect((await call("POST", "auth/reset", { token, password: "a whole new one" })).status).toBe(400);
+    expect((await call("GET", "ice", undefined, sam)).status).toBe(401);
+    sam = reset.data.token;
+    samWs = await new Client(sam).open();
+  });
+});
+
+describe("messages", () => {
+  it("delivers, edits, reacts, pins and deletes in real time", async () => {
+    const sent = await say(owner, "hello @sam", { nonce: "n1" });
+    const got = await samWs.next("message_create", (e) => e.d.id === sent.id);
+    expect(got.d).toMatchObject({ content: "hello @sam", nonce: "n1", mentions: [id(samWs)] });
+
+    const path = `channels/${general.id}/messages/${sent.id}`;
+    expect((await call("PATCH", path, { content: "hijacked" }, sam)).status).toBe(403);
+    await call("PATCH", path, { content: "hi @sam" }, owner);
+    expect((await samWs.next("message_update")).d.editedAt).toBeTypeOf("number");
+    await call("PUT", `${path}/reactions/${encodeURIComponent("🔥")}`, {}, sam);
+    expect((await ownerWs.next("message_update", (e) => e.d.reactions.length > 0)).d.reactions).toEqual([
+      { emoji: "🔥", userIds: [id(samWs)] },
+    ]);
+    expect((await call("PUT", `${path}/reactions/lol`, {}, sam)).status).toBe(400);
+    expect((await call("PUT", `${path}/pin`, {}, sam)).status).toBe(403);
+    await call("PUT", `${path}/pin`, {}, owner);
+    expect((await call("GET", `channels/${general.id}/pins`, undefined, sam)).data).toHaveLength(1);
+
+    const reply = await say(sam, "yo", { replyTo: sent.id });
+    expect(reply.replyTo).toMatchObject({ id: sent.id, content: "hi @sam" });
+    expect((await call("DELETE", path, undefined, sam)).status).toBe(403);
+    await call("DELETE", path, undefined, owner);
+    await samWs.next("message_delete", (e) => e.d.id === sent.id);
+    const list = (await call("GET", `channels/${general.id}/messages`, undefined, sam)).data;
+    expect(list.messages.find((m: Message) => m.id === reply.id)).toMatchObject({ replyTo: null, replyDeleted: true });
+  });
+
+  it("only lets moderators ping everyone, and ignores mentions in code", async () => {
+    expect((await say(sam, "@everyone hi")).mentionsEveryone).toBe(false);
+    expect((await say(owner, "@everyone hi")).mentions).toEqual([id(samWs)]);
+    expect((await say(owner, "`@sam`")).mentions).toEqual([]);
+  });
+
+  it("pages through history in order", async () => {
+    const made: number[] = [];
+    // Two senders, to stay under the per-person rate limit.
+    for (let i = 0; i < 60; i++) made.push((await say(i % 2 ? sam : owner, `line ${i}`)).id);
+    const last = (await call("GET", `channels/${general.id}/messages`, undefined, sam)).data;
+    expect(last.messages.map((m: Message) => m.id)).toEqual(made.slice(-50));
+    expect(last).toMatchObject({ hasBefore: true, hasAfter: false });
+    const around = (await call("GET", `channels/${general.id}/messages?around=${made[30]}`, undefined, sam)).data;
+    expect(around.messages.map((m: Message) => m.id)).toEqual(made.slice(6, 56));
+    expect(around).toMatchObject({ hasBefore: true, hasAfter: true });
+    const next = (await call("GET", `channels/${general.id}/messages?after=${made[57]}`, undefined, sam)).data;
+    expect(next.messages.map((m: Message) => m.id)).toEqual(made.slice(58));
+  });
+
+  it("tracks unread mentions until read", async () => {
+    const m = await say(owner, "@sam look");
+    const again = await new Client(sam).open(false);
+    const read = () => again.ready.reads.find((r) => r.channelId === general.id)!;
+    expect(read().mentionCount).toBeGreaterThan(0);
+    await call("POST", `channels/${general.id}/read`, { messageId: m.id }, sam);
+    expect((await again.next("read")).d).toEqual({ channelId: general.id, lastReadId: m.id, mentionCount: 0 });
+    again.close();
+  });
+});
+
+describe("search and direct messages", () => {
+  it("never shows a private chat to anyone else", async () => {
+    const invite = (await call("POST", `servers/${server.id}/invites`, {}, owner)).data.code;
+    const kim = (await call("POST", "auth/register", { invite, username: "kim", password: "password123" })).data.token;
+    const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    const secret = await say(owner, "pineapple secret", {}, dm.id);
+    expect((await samWs.next("dm_upsert")).d.id).toBe(dm.id);
+    expect((await call("POST", "dms", { userIds: [id(ownerWs)] }, sam)).data.id).toBe(dm.id);
+
+    expect((await call("GET", "search?q=pineap", undefined, sam)).data).toHaveLength(1);
+    expect((await call("GET", "search?q=pineapple", undefined, kim)).data).toEqual([]);
+    expect((await call("GET", `search?q=${encodeURIComponent('" OR * NEAR(')}`, undefined, kim)).status).toBe(200);
+    expect((await call("GET", `channels/${dm.id}/messages`, undefined, kim)).status).toBe(404);
+    expect((await call("POST", `channels/${dm.id}/messages`, { content: "x" }, kim)).status).toBe(404);
+    expect((await call("PUT", `channels/${dm.id}/messages/${secret.id}/reactions/%F0%9F%94%A5`, {}, kim)).status).toBe(404);
+  });
+});
+
+describe("files", () => {
+  const bytes = new Uint8Array(200_000).map((_, i) => i % 251);
+
+  it("stores, streams ranges, checks access and deletes", async () => {
+    const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    const up = await upload(owner, "clip.mp4", "video/mp4", bytes);
+    expect(up.status).toBe(200);
+    const url = `${BASE}${up.data.url}`;
+    const samTicket = `?t=${encodeURIComponent(samWs.ready.fileTicket)}`;
+    // Not sent yet, so only the uploader can see it.
+    expect((await fetch(url + samTicket)).status).toBe(404);
+    const msg = await say(owner, "", { attachments: [up.data.id] }, dm.id);
+
+    const full = await fetch(url + samTicket);
+    expect(new Uint8Array(await full.arrayBuffer())).toEqual(bytes);
+    expect(full.headers.get("content-type")).toBe("video/mp4");
+    const part = await fetch(url + samTicket, { headers: { range: "bytes=10-19" } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe("bytes 10-19/200000");
+
+    expect((await fetch(url)).status).toBe(404);
+    expect((await fetch(url + samTicket.slice(0, -2))).status).toBe(404);
+    const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;
+    const kimWs = await new Client(kim).open();
+    expect((await fetch(`${url}?t=${kimWs.ready.fileTicket}`)).status).toBe(404);
+    kimWs.close();
+
+    expect(await storedKeys()).toContain(`/bro/files/${up.data.id}`);
+    await call("DELETE", `channels/${dm.id}/messages/${msg.id}`, undefined, owner);
+    await expect.poll(storedKeys).not.toContain(`/bro/files/${up.data.id}`);
+    expect((await fetch(url + samTicket)).status).toBe(404);
+  });
+
+  it("never serves uploaded pages inline", async () => {
+    const up = await upload(owner, "evil.html", "text/html", new TextEncoder().encode("<script>1</script>"));
+    const res = await fetch(`${BASE}${up.data.url}?t=${encodeURIComponent(ownerWs.ready.fileTicket)}`);
+    expect(res.headers.get("content-type")).toBe("application/octet-stream");
+    expect(res.headers.get("content-disposition")).toMatch(/^attachment/);
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+  });
+
+  it("refuses files over 50 MB, and other people's uploads", async () => {
+    expect((await upload(owner, "big.bin", "", new Uint8Array(50 * 1024 * 1024 + 1))).status).toBe(413);
+    const up = await upload(owner, "a.txt", "text/plain", bytes);
+    expect((await call("POST", `channels/${general.id}/messages`, { attachments: [up.data.id] }, sam)).status).toBe(400);
+  });
+});
+
+describe("calls", () => {
+  it("shares voice state and relays signals only within the call", async () => {
+    ownerWs.send({ op: "voice_join", channelId: lounge.id, muted: false, deafened: false });
+    const joined = await samWs.next("voice_state");
+    expect(joined.d).toMatchObject({ userId: id(ownerWs), channelId: lounge.id, screen: false });
+    // Sam isn't in the call yet, so this goes nowhere.
+    samWs.send({ op: "signal", to: ownerWs.ready.connId, data: { description: { type: "offer", sdp: "early" } } });
+    samWs.send({ op: "voice_join", channelId: lounge.id, muted: true, deafened: false });
+    await ownerWs.next("voice_state", (e) => e.d.userId === id(samWs));
+    samWs.send({ op: "signal", to: ownerWs.ready.connId, data: { description: { type: "offer", sdp: "real" } } });
+    const signal = await ownerWs.next("signal");
+    expect(signal.d).toEqual({ from: samWs.ready.connId, data: { description: { type: "offer", sdp: "real" } } });
+
+    // Joining from a second device hangs up the first.
+    const phone = await new Client(sam).open();
+    expect(phone.ready.voice).toHaveLength(2);
+    phone.send({ op: "voice_join", channelId: lounge.id, muted: false, deafened: false });
+    await samWs.next("voice_kicked");
+    // Dropping the connection leaves the call.
+    phone.close();
+    await ownerWs.next("voice_leave", (e) => e.d.connId === phone.ready.connId);
+    ownerWs.send({ op: "voice_leave" });
+  });
+
+  it("rings the other person in a direct call", async () => {
+    const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    ownerWs.send({ op: "voice_join", channelId: dm.id, muted: false, deafened: false });
+    expect((await samWs.next("call_ring")).d).toEqual({ channelId: dm.id, fromUserId: id(ownerWs) });
+    ownerWs.send({ op: "voice_leave" });
+  });
+
+  it("falls back to STUN when no relay is set up", async () => {
+    expect((await call("GET", "ice", undefined, sam)).data.iceServers).toHaveLength(1);
+  });
+});
+
+describe("servers", () => {
+  it("enforces roles", async () => {
+    expect((await call("POST", `servers/${server.id}/channels`, { type: "text", name: "x" }, sam)).status).toBe(403);
+    expect((await call("DELETE", `servers/${server.id}`, undefined, sam)).status).toBe(403);
+    await call("PATCH", `servers/${server.id}/members/${id(samWs)}`, { role: "admin" }, owner);
+    const made = await call("POST", `servers/${server.id}/channels`, { type: "text", name: "Cool Stuff!" }, sam);
+    expect(made.status).toBe(200);
+    const upsert = await ownerWs.next("server_upsert", (e) => e.d.channels.some((c) => c.id === made.data.id));
+    expect(upsert.d.channels.at(-1)!.name).toBe("cool-stuff");
+    expect((await call("DELETE", `servers/${server.id}/members/${id(ownerWs)}`, undefined, sam)).status).toBe(403);
+  });
+});
+
+describe("bots", () => {
+  let bot: User;
+  let token: string;
+
+  it("can be made, added by an admin, and chat with embeds", async () => {
+    const made = await call("POST", "bots", { username: "dicebot", displayName: "Dice" }, owner);
+    ({ bot, token } = made.data);
+    expect(bot).toMatchObject({ isBot: true, botOwnerId: id(ownerWs) });
+    // Someone else's bot can't be added or managed.
+    expect((await call("POST", `servers/${server.id}/bots`, { botId: bot.id }, sam)).status).toBe(404);
+    expect((await call("POST", `bots/${bot.id}/token`, {}, sam)).status).toBe(404);
+    expect((await call("POST", `channels/${general.id}/messages`, { content: "early" }, token)).status).toBe(404);
+    expect((await call("POST", `servers/${server.id}/bots`, { botId: bot.id }, owner)).status).toBe(200);
+
+    const ws = await new Client(token).open();
+    await say(sam, "/roll 2d6");
+    expect((await ws.next("message_create")).d.content).toBe("/roll 2d6");
+    const reply = await say(token, "", { embeds: [{ title: "7", color: 0xffcf33, url: "javascript:alert(1)" }] });
+    expect(reply.embeds).toEqual([{ title: "7", color: "#ffcf33" }]);
+    ws.close();
+  });
+
+  it("registers commands but can't touch account or admin routes", async () => {
+    const res = await call("PUT", "commands", { commands: [{ name: "Roll", description: "Roll dice", usage: "<dice>" }] }, token);
+    expect(res.data).toEqual([{ name: "roll", description: "Roll dice", usage: "<dice>" }]);
+    expect((await call("PUT", "commands", { commands: [] }, sam)).status).toBe(403);
+    for (const [method, path] of [["POST", "servers"], ["POST", "bots"], ["GET", "admin/storage"], ["POST", "push"]] as const) {
+      expect((await call(method, path, method === "GET" ? undefined : { name: "x" }, token)).status).toBe(403);
+    }
+    expect((await call("POST", "auth/login", { username: "dicebot", password: "anything" })).status).toBe(401);
+  });
+
+  it("ignores embeds from people", async () => {
+    expect((await say(owner, "hi", { embeds: [{ title: "fake" }] })).embeds).toEqual([]);
+  });
+
+  it("stops working when the token is replaced or the bot is deleted", async () => {
+    const next = (await call("POST", `bots/${bot.id}/token`, {}, owner)).data.token;
+    expect((await call("GET", "me", undefined, token)).status).toBe(401);
+    expect((await call("GET", "me", undefined, next)).data.username).toBe("dicebot");
+    await call("DELETE", `bots/${bot.id}`, undefined, owner);
+    expect((await call("GET", "me", undefined, next)).status).toBe(401);
+  });
+});
+
+describe("webhooks", () => {
+  it("post, edit and delete without an account", async () => {
+    const hook = (await call("POST", `channels/${general.id}/webhooks`, { name: "Deploys" }, owner)).data;
+    const posted = await call<Message>("POST", hook.path.slice(5), { content: "Shipped @everyone", username: "CI" });
+    expect(posted.data).toMatchObject({ webhook: { name: "CI", avatarUrl: null }, mentionsEveryone: false });
+    await samWs.next("message_create", (e) => e.d.id === posted.data.id);
+    const edited = await call("PATCH", `${hook.path.slice(5)}/messages/${posted.data.id}`, { content: "Rolled back" });
+    expect(edited.data.content).toBe("Rolled back");
+    const other = await say(owner, "mine");
+    expect((await call("DELETE", `${hook.path.slice(5)}/messages/${other.id}`)).status).toBe(404);
+    expect((await call("POST", `webhooks/${hook.id}/wrong`, { content: "x" })).status).toBe(404);
+    expect((await call("POST", hook.path.slice(5), {})).status).toBe(400);
+    await call("DELETE", `webhooks/${hook.id}`, undefined, owner);
+    expect((await call("POST", hook.path.slice(5), { content: "x" })).status).toBe(404);
+  });
+});
+
+describe("removing people", () => {
+  it("cuts off access straight away", async () => {
+    await call("PATCH", `servers/${server.id}/members/${id(samWs)}`, { role: "member" }, owner);
+    await call("DELETE", `servers/${server.id}/members/${id(samWs)}`, undefined, owner);
+    await samWs.next("server_remove");
+    expect((await call("GET", `channels/${general.id}/messages`, undefined, sam)).status).toBe(404);
+    await call("PATCH", `admin/users/${id(samWs)}`, { disabled: true }, owner);
+    expect((await call("GET", "ice", undefined, sam)).status).toBe(401);
+    expect((await call("POST", "auth/login", { username: "sam", password: "a whole new one" })).status).toBe(403);
+  });
+});
