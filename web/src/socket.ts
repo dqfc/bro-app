@@ -1,4 +1,4 @@
-import type { ClientOp, Message, ServerEvent } from "../../shared/protocol";
+import type { ClientOp, Friend, Message, ServerEvent } from "../../shared/protocol";
 import { api, getToken, setToken } from "./api";
 import { apiBase, save } from "./platform";
 import {
@@ -13,7 +13,7 @@ import {
   type MessageList,
   type State,
 } from "./store";
-import { enablePush, isWatching, onIncoming, onRing } from "./notifications";
+import { enablePush, isWatching, onFriend, onIncoming, onRing } from "./notifications";
 import { voice } from "./voice";
 
 let ws: WebSocket | null = null;
@@ -105,6 +105,7 @@ function loggedOut() {
     users: {},
     servers: [],
     dms: [],
+    friends: [],
     reads: {},
     messages: {},
     pending: {},
@@ -234,6 +235,15 @@ function handle(e: ServerEvent) {
       return;
     case "dm_upsert":
       return set({ dms: replace(s.dms, e.d, (x) => x.id === e.d.id) });
+    case "friend_update": {
+      const known = s.friends.find((f) => f.userId === e.d.userId)?.state;
+      set({ friends: replace(s.friends, e.d, (f) => f.userId === e.d.userId) });
+      if (e.d.state === "incoming" && !known) onFriend(e.d.userId, "Sent you a friend request");
+      if (e.d.state === "friend" && known === "outgoing") onFriend(e.d.userId, "Accepted your friend request");
+      return;
+    }
+    case "friend_remove":
+      return set({ friends: s.friends.filter((f) => f.userId !== e.d.userId) });
     case "read":
       return set({ reads: { ...s.reads, [e.d.channelId]: e.d } });
     case "voice_state": {
@@ -367,6 +377,9 @@ export async function openDm(userIds: string[]) {
   selectChannel(ch.id);
   return ch.id;
 }
+
+export const addFriend = (who: { username: string } | { userId: string }) => api<Friend>("POST", "friends", who);
+export const removeFriend = (userId: string) => api("DELETE", `friends/${userId}`);
 
 export const isInChannel = (userId: string, channelId: string) => {
   const ch = findChannel(channelId);

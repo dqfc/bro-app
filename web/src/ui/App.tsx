@@ -81,7 +81,7 @@ function Splash() {
 
 function Shell() {
   const drawer = useStore((s) => s.drawer);
-  const channelId = useStore((s) => s.channelId);
+  const nothingOpen = useStore((s) => !s.channelId && s.serverId !== null);
   const showMembers = useStore((s) => s.showMembers);
   const sidePanel = useStore((s) => s.sidePanel);
   const online = useStore((s) => s.online);
@@ -122,7 +122,7 @@ function Shell() {
   }, []);
 
   return (
-    <div className={`shell ${drawer || !channelId ? "drawer-open" : ""}`}>
+    <div className={`shell ${drawer || nothingOpen ? "drawer-open" : ""}`}>
       <Sidebar />
       <main className="main">
         {!online && (

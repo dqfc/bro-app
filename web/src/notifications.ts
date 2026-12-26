@@ -1,7 +1,7 @@
 import type { Message } from "../../shared/protocol";
 import { api } from "./api";
 import { isAndroidApp, isDesktop, isMobileApp } from "./platform";
-import { channelMembers, findChannel, get, selectChannel, useStore } from "./store";
+import { channelMembers, findChannel, get, selectChannel, toast, useStore } from "./store";
 import { playMessage } from "./sounds";
 
 export const pushSupported = () =>
@@ -69,7 +69,7 @@ async function show(title: string, body: string, channelId: string) {
   }
   // With push on, the service worker shows it instead.
   if (webPushOn || !("Notification" in window) || Notification.permission !== "granted") return;
-  const shown = new Notification(title, { body, tag: channelId, icon: "/icon-192.png" });
+  const shown = new Notification(title, { body, tag: channelId || undefined, icon: "/icon-192.png" });
   shown.onclick = () => {
     window.focus();
     selectChannel(channelId);
@@ -90,6 +90,15 @@ export function onIncoming(m: Message) {
   const from = m.webhook?.name ?? s.users[m.authorId]?.displayName ?? "Someone";
   const body = m.content.slice(0, 180) || (m.attachments.length ? "Sent a file" : "Sent a message");
   void show(ch.type === "dm" ? from : `${from} in #${ch.name}`, body, ch.id);
+}
+
+export function onFriend(userId: string, what: string) {
+  const s = get();
+  if (s.myStatus === "dnd") return;
+  const name = s.users[userId]?.displayName ?? "Someone";
+  playMessage();
+  if (document.hasFocus()) toast(`${name} ${what.charAt(0).toLowerCase()}${what.slice(1)}`);
+  else void show(name, what, "");
 }
 
 export function onRing(channelId: string, fromUserId: string) {

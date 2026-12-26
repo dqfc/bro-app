@@ -26,6 +26,9 @@
     "active": true,
     "category": "SocialNetworking",
     "shortDescription": "Chat, calls and screen sharing",
+    "longDescription": "Bro app is chat, voice and video calls, and screen sharing for a small group.",
+    "publisher": "dqfc",
+    "homepage": "https://github.com/dqfc/bro-app",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -48,7 +51,9 @@
         "bundleMediaFramework": true
       },
       "deb": {
+        "section": "net",
         "depends": [
+          "libc6 (>= 2.35)",
           "gstreamer1.0-plugins-good",
           "gstreamer1.0-plugins-bad",
           "gstreamer1.0-pipewire"

@@ -10,6 +10,7 @@ import {
   type Channel,
   type ClientOp,
   type Embed,
+  type Friend,
   type Invite,
   type Message,
   type PresenceStatus,
@@ -264,6 +265,12 @@ export class Hub extends DurableObject<Env> {
       case "DELETE webhooks":
       case "PATCH webhooks":
         return this.manageWebhook(c);
+      case "GET friends":
+        return json(this.friendsOf(c.user.id));
+      case "POST friends":
+        return this.addFriend(c);
+      case "DELETE friends":
+        return this.removeFriend(c);
       case "POST dms":
         return this.openDm(c);
       case "POST invites":
@@ -1011,6 +1018,66 @@ export class Hub extends DurableObject<Env> {
         return this.pushMessage(ch, msg.id);
     }
     throw new HttpError(404, "Not found");
+  }
+
+  private friendsOf(userId: string): Friend[] {
+    return this.all<{ from_id: string; to_id: string; accepted: number }>(
+      "SELECT from_id, to_id, accepted FROM friends WHERE from_id = ?1 OR to_id = ?1 ORDER BY created_at",
+      userId,
+    ).map((r) => {
+      const sent = r.from_id === userId;
+      return { userId: sent ? r.to_id : r.from_id, state: r.accepted ? "friend" : sent ? "outgoing" : "incoming" };
+    });
+  }
+
+  /** Sends a request, or accepts the one they already sent you. */
+  private addFriend(c: Ctx): Response {
+    const me = c.user;
+    this.limit(`friend:${me.id}`, 30, 15 * 60_000);
+    const name = typeof c.body.username === "string" ? c.body.username.trim().replace(/^@/, "").toLowerCase() : "";
+    const user = this.one<UserRow>(
+      "SELECT * FROM users WHERE (id = ? OR username = ?) AND disabled = 0",
+      typeof c.body.userId === "string" ? c.body.userId : "",
+      name,
+    );
+    if (!user) throw new HttpError(404, name ? `Nobody here has the username ${name.slice(0, 24)}` : "Enter a username");
+    if (user.id === me.id) throw new HttpError(400, "That's your own username");
+    if (user.is_bot) throw new HttpError(400, "Bots can't be friends. Send it a message instead.");
+
+    const current = this.friendsOf(me.id).find((f) => f.userId === user.id)?.state;
+    if (current === "friend") throw new HttpError(409, `You're already friends with ${user.display_name}`);
+    if (current === "outgoing") throw new HttpError(409, `You've already sent ${user.display_name} a request`);
+
+    const accepting = current === "incoming";
+    if (accepting) this.run("UPDATE friends SET accepted = 1 WHERE from_id = ? AND to_id = ?", user.id, me.id);
+    else this.run("INSERT INTO friends VALUES (?, ?, 0, ?)", me.id, user.id, Date.now());
+
+    const mine: Friend = { userId: user.id, state: accepting ? "friend" : "outgoing" };
+    this.broadcast([me.id], { t: "friend_update", d: mine });
+    this.broadcast([user.id], { t: "friend_update", d: { userId: me.id, state: accepting ? "friend" : "incoming" } });
+    this.notify([user.id], {
+      title: me.display_name,
+      body: accepting ? "Accepted your friend request" : "Sent you a friend request",
+      channelId: "",
+      tag: `friend-${me.id}`,
+    });
+    return json(mine);
+  }
+
+  /** Unfriends someone, declines their request, or takes yours back. */
+  private removeFriend(c: Ctx): Response {
+    const other = c.p[1] ?? "";
+    const me = c.user.id;
+    const gone = this.one(
+      "DELETE FROM friends WHERE (from_id = ?1 AND to_id = ?2) OR (from_id = ?2 AND to_id = ?1) RETURNING 1 AS x",
+      me,
+      other,
+    );
+    if (gone) {
+      this.broadcast([me], { t: "friend_remove", d: { userId: other } });
+      this.broadcast([other], { t: "friend_remove", d: { userId: me } });
+    }
+    return json({ ok: true });
   }
 
   private openDm(c: Ctx): Response {
@@ -1893,6 +1960,7 @@ export class Hub extends DurableObject<Env> {
         users: this.all<UserRow>("SELECT * FROM users ORDER BY created_at").map(toUser),
         servers,
         dms: dmRows.map((ch) => this.toChannel(ch)),
+        friends: this.friendsOf(user.id),
         reads: [...dmRows, ...serverRows].map((ch) => this.readState(user.id, ch)),
         presence,
         voice: conns.filter(({ conn: x }) => x.voice && visible.has(x.voice.channelId)).map(({ conn: x }) => toVoice(x)),

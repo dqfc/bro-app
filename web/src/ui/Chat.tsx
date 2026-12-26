@@ -9,19 +9,21 @@ import { useVoice, voice } from "../voice";
 import { isWatching } from "../notifications";
 import { CallView } from "./Call";
 import { Composer } from "./Composer";
+import { Friends } from "./Friends";
 import { IconButton } from "./kit";
 import { MessageRow, PendingRow } from "./MessageRow";
 
 export function Chat() {
   const channelId = useStore((s) => s.channelId);
   const channel = useStore((s) => findChannel(channelId, s));
-  const hasServers = useStore((s) => s.servers.length > 0);
+  const inDms = useStore((s) => s.serverId === null);
   if (!channel) {
+    if (inDms) return <Friends />;
     return (
       <div className="empty">
         <MessageCircle />
-        <h2>{hasServers ? "Pick a conversation" : "No servers yet"}</h2>
-        <p>{hasServers ? "Choose a channel or a person on the left." : "Create one, or join with an invite, using the plus button."}</p>
+        <h2>Pick a conversation</h2>
+        <p>Choose a channel or a person on the left.</p>
       </div>
     );
   }

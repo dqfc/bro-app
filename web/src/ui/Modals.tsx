@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import type { Channel, Invite, Server, User } from "../../../shared/protocol";
 import { api } from "../api";
 import { apiBase } from "../platform";
-import { openDm } from "../socket";
+import { addFriend, openDm, removeFriend } from "../socket";
 import { canManage, findChannel, openModal, selectChannel, selectServer, setPrefs, useStore, type Modal } from "../store";
 import { inviteCode } from "./Auth";
 import { Avatar, Button, copy, Dialog, ErrorText, Field, STATUS_LABEL, useAction } from "./kit";
@@ -291,6 +291,7 @@ function Profile({ user }: { user: User }) {
   const volume = useStore((s) => s.prefs.volumes[user.id] ?? 1);
   const servers = useStore((s) => s.servers);
   const owner = useStore((s) => (user.botOwnerId ? s.users[user.botOwnerId] : undefined));
+  const friend = useStore((s) => s.friends.find((f) => f.userId === user.id)?.state);
   const { busy, error, run } = useAction();
   const shared = servers.filter((s) => s.members.some((m) => m.userId === user.id));
   const mine = user.id === me?.id;
@@ -341,6 +342,14 @@ function Profile({ user }: { user: User }) {
             Add to {s.name}
           </Button>
         ))}
+        {!mine && !user.isBot && (!user.disabled || friend) && (
+          <Button
+            busy={busy}
+            onClick={() => run(() => (friend && friend !== "incoming" ? removeFriend(user.id) : addFriend({ userId: user.id })))}
+          >
+            {friend === "friend" ? "Remove friend" : friend === "outgoing" ? "Cancel request" : friend === "incoming" ? "Accept request" : "Add friend"}
+          </Button>
+        )}
         {mine ? (
           <Button look="primary" onClick={() => openModal({ kind: "settings", tab: "Profile" })}>
             Edit profile

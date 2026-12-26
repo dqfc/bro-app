@@ -391,6 +391,39 @@ describe("webhooks", () => {
   });
 });
 
+describe("friends", () => {
+  it("sends, accepts and removes, and tells both people", async () => {
+    const add = (body: object, token: string) => call("POST", "friends", body, token);
+    const [olive, samId] = [id(ownerWs), id(samWs)];
+    expect((await add({ username: "nobody" }, owner)).status).toBe(404);
+    expect((await add({}, owner)).status).toBe(404);
+    expect((await add({ username: "olive" }, owner)).status).toBe(400);
+
+    expect((await add({ username: " @Sam " }, owner)).data).toEqual({ userId: samId, state: "outgoing" });
+    await samWs.next("friend_update", (e) => e.d.userId === olive && e.d.state === "incoming");
+    expect((await add({ username: "sam" }, owner)).status).toBe(409);
+    expect((await call("GET", "friends", undefined, sam)).data).toEqual([{ userId: olive, state: "incoming" }]);
+
+    expect((await add({ userId: olive }, sam)).data).toEqual({ userId: olive, state: "friend" });
+    await ownerWs.next("friend_update", (e) => e.d.userId === samId && e.d.state === "friend");
+    expect((await add({ username: "olive" }, sam)).status).toBe(409);
+    const again = await new Client(owner).open();
+    expect(again.ready.friends).toEqual([{ userId: samId, state: "friend" }]);
+    again.close();
+
+    expect((await call("DELETE", `friends/${samId}`, undefined, owner)).status).toBe(200);
+    await samWs.next("friend_remove", (e) => e.d.userId === olive);
+    expect((await call("GET", "friends", undefined, sam)).data).toEqual([]);
+  });
+
+  it("doesn't include bots", async () => {
+    const { bot, token } = (await call("POST", "bots", { username: "pal_bot" }, owner)).data;
+    expect((await call("POST", "friends", { userId: bot.id }, owner)).status).toBe(400);
+    expect((await call("POST", "friends", { username: "olive" }, token)).status).toBe(403);
+    await call("DELETE", `bots/${bot.id}`, undefined, owner);
+  });
+});
+
 describe("removing people", () => {
   it("cuts off access straight away", async () => {
     await call("PATCH", `servers/${server.id}/members/${id(samWs)}`, { role: "member" }, owner);

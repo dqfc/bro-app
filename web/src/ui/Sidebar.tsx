@@ -11,6 +11,7 @@ import {
   Plus,
   Settings,
   UserPlus,
+  Users,
   Video,
   Volume2,
 } from "lucide-react";
@@ -24,9 +25,11 @@ import {
   channelTitle,
   dmName,
   findChannel,
+  friendRequests,
   isUnread,
   mentionsIn,
   myRole,
+  openFriends,
   openModal,
   selectChannel,
   selectServer,
@@ -65,7 +68,7 @@ function Rail() {
         onClick={() => selectServer(null)}
       >
         <MessageCircle />
-        <Badge n={state.dms.reduce((n, c) => n + mentionsIn(c, state), 0)} />
+        <Badge n={state.dms.reduce((n, c) => n + mentionsIn(c, state), friendRequests(state))} />
       </button>
       <hr />
       {state.servers.map((s) => {
@@ -241,6 +244,16 @@ function DmPane() {
         </IconButton>
       </div>
       <div className="side-scroll">
+        <button
+          type="button"
+          className={`dm friends-btn ${state.channelId ? "" : "on"}`}
+          aria-current={state.channelId ? undefined : "page"}
+          onClick={openFriends}
+        >
+          <Users />
+          <span className="dm-text">Friends</span>
+          <Badge n={friendRequests(state)} />
+        </button>
         {!state.dms.length && (
           <button type="button" className="nudge" onClick={() => openModal({ kind: "new-dm" })}>
             <MessageCircle />

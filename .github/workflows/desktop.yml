@@ -3,7 +3,7 @@ name: Desktop
 on:
   push:
     branches: ["**"]
-    paths: ["desktop/**", "scripts/native-dist.mjs", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/native-dist.mjs", "scripts/check-deb.sh", ".github/workflows/desktop.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -34,7 +34,7 @@ jobs:
             runner: macos-latest
             args: --target universal-apple-darwin --bundles app,dmg
           - name: Linux
-            runner: ubuntu-24.04
+            runner: ubuntu-22.04 # the oldest system it supports, along with Debian 12
             args: --bundles appimage,deb
     defaults:
       run:
@@ -102,3 +102,35 @@ jobs:
           name: BroApp-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
+
+  # Installs the package on each system it's meant for, and opens the app.
+  linux-package:
+    name: Package on ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: BroApp-Linux
+          path: out
+      - run: |
+          docker run --rm --shm-size=1g -v "$PWD:/work" -w /work "$IMAGE" sh scripts/check-deb.sh out/BroApp-Linux.deb
+        env:
+          IMAGE: ${{ matrix.image }}
+      - name: Name the screenshot
+        if: always()
+        run: echo "SHOT=$(echo "$IMAGE" | tr -d ':.')" >> "$GITHUB_ENV"
+        env:
+          IMAGE: ${{ matrix.image }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check-${{ env.SHOT }}
+          path: check.png
+          retention-days: 5

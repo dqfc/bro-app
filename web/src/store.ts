@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   Attachment,
   Channel,
+  Friend,
   Message,
   PresenceStatus,
   ReadState,
@@ -77,6 +78,7 @@ export interface State {
   users: Record<string, User>;
   servers: Server[];
   dms: Channel[];
+  friends: Friend[];
   reads: Record<string, ReadState>;
   presence: Record<string, PresenceStatus>;
   myStatus: PresenceStatus;
@@ -87,6 +89,8 @@ export interface State {
   emailEnabled: boolean;
 
   serverId: string | null; // null means direct messages
+  /** The Friends page was left open, so come back to it. */
+  onFriends: boolean;
   channelId: string | null;
   /** Remembers where you were in each server. */
   lastChannel: Record<string, string>;
@@ -117,6 +121,7 @@ export const useStore = create<State>()(() => ({
   users: {},
   servers: [],
   dms: [],
+  friends: [],
   reads: {},
   presence: {},
   myStatus: load<PresenceStatus>("status", "online"),
@@ -126,6 +131,7 @@ export const useStore = create<State>()(() => ({
   email: null,
   emailEnabled: false,
   serverId: load<string | null>("serverId", null),
+  onFriends: load("onFriends", false),
   channelId: load<string | null>("channelId", null),
   lastChannel: load("lastChannel", {}),
   jumpTo: null,
@@ -173,6 +179,7 @@ export function applyReady(d: ReadyPayload) {
     users,
     servers: d.servers,
     dms: d.dms,
+    friends: d.friends,
     reads: Object.fromEntries(d.reads.map((r) => [r.channelId, r])),
     presence: d.presence,
     voice: d.voice,
@@ -185,7 +192,8 @@ export function applyReady(d: ReadyPayload) {
     typing: {},
   });
   // Drop back somewhere sensible if the last place is gone.
-  const { channelId, serverId } = get();
+  const { channelId, serverId, onFriends } = get();
+  if (onFriends) return;
   if (channelId && findChannel(channelId)) return;
   if (serverId && d.servers.some((s) => s.id === serverId)) selectServer(serverId);
   else if (d.servers[0]) selectServer(d.servers[0].id);
@@ -200,12 +208,29 @@ export function selectChannel(channelId: string, jumpTo: number | null = null) {
   save("lastChannel", lastChannel);
   save("channelId", channelId);
   save("serverId", serverId);
-  set({ serverId, channelId, lastChannel, jumpTo, drawer: false, sidePanel: jumpTo ? get().sidePanel : null });
+  save("onFriends", null);
+  set({ serverId, channelId, lastChannel, onFriends: false, jumpTo, drawer: false, sidePanel: jumpTo ? get().sidePanel : null });
+}
+
+/** Leaves the open conversation for the list of friends. */
+export function openFriends() {
+  const lastChannel = { ...get().lastChannel };
+  delete lastChannel.dms;
+  save("lastChannel", lastChannel);
+  save("channelId", null);
+  save("serverId", null);
+  save("onFriends", true);
+  set({ serverId: null, channelId: null, lastChannel, onFriends: true, jumpTo: null, drawer: false, sidePanel: null });
 }
 
 export function selectServer(serverId: string | null) {
   const { servers, dms, lastChannel } = get();
   const remembered = lastChannel[serverId ?? "dms"];
+  if (!serverId && !dms.some((c) => c.id === remembered)) {
+    const { drawer } = get();
+    openFriends();
+    return set({ drawer });
+  }
   const channels = serverId ? (servers.find((s) => s.id === serverId)?.channels ?? []) : dms;
   const next =
     channels.find((c) => c.id === remembered) ?? channels.find((c) => c.type !== "voice") ?? channels[0];
@@ -217,7 +242,8 @@ export function selectServer(serverId: string | null) {
   } else {
     save("serverId", serverId);
     save("channelId", null);
-    set({ serverId, channelId: null });
+    save("onFriends", null);
+    set({ serverId, channelId: null, onFriends: false });
   }
 }
 
@@ -265,5 +291,8 @@ export const canManage = (serverId: string | null, s: State = get()) => {
 
 export const isUnread = (ch: Channel, s: State = get()) => ch.lastMessageId > (s.reads[ch.id]?.lastReadId ?? 0);
 export const mentionsIn = (ch: Channel, s: State = get()) => (isUnread(ch, s) ? (s.reads[ch.id]?.mentionCount ?? 0) : 0);
+export const friendRequests = (s: State = get()) =>
+  s.friends.filter((f) => f.state === "incoming" && !s.users[f.userId]?.disabled).length;
 export const totalMentions = (s: State = get()) =>
+  friendRequests(s) +
   [...s.dms, ...s.servers.flatMap((x) => x.channels)].reduce((n, ch) => n + mentionsIn(ch, s), 0);

@@ -165,12 +165,19 @@ export interface Invite {
   uses: number;
 }
 
+export interface Friend {
+  userId: string;
+  /** incoming: they asked you. outgoing: you asked them. */
+  state: "friend" | "incoming" | "outgoing";
+}
+
 export interface ReadyPayload {
   connId: string;
   me: User;
   users: User[];
   servers: Server[];
   dms: Channel[];
+  friends: Friend[];
   reads: ReadState[];
   presence: Record<string, PresenceStatus>;
   voice: VoiceState[];
@@ -219,6 +226,8 @@ export type ServerEvent =
   | { t: "server_upsert"; d: Server }
   | { t: "server_remove"; d: { id: string } }
   | { t: "dm_upsert"; d: Channel }
+  | { t: "friend_update"; d: Friend }
+  | { t: "friend_remove"; d: { userId: string } }
   | { t: "read"; d: ReadState }
   | { t: "voice_state"; d: VoiceState }
   | { t: "voice_leave"; d: { connId: string; userId: string; channelId: string } }
