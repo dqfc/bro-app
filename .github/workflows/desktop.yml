@@ -3,7 +3,7 @@ name: Desktop
 on:
   push:
     branches: ["**"]
-    paths: ["desktop/**", "scripts/native-dist.mjs", "scripts/check-deb.sh", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/native-dist.mjs", "scripts/check-deb.sh", "scripts/check-appimage.sh", ".github/workflows/desktop.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -154,6 +154,12 @@ jobs:
             fi
           done
           exit $failed
+      - name: Open the AppImage
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
+          sudo apt-get install -yq --no-install-recommends xvfb xauth dbus imagemagick x11-apps x11-utils
+          mkdir -p checks
+          sh scripts/check-appimage.sh out/BroApp-Linux.AppImage checks
       - uses: actions/upload-artifact@v7
         if: runner.os == 'Linux' && !cancelled()
         with:
