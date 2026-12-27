@@ -645,6 +645,25 @@ describe("forwarding", () => {
   });
 });
 
+describe("link previews", () => {
+  it("adds cards to a message after it's sent, and keeps up with edits", async () => {
+    const page = "http://127.0.0.1:8798/a-page";
+    const picture = "http://127.0.0.1:8798/a-picture";
+    const card = { url: page, site: "127.0.0.1", title: "A page", description: "About it" };
+    const sent = (await call("POST", `channels/${general.id}/messages`, { content: `look ${page}` }, sam)).data as Message;
+    expect(sent.previews).toEqual([]);
+    const got = await samWs.next("message_update", (e) => e.d.id === sent.id);
+    expect(got.d).toMatchObject({ previews: [card], embeds: [], editedAt: null });
+    const path = `channels/${general.id}/messages/${sent.id}`;
+    // The same link keeps its card.
+    expect((await call("PATCH", path, { content: `look at ${page}` }, sam)).data.previews).toEqual([card]);
+    expect((await call("PATCH", path, { content: picture }, sam)).data.previews).toEqual([]);
+    const after = await samWs.next("message_update", (e) => e.d.id === sent.id && e.d.previews.length > 0 && e.d.content === picture);
+    expect(after.d.previews).toEqual([{ url: picture, imageUrl: picture }]);
+    expect((await call("PATCH", path, { content: "never mind" }, sam)).data.previews).toEqual([]);
+  });
+});
+
 describe("groups", () => {
   it("lets anyone in a group change its name and picture", async () => {
     const kim = (await call("POST", "auth/login", { username: "kim", password: "password123" })).data.token;

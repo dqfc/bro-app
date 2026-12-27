@@ -259,7 +259,7 @@ struct MessageRow: View {
                     if message.editedAt != nil { Text("edited").font(.bro(.caption2)).foregroundStyle(Color.soft) }
                     ForEach(invites(in: message.content), id: \.self) { InviteCard(code: $0) }
                     ForEach(message.attachments) { AttachmentView(attachment: $0, message: message) }
-                    ForEach(Array(message.embeds.enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed) }
+                    ForEach(Array((message.embeds + (message.previews ?? []).filter { !$0.isPicture }).enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed) }
                     if !message.reactions.isEmpty { reactions }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -668,6 +668,7 @@ private struct EmbedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let site = embed.site { Text(site).font(.bro(.caption1)).foregroundStyle(Color.soft) }
             if let title = embed.title {
                 if let url = embed.url.flatMap({ URL(string: $0) }) {
                     Link(title, destination: url).font(.bro(.headline))
@@ -683,9 +684,17 @@ private struct EmbedCard: View {
                 }
             }
             if let image = embed.imageUrl.flatMap({ URL(string: $0) }) {
-                RemoteImage(url: image, fill: false) { _ in Color.field.frame(height: 120) }
-                    .frame(maxWidth: .infinity, maxHeight: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                if let width = embed.imageWidth, let height = embed.imageHeight, width > 0, height > 0 {
+                    // Taking up the right space from the start keeps the chat from jumping.
+                    RemoteImage(url: image, fill: false) { _ in Color.field }
+                        .aspectRatio(max(width / height, 0.2), contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .frame(maxHeight: 260)
+                } else {
+                    RemoteImage(url: image, fill: false) { _ in Color.field.frame(height: 120) }
+                        .frame(maxWidth: .infinity, maxHeight: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
             }
             if let footer = embed.footer { Text(footer).font(.bro(.caption1)).foregroundStyle(Color.soft) }
         }

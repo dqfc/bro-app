@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -288,6 +290,7 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
                 for (code in remember(m.content) { invitesIn(m.content) }) InviteCard(code)
                 m.attachments.forEach { AttachmentView(it, m) }
                 m.embeds.forEach { EmbedCard(it) }
+                m.previews.forEach { if (!it.isPicture) EmbedCard(it) }
                 if (m.reactions.isNotEmpty()) Reactions(m)
             }
         }
@@ -569,10 +572,16 @@ private fun VideoPlayer(a: Attachment) {
 }
 
 @Composable
-private fun EmbedCard(e: Embed) = Row(Modifier.widthIn(max = 340.dp).height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp)).background(C.field.copy(alpha = 0.6f))) {
+private fun EmbedCard(e: Embed) {
     val color = e.color?.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { Color(0xFF000000 or it.drop(1).toLong(16)) } ?: C.go
-    Box(Modifier.width(4.dp).fillMaxHeight().background(color))
-    Column(Modifier.padding(12.dp), Arrangement.spacedBy(6.dp)) {
+    // The bar is drawn rather than laid out, since pictures can't say how tall they'll be.
+    Column(
+        Modifier.widthIn(max = 340.dp).clip(RoundedCornerShape(8.dp)).background(C.field.copy(alpha = 0.6f))
+            .drawBehind { drawRect(color, size = Size(4.dp.toPx(), size.height)) }
+            .padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
+        Arrangement.spacedBy(6.dp),
+    ) {
+        if (e.site != null) Soft(e.site, size = 12)
         if (e.title != null) {
             Text(
                 buildAnnotatedString {
@@ -587,7 +596,10 @@ private fun EmbedCard(e: Embed) = Row(Modifier.widthIn(max = 340.dp).height(Intr
             MarkdownText(f.value, 15)
         }
         if (e.imageUrl != null) {
-            RemoteImage(e.imageUrl, null, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(8.dp)), fill = false) {}
+            val shape = if ((e.imageWidth ?: 0f) > 0 && (e.imageHeight ?: 0f) > 0) e.imageWidth!! / e.imageHeight!! else null
+            // Taking up the right space from the start keeps the chat from jumping.
+            val space = if (shape != null) Modifier.heightIn(max = 260.dp).aspectRatio(shape.coerceIn(0.2f, 8f)) else Modifier.fillMaxWidth().height(180.dp)
+            RemoteImage(e.imageUrl, null, space.clip(RoundedCornerShape(8.dp)), fill = false) {}
         }
         if (e.footer != null) Soft(e.footer, size = 12)
     }

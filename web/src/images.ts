@@ -1,5 +1,6 @@
-import type { Attachment } from "../../shared/protocol";
-import { ownFile, trimUrl } from "./links";
+import type { Attachment, Embed } from "../../shared/protocol";
+import { trimUrl, withoutHidden } from "../../shared/links";
+import { ownFile } from "./links";
 import { apiBase } from "./platform";
 
 const TYPES: Record<string, string> = {
@@ -25,10 +26,8 @@ export interface LinkedImage extends Attachment {
 /** The pictures a message links to, once each. */
 export function imagesIn(text: string, base = apiBase()): LinkedImage[] {
   if (!text.includes("://")) return [];
-  // Links inside code and spoilers are left alone.
-  const visible = text.replace(/```[\s\S]*?```|`[^`\n]+`|\|\|[\s\S]+?\|\|/g, " ");
   const found = new Map<string, LinkedImage>();
-  for (const [match] of visible.matchAll(/https?:\/\/[^\s<>()\]]+/gi)) {
+  for (const [match] of withoutHidden(text).matchAll(/https?:\/\/[^\s<>()\]]+/gi)) {
     const link = trimUrl(match);
     const own = ownFile(link, base);
     if (!own && !link.toLowerCase().startsWith("https://")) continue;
@@ -51,6 +50,12 @@ export function imagesIn(text: string, base = apiBase()): LinkedImage[] {
   }
   return [...found.values()].slice(0, 5);
 }
+
+/** A link that turned out to be a picture, though it doesn't look like one. */
+export const isPicture = (e: Embed) => !!e.url && e.url === e.imageUrl && !e.title && !e.description && !e.fields && !e.footer;
+
+export const picturesFrom = (previews: Embed[]) =>
+  previews.filter(isPicture).map((e) => ({ link: e.url, id: e.url, name: "Picture", type: "image/webp", size: 0, width: null, height: null, url: e.url, thumbUrl: null }) as LinkedImage);
 
 /** What to call a message that's only a link to a picture. */
 export function onlyImage(text: string, base = apiBase()): string | null {

@@ -71,9 +71,16 @@ data class Embed(
     val url: String? = null,
     val color: String? = null,
     val imageUrl: String? = null,
+    val imageWidth: Float? = null,
+    val imageHeight: Float? = null,
+    /** The website it's about, on previews of links. */
+    val site: String? = null,
     val footer: String? = null,
     val fields: List<EmbedField>? = null,
-)
+) {
+    /** A link that turned out to be a picture, though it doesn't look like one. */
+    val isPicture get() = url != null && url == imageUrl && title == null && description == null && fields == null && footer == null
+}
 
 @Serializable
 data class Webhook(val id: String, val channelId: String, val name: String, val avatarUrl: String? = null, val path: String)
@@ -172,6 +179,8 @@ data class Message(
     val mentions: List<String> = emptyList(),
     val mentionsEveryone: Boolean = false,
     val embeds: List<Embed> = emptyList(),
+    /** Cards about the links in it, which come a moment later. */
+    val previews: List<Embed> = emptyList(),
     val webhook: WebhookAuthor? = null,
     val nonce: String? = null,
     /** Set when this is something that happened, such as "join" or "pin". */

@@ -34,6 +34,7 @@ import {
 } from "../../shared/protocol";
 import { withEmoji } from "./emoji";
 import { parseCommands, parseEmbeds, webImage, webLink } from "./embeds";
+import { linksIn, preview } from "./previews";
 import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
 import { hasEmail, sendLinkEmail } from "./smtp";
@@ -99,6 +100,7 @@ interface MessageRow extends Row {
   created_at: number;
   edited_at: number | null;
   embeds: string | null;
+  previews: string | null;
   webhook_name: string | null;
   webhook_avatar: string | null;
   system: Message["system"];
@@ -1475,6 +1477,7 @@ export class Hub extends DurableObject<Env> {
         mentions: this.all<{ user_id: string }>("SELECT user_id FROM mentions WHERE message_id = ?", m.id).map((r) => r.user_id),
         mentionsEveryone: !!m.mentions_everyone,
         embeds: m.embeds ? (JSON.parse(m.embeds) as Embed[]) : [],
+        previews: m.previews ? (JSON.parse(m.previews) as Embed[]) : [],
         webhook: m.webhook_name === null ? null : { name: m.webhook_name, avatarUrl: m.webhook_avatar },
         system: m.system,
         forwarded: m.forward_name === null ? null : { authorId: m.forward_author, name: m.forward_name },
@@ -1499,6 +1502,41 @@ export class Hub extends DurableObject<Env> {
     );
     this.run("DELETE FROM messages_fts WHERE rowid = ?", msg.id);
     if (content) this.run("INSERT INTO messages_fts (rowid, content) VALUES (?, ?)", msg.id, content);
+    if (nextEmbeds || linksIn(content).join() !== linksIn(msg.content).join()) {
+      this.run("UPDATE messages SET previews = NULL WHERE id = ?", msg.id);
+      this.ctx.waitUntil(this.addPreviews(msg.id));
+    }
+  }
+
+  /** What links led to lately, so posting one again doesn't ask again. */
+  private readonly previews = new Map<string, { at: number; card: Promise<Embed | null> }>();
+
+  private previewOf(link: string): Promise<Embed | null> {
+    const known = this.previews.get(link);
+    if (known && known.at > Date.now() - 15 * 60_000) return known.card;
+    const card = preview(link, undefined, this.env.IMAGE_HOST_ORIGIN && new URL(this.env.IMAGE_HOST_ORIGIN).host);
+    this.previews.delete(link);
+    this.previews.set(link, { at: Date.now(), card });
+    if (this.previews.size > 200) this.previews.delete(this.previews.keys().next().value!);
+    return card;
+  }
+
+  /** Looks at a message's links once it's been sent, and adds a card for each that has something to show. */
+  private async addPreviews(id: number) {
+    const read = () => this.one<MessageRow>("SELECT * FROM messages WHERE id = ?", id);
+    const before = read();
+    // Bots and webhooks that bring their own cards don't need more.
+    if (!before || before.embeds || before.system) return;
+    const origin = this.getMeta("origin");
+    const links = linksIn(before.content).filter((l) => !l.startsWith(`${origin}/`) && l !== origin && !KLIPY_PAGE.test(l));
+    if (!links.length) return;
+    const cards = (await Promise.all(links.map((l) => this.previewOf(l)))).filter((card) => card !== null);
+    const now = read();
+    // It may have been changed or deleted in the meantime.
+    if (!cards.length || !now || now.content !== before.content || now.embeds) return;
+    this.run("UPDATE messages SET previews = ? WHERE id = ?", JSON.stringify(cards), id);
+    const ch = this.one<ChannelRow>("SELECT * FROM channels WHERE id = ?", now.channel_id);
+    if (ch) this.pushMessage(ch, id);
   }
 
   private pushMessage(ch: ChannelRow, id: number): Response {
@@ -1642,6 +1680,7 @@ export class Hub extends DurableObject<Env> {
     const message = this.loadMessage(id);
     if (m.nonce) message.nonce = m.nonce;
     this.broadcast(audience, { t: "message_create", d: message });
+    this.ctx.waitUntil(this.addPreviews(id));
 
     const files = m.fileIds.length;
     this.notify(ch.type === "dm" ? audience.filter((x) => x !== m.authorId) : [...mentioned], (to) => ({
@@ -2573,6 +2612,8 @@ function optionalInt(value: unknown, min: number, max: number): number | null {
 
 /** Mentions inside code don't count. */
 /** A message that's nothing but a link to a picture. */
+/** The apps look these up themselves. */
+const KLIPY_PAGE = /^https?:\/\/(www\.)?klipy\.com\/(gifs|stickers)\//i;
 const IMAGE_LINK = /^https?:\/\/([^\s<>()\]]+\.(png|jpe?g|gif|webp|avif|bmp)|(www\.)?klipy\.com\/(gifs|stickers)\/[\w-]+)([?#]\S*)?$/i;
 const stripCode = (s: string) => s.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ");
 

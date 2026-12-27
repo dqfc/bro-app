@@ -129,4 +129,6 @@ export const MIGRATIONS: string[][] = [
       (SELECT user_id FROM dm_members WHERE channel_id = channels.id ORDER BY rowid LIMIT 1)
     ) WHERE is_group = 1`,
   ],
+  // Cards about the links in a message, apart from any a bot put there itself.
+  [`ALTER TABLE messages ADD COLUMN previews TEXT`],
 ];

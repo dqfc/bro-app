@@ -56,6 +56,11 @@ export interface Embed {
   /** Hex, such as "#ffcf33". */
   color?: string;
   imageUrl?: string;
+  /** The picture's size, if it's known. */
+  imageWidth?: number;
+  imageHeight?: number;
+  /** The website it's about, on previews of links. */
+  site?: string;
   footer?: string;
   fields?: { name: string; value: string; inline?: boolean }[];
 }
@@ -153,6 +158,8 @@ export interface Message {
   mentions: string[];
   mentionsEveryone: boolean;
   embeds: Embed[];
+  /** Cards about the links in it, which come a moment later. */
+  previews: Embed[];
   /** Set when a webhook posted this. authorId is then the webhook's id. */
   webhook: { name: string; avatarUrl: string | null } | null;
   /** Set when Bro app posted this about authorId. "join" means they joined the server. */

@@ -188,7 +188,9 @@ struct MessageText: View {
     @State private var broken: Set<String> = []
 
     var body: some View {
-        let shown = images(in: text).filter { !broken.contains($0.link) }
+        let pictures = (message?.previews ?? []).filter(\.isPicture).compactMap(\.url)
+        let shown = (images(in: text) + pictures.map { LinkedImage(link: $0, url: $0, name: "Picture", type: "image/webp") })
+            .filter { !broken.contains($0.link) }
         let alone = shown.count == 1 && shown[0].link == text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty && !alone { MarkdownText(text: text, held: held) }
         ForEach(shown) { image in

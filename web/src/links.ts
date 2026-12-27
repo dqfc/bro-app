@@ -1,11 +1,6 @@
 import { apiBase } from "./platform";
 
-export function trimUrl(url: string): string {
-  // Leave trailing punctuation outside the link, but keep balanced brackets.
-  let out = url.replace(/[.,!?;:'"]+$/, "");
-  while (out.endsWith(")") && out.split("(").length < out.split(")").length) out = out.slice(0, -1).replace(/[.,!?;:'"]+$/, "");
-  return out;
-}
+export { trimUrl } from "../../shared/links";
 
 /** A link to a file on this Bro app. */
 export function ownFile(href: string, base = apiBase()): { path: string; name: string } | null {

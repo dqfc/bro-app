@@ -74,6 +74,11 @@ function fakeS3(): Server {
     const { pathname: key, searchParams: query } = new URL(req.url!, "http://x");
     if (key === "/_mail") return void res.end(JSON.stringify(inbox));
     if (key === "/_keys") return void res.end(JSON.stringify([...objects.keys()]));
+    if (key === "/a-page") {
+      const page = '<head><meta property="og:title" content="A page"><meta property="og:description" content="About it"></head>';
+      return void res.writeHead(200, { "content-type": "text/html" }).end(page);
+    }
+    if (key === "/a-picture") return void res.writeHead(200, { "content-type": "image/png" }).end("x");
     if (key === "/api/1/upload") return fakeImageHost(req, res);
     if (key.startsWith("/hosted/")) return void res.end(hosted.get(key));
     const signed = req.headers.authorization?.startsWith("AWS4-HMAC-SHA256") || query.has("X-Amz-Signature");

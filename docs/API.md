@@ -87,6 +87,12 @@ An embed is a card inside a message. Bots and webhooks can send them, and people
 
 Each embed needs a title, description, image or fields.
 
+### Link previews
+
+Bro app makes cards of its own for the links in a message, from what each page says about itself. They're in the message's `previews`, which look like embeds and can also have the website's name in `site`, and the picture's `imageWidth` and `imageHeight`. A link that leads straight to a picture gets one with only `url` and `imageUrl`.
+
+Previews arrive a moment after the message, in a `message_update`. Links inside code and spoilers don't get one, and neither do messages with embeds.
+
 ## Bots
 
 A bot is an account that your program controls.
@@ -226,6 +232,7 @@ The server runs on a free plan with 100,000 requests a day for everyone, so list
   "mentions": [],
   "mentionsEveryone": false,
   "embeds": [],
+  "previews": [],
   "webhook": null,
   "system": null,
   "forwarded": null
@@ -313,7 +320,7 @@ Each one looks like `{"t": "message_create", "d": {…}}`.
 |---|---|---|
 | `ready` | You've identified | `me`, `users`, `servers`, `dms`, `emojis`, `presence`, `voice`, `fileTicket` |
 | `message_create` | A message was sent, including the bot's own | A [message](#messages) |
-| `message_update` | One was edited, pinned or reacted to | The whole message |
+| `message_update` | One was edited, pinned or reacted to, or got a link preview | The whole message |
 | `message_delete` | One was deleted | `id`, `channelId` |
 | `typing` | Someone is typing | `channelId`, `userId` |
 | `presence` | Someone's status changed | `userId`, `status`: `online`, `idle`, `dnd`, `bro` or `offline`. You get `online` in place of `bro` unless you identify with `"bro": true`. |

@@ -65,8 +65,15 @@ struct Embed: Codable, Hashable {
     var url: String?
     var color: String?
     var imageUrl: String?
+    var imageWidth: Double?
+    var imageHeight: Double?
+    /** The website it's about, on previews of links. */
+    var site: String?
     var footer: String?
     var fields: [EmbedField]?
+
+    /** A link that turned out to be a picture, though it doesn't look like one. */
+    var isPicture: Bool { url != nil && url == imageUrl && title == nil && description == nil && fields == nil && footer == nil }
 }
 
 struct Webhook: Codable, Identifiable, Hashable {
@@ -178,6 +185,8 @@ struct Message: Codable, Identifiable, Hashable {
     var mentions: [String]
     var mentionsEveryone: Bool
     var embeds: [Embed]
+    /** Cards about the links in it, which come a moment later. */
+    var previews: [Embed]?
     var webhook: WebhookAuthor?
     /** Set when Bro app posted this about the author, such as "join". */
     var system: String?

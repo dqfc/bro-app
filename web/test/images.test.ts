@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import type { Embed } from "../../shared/protocol";
 import type { LinkedImage } from "../src/images";
 
 const BASE = "https://bro.example";
 let imagesIn: (text: string, base?: string) => LinkedImage[];
 let onlyImage: (text: string, base?: string) => string | null;
+let picturesFrom: (previews: Embed[]) => LinkedImage[];
 const links = (text: string) => imagesIn(text, BASE).map((i) => i.link);
 
 beforeAll(async () => {
@@ -11,7 +13,7 @@ beforeAll(async () => {
   vi.stubGlobal("window", globalThis);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {} }));
   vi.stubGlobal("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
-  ({ imagesIn, onlyImage } = await import("../src/images"));
+  ({ imagesIn, onlyImage, picturesFrom } = await import("../src/images"));
 });
 
 describe("pictures from links", () => {
@@ -31,6 +33,11 @@ describe("pictures from links", () => {
 
   it("finds KLIPY pages", () => {
     expect(imagesIn("https://klipy.com/gifs/hello-hi-662 https://klipy.com/developers", BASE)).toMatchObject([{ klipy: { kind: "gifs", slug: "hello-hi-662" } }]);
+  });
+
+  it("shows links that turned out to be pictures", () => {
+    const url = "https://a.example/photo?id=1";
+    expect(picturesFrom([{ url, imageUrl: url }, { url, title: "A page", imageUrl: url }, { imageUrl: url }])).toMatchObject([{ link: url, url }]);
   });
 
   it("names messages that are only a picture", () => {

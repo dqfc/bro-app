@@ -148,7 +148,10 @@ fun FavoriteButton(gif: FavoriteGif, modifier: Modifier = Modifier) {
 @Composable
 fun MessageText(text: String, m: Message? = null, held: (() -> Unit)? = null) {
     val broken = remember { mutableStateListOf<String>() }
-    val shown = remember(text) { imagesIn(text) }.filter { it.link !in broken }
+    val previews = m?.previews.orEmpty()
+    val shown = remember(text, previews) {
+        imagesIn(text) + previews.filter { it.isPicture }.map { LinkedImage(it.url!!, it.url, "Picture", "image/webp") }
+    }.filter { it.link !in broken }
     val alone = shown.size == 1 && shown[0].link == text.trim()
     if (text.isNotEmpty() && !alone) MarkdownText(text, held = held)
     for (image in shown) LinkedPicture(image, m) { broken += image.link }

@@ -3,7 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
 import { isKlipy, lookUp, toKeep, type GifMedia } from "../gifs";
-import { imagesIn, sizes, type LinkedImage } from "../images";
+import { imagesIn, isPicture, picturesFrom, sizes, type LinkedImage } from "../images";
 import { invitesIn } from "../invites";
 import { Markdown, inline, Link, plain } from "../markdown";
 import { formatBytes, mediaUrl } from "../media";
@@ -73,7 +73,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   const canEdit = mine && !m.system && !m.forwarded;
   const forward = () => openModal({ kind: "forward", message: m });
   const path = `channels/${m.channelId}/messages/${m.id}`;
-  const linked = useLinkedImages(m.system ? "" : m.content);
+  const linked = useLinkedImages(m.system ? "" : m.content, m.previews);
   const canPin = !m.system && (manage || !channel.serverId);
 
   const react = (emoji: string) => {
@@ -163,7 +163,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
           <InviteCard key={code} code={code} />
         ))}
         <Attachments items={m.attachments} />
-        {m.embeds.map((e, i) => (
+        {[...m.embeds, ...m.previews.filter((e) => !isPicture(e))].map((e, i) => (
           <EmbedCard key={i} embed={e} />
         ))}
         {m.reactions.length > 0 && (
@@ -330,9 +330,9 @@ function Attachments({ items }: { items: Attachment[] }) {
 }
 
 /** Pictures a message links to. If that's all it says, the link itself is hidden. */
-function useLinkedImages(text: string) {
+function useLinkedImages(text: string, previews?: Embed[]) {
   const [broken, setBroken] = useState<string[]>([]);
-  const images = useMemo(() => imagesIn(text), [text]).filter((i) => !broken.includes(i.link));
+  const images = useMemo(() => [...imagesIn(text), ...picturesFrom(previews ?? [])], [text, previews]).filter((i) => !broken.includes(i.link));
   return {
     alone: images.length === 1 && text.trim() === images[0]!.link,
     view: images.length > 0 && (
@@ -432,8 +432,10 @@ function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
 }
 
 function EmbedCard({ embed: e }: { embed: Embed }) {
+  const [broken, setBroken] = useState(false);
   return (
     <div className="embed" style={e.color ? ({ "--bar": e.color } as React.CSSProperties) : undefined}>
+      {e.site && <small>{e.site}</small>}
       {e.title && <strong className="embed-title">{e.url ? <Link href={e.url}>{e.title}</Link> : e.title}</strong>}
       {e.description && <Markdown text={e.description} />}
       {e.fields && (
@@ -446,7 +448,9 @@ function EmbedCard({ embed: e }: { embed: Embed }) {
           ))}
         </dl>
       )}
-      {e.imageUrl && <img src={e.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" />}
+      {e.imageUrl && !broken && (
+        <img src={e.imageUrl} width={e.imageWidth} height={e.imageHeight} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+      )}
       {e.footer && <small>{e.footer}</small>}
     </div>
   );
