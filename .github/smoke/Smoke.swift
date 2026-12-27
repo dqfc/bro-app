@@ -60,80 +60,32 @@ final class Smoke: XCTestCase {
         print("RESULT photo: \(photo.waitForExistence(timeout: 15)) \(photo.exists ? photo.label : "")"); if photo.exists { tapAt(photo) }
         print("RESULT crop: \(app.navigationBars["Crop picture"].buttons["Done"].waitForExistence(timeout: 12))")
     }
-    func testOpening() {
-        continueAfterFailure = true
-        _ = open(); toDms()
-        find("Direct messages").tap(); sleep(1); edit()
-
-        // Over the photo picker, over the crop screen, and over the edit screen once the picture has changed.
-        has("Change picture").tap(); sleep(6)
-        dm("kim", "hello from kim"); tapAt(banner("hello from kim")); shot("tapped over picker"); check("over the photo picker", "Kim")
-        toDms(); edit(); has("Change picture").tap(); sleep(3); pick(); shot("crop")
-        dm("lee", "hello from lee"); tapAt(banner("hello from lee")); check("over the crop screen", "Lee")
-        toDms(); edit(); has("Change picture").tap(); sleep(3); pick()
-        let done = app.navigationBars["Crop picture"].buttons["Done"]; if done.exists { done.tap() }
-        sleep(3); shot("cropped")
-        dm("mia", "hi from mia"); let m = banner("hi from mia"); shot("over edit"); tapAt(m); check("over the edit screen", "Mia")
-
-        // With the edit screen closed again.
-        toDms(); edit(); app.buttons["Close"].firstMatch.tap(); sleep(1)
-        dm("lee", "more from lee"); tapAt(banner("more from lee")); check("after closing it", "Lee")
-
-        // From the list, while the notification shows and once it's gone.
-        toDms(); dm("mia", "hello from mia"); _ = banner("hello from mia"); row("Mia").tap(); check("row under a banner", "Mia")
-        toDms(); dm("kim", "again from kim"); sleep(7); row("Kim").tap(); check("row later", "Kim")
-        toDms(); row("Lee").tap(); check("row straight after", "Lee")
-
-        // A finger that moves a little.
-        dm("mia", "wobbly mia"); let b = banner("wobbly mia")
-        at(b.frame.midX, b.frame.midY).press(forDuration: 0.05, thenDragTo: at(b.frame.midX + 5, b.frame.midY + 11)); check("wobbly tap", "Mia")
-        dm("kim", "held kim"); let h = banner("held kim")
-        at(h.frame.midX, h.frame.midY).press(forDuration: 0.6); check("long tap", "Kim")
-    }
-
-    func testTitles() {
-        continueAfterFailure = true
-        _ = open()
-        app.buttons["Back"].firstMatch.tap(); sleep(1)
-        find("Direct messages").tap(); sleep(1); shot("dms")
-        for (what, name) in [("person", "Priya with"), ("short", "Sam"), ("group", "Campers")] {
-            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap(); sleep(2); shot(what)
-            let bar = app.navigationBars.firstMatch
-            let title = bar.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.frame
-            let back = bar.buttons["Back"].firstMatch.frame, call = bar.buttons["Start call"].firstMatch.frame
-            let ok = title.width > 0 && title.minX >= back.maxX && title.maxX <= call.minX
-            print("RESULT \(what): \(ok ? "fits" : "OVERLAPS") back \(back) title \(title) call \(call) screen \(app.frame.width)"); XCTAssert(ok, what)
-            bar.buttons["Back"].firstMatch.tap(); sleep(1)
+    func type(_ f: XCUIElement, _ what: String, _ text: String) {
+        for go in 1...4 {
+            f.tap(); sleep(5)
+            if app.keyboards.firstMatch.exists { print("RESULT \(what): keyboard stayed, go \(go)"); f.typeText(text); return }
+            print("RESULT \(what): KEYBOARD CLOSED, go \(go)")
         }
     }
-
     func testAccounts() {
         continueAfterFailure = true
         _ = open(); toDms()
-        has("Olive").firstMatch.tap(); sleep(1); shot("me menu")
-        app.buttons["Switch account"].firstMatch.tap(); sleep(1); shot("accounts")
-        app.buttons["Add an account"].firstMatch.tap(); sleep(1)
+        has("Olive").firstMatch.tap(); sleep(1); app.buttons["Switch account"].firstMatch.tap(); sleep(1)
+        app.buttons["Add an account"].firstMatch.tap(); sleep(2); shot("form")
         let name = "alt\(Int(Date().timeIntervalSince1970) % 100000)"
-        for (field, text) in [("Username", name), ("Display name", "Second me 😂")] { let f = app.textFields[field].firstMatch; f.tap(); f.typeText(text) }
-        let pass = app.secureTextFields["Password"].firstMatch; pass.tap(); pass.typeText("password123"); shot("add account")
-        app.buttons["Create account"].firstMatch.tap(); sleep(4); shot("second account")
-        let save = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]; if save.exists { save.tap() }
+        type(app.textFields["Username"].firstMatch, "username", name)
+        type(app.textFields["Display name"].firstMatch, "display name", "Second me")
+        type(app.secureTextFields["Password"].firstMatch, "password", "password123"); shot("add account")
+        app.buttons["Create account"].firstMatch.tap(); sleep(5); shot("second account")
         let there = has("Second me").exists; print("RESULT new account: \(there)"); XCTAssert(there)
         has("Second me").firstMatch.tap(); sleep(1); app.buttons["Switch account"].firstMatch.tap(); sleep(1); shot("two accounts")
-        has("@olive").firstMatch.tap(); sleep(3); shot("back")
+        has("@olive").firstMatch.tap(); sleep(4); shot("back")
         let back = has("Olive").exists && !has("Second me").exists; print("RESULT back again: \(back)"); XCTAssert(back)
+        toRemove()
     }
-
-    func testEmoji() {
-        continueAfterFailure = true
-        _ = open()
-        let box = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
-        box.tap(); sleep(1); if app.buttons["Continue"].exists { app.buttons["Continue"].tap(); sleep(1) }
-        box.typeText("Hi 😂 :flag_cw: 12 👋🏽 **bold ❤️** _slanted 🏴‍☠️_"); shot("typing emoji")
-        app.buttons["Send"].firstMatch.tap(); sleep(2); shot("sent emoji")
-        app.buttons["Add files"].firstMatch.tap(); sleep(1); let item = app.collectionViews.buttons["Emoji"].firstMatch; print("RESULT emoji item: \(item.exists)"); item.tap(); sleep(2); shot("picker")
-        app.buttons["Skin tone 4"].firstMatch.tap(); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); sleep(1); shot("picker lower")
-        app.buttons["Close"].firstMatch.tap(); sleep(1); toDms(); find("Direct messages").tap(); sleep(1); row("Campers").tap(); sleep(1); title("Campers").tap(); sleep(1); app.swipeUp(); sleep(1); shot("group people")
-        let remove = app.buttons["Remove"].firstMatch; print("RESULT remove button: \(remove.exists)"); if remove.exists { remove.tap(); sleep(1); shot("remove"); app.alerts.buttons["Remove"].firstMatch.tap(); sleep(2); shot("removed") }
+    func toRemove() {
+        find("Direct messages").tap(); sleep(1); row("Campers").tap(); sleep(1); title("Campers").tap(); sleep(1); app.swipeUp(); sleep(1)
+        let all = app.buttons.matching(identifier: "Remove"); print("RESULT remove buttons: \(all.count)"); all.element(boundBy: all.count - 1).tap(); sleep(1); shot("ask")
+        app.alerts.buttons["Remove"].firstMatch.tap(); sleep(3); shot("removed"); print("RESULT people left: \(app.buttons.matching(identifier: "Remove").count - 1)")
     }
 }

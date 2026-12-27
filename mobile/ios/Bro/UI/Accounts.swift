@@ -3,6 +3,7 @@ import SwiftUI
 /** Everyone signed in on this phone, to switch between. */
 struct AccountsView: View {
     @State private var store = Store.shared
+    @State private var height = PresentationDetent.medium
 
     var body: some View {
         List {
@@ -23,13 +24,13 @@ struct AccountsView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                NavigationLink { AddAccount() } label: { Label("Add an account", systemImage: "plus") }
+                NavigationLink { AddAccount().onAppear { height = .large } } label: { Label("Add an account", systemImage: "plus") }
             } footer: {
                 Text("You stay logged in to all of these on this phone. Notifications come from the one you're using.")
             }
         }
         .titled("Switch account")
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $height)
     }
 }
 
@@ -56,9 +57,9 @@ private struct AddAccount: View {
                     Text("Log in").tag(false)
                 }
                 .pickerStyle(.segmented)
-                LabeledInput(label: "Username", text: $username, content: .username, plain: true)
-                if create { LabeledInput(label: "Display name", text: $displayName, hint: "What everyone sees. You can change it later.", content: .nickname) }
-                LabeledInput(label: "Password", text: $password, hint: create ? "At least 8 characters" : nil, secure: true, content: .password)
+                LabeledInput(label: "Username", text: $username, content: create ? nil : .username, plain: true)
+                if create { LabeledInput(label: "Display name", text: $displayName, hint: "What everyone sees. You can change it later.") }
+                LabeledInput(label: "Password", text: $password, hint: create ? "At least 8 characters" : nil, secure: true, content: create ? nil : .password)
                 ErrorText(action.error)
                 BigButton(title: create ? "Create account" : "Log in", busy: action.busy, run: submit)
             }
