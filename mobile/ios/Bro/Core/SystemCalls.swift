@@ -22,6 +22,8 @@ final class SystemCalls: NSObject {
     private var current: Call?
     /** Mutes that came from the app, so hearing about them again changes nothing. */
     private var ours: Set<UUID> = []
+    /** Set while iOS has been asked to start a call and hasn't yet. */
+    private var onStarted: (@MainActor (Bool) -> Void)?
     /** Rings with our own screen, if iOS can't. */
     private var ringOurselves: (@MainActor (Bool) -> Void)?
     /** Whether iOS has the call's sound running. */
@@ -101,13 +103,15 @@ final class SystemCalls: NSObject {
         let call = Call(channelId: channelId)
         current = call
         let action = CXStartCallAction(call: call.id, handle: CXHandle(type: .generic, value: name))
-        let taken = await request(action)
+        // Joining is slow enough that iOS would give up on the call, so it goes first.
+        let taken = await request(action, untilStarted: true)
         guard current?.id == call.id else {
             if taken { provider.reportCall(with: call.id, endedAt: nil, reason: .remoteEnded) }
             return false
         }
         guard taken else {
             current = nil
+            provider.reportCall(with: call.id, endedAt: nil, reason: .failed)
             return false
         }
         provider.reportCall(with: call.id, updated: details(name))
@@ -137,19 +141,21 @@ final class SystemCalls: NSObject {
     }
 
     /** iOS answers straight away. If it doesn't, joining shouldn't wait for it. */
-    private func request(_ action: CXAction) async -> Bool {
+    private func request(_ action: CXAction, untilStarted: Bool = false) async -> Bool {
         let once = Once()
+        defer { if untilStarted { onStarted = nil } }
         return await withCheckedContinuation { done in
             let finish: @MainActor (Bool) -> Void = { ok in
                 guard !once.done else { return }
                 once.done = true
                 done.resume(returning: ok)
             }
+            if untilStarted { onStarted = finish }
             controller.request(CXTransaction(action: action)) { error in
                 if let error { print("iOS didn't take the call:", error) }
-                DispatchQueue.main.async { finish(error == nil) }
+                DispatchQueue.main.async { if error != nil || !untilStarted { finish(error == nil) } }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish(false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(false) }
         }
     }
 
@@ -183,6 +189,7 @@ final class SystemCalls: NSObject {
         guard current?.id == action.callUUID else { return action.fail() }
         Voice.shared.prepareForSystem()
         action.fulfill()
+        onStarted?(true)
     }
 
     private func mutedThere(_ action: CXSetMutedCallAction) {
@@ -198,6 +205,7 @@ final class SystemCalls: NSObject {
         current = nil
         soundOn = false
         if wasRinging { ringOurselves?(false) }
+        onStarted?(false)
         if wasInCall { Voice.shared.systemGone() }
     }
 
