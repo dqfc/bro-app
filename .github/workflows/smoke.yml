@@ -45,7 +45,19 @@ jobs:
           xcrun simctl boot "$udid" || true
           xcodebuild build-for-testing -quiet -project Bro.xcodeproj -scheme Bro -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/b"
           wait $a
+      - name: Shrink
+        run: |
+          which ffmpeg || brew install --quiet ffmpeg
+          mkdir -p shots "$RUNNER_TEMP/s"; cd "$RUNNER_TEMP/s"
+          ffmpeg -v error -f lavfi -i testsrc2=s=1920x1080:r=60:d=30 -f lavfi -i sine=440:d=30 -vf format=yuv420p10le -c:v libx265 -x265-params log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc -b:v 6M -preset ultrafast -tag:v hvc1 -c:a aac -ac 2 a.mov
+          ffmpeg -v error -display_rotation 90 -i a.mov -c copy hdr.mov
+          ffmpeg -v error -f lavfi -i testsrc2=s=1280x720:r=30:d=400 -c:v libx264 -preset ultrafast -b:v 1M silent.mp4
+          cp "$GITHUB_WORKSPACE/.github/smoke/shrink.swift" main.swift
+          swiftc -swift-version 5 -o shrink main.swift "$GITHUB_WORKSPACE/mobile/ios/Bro/Core/Shrink.swift" 2>&1 | grep "error" || true; ls -l
+          for f in hdr.mov silent.mp4; do ./shrink $f 2>&1 | sed "s/^/RESULT $f /"; ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate,bit_rate,pix_fmt,color_transfer,duration:stream_side_data=rotation -of compact out-$f.mp4 | sed 's/^/RESULT /'; ffmpeg -v error -y -ss 10 -i out-$f.mp4 -frames:v 1 "$GITHUB_WORKSPACE/shots/shrunk-$f.png"; done
+          ffmpeg -v error -y -ss 10 -i hdr.mov -frames:v 1 "$GITHUB_WORKSPACE/shots/before.png"
       - name: Swipe
+        if: always()
         run: |
           cd mobile/ios; mkdir -p ../../shots
           xcrun simctl bootstatus "$UDID" -b
