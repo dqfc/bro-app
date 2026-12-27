@@ -23,16 +23,17 @@ export const emojiCode = (emoji: string) => code.get(emoji) ?? emoji;
 /** Exact codes come first, then codes and words that start with it, then anything containing it. */
 export function searchEmoji(query: string, limit = 80, tone = savedTone()): string[] {
   const q = query.toLowerCase().trim().replace(/^:|:$/g, "");
-  const ranks: string[][] = [[], [], [], [], []];
+  const ranks: string[][] = [[], [], [], [], [], []];
   for (const [emoji, codes, words, plain] of ALL as [string, string, string, string?][]) {
     const names = codes.split(" ");
     const starts = names.some((n) => n.startsWith(q));
     let rank = -1;
     if (names.includes(q)) rank = 0;
-    else if (plain) rank = starts ? 4 : -1;
-    else if (starts) rank = 1;
-    else if (words.split(" ").some((w) => w.startsWith(q))) rank = 2;
-    else if (words.includes(q) || codes.includes(q)) rank = 3;
+    else if (plain) rank = starts ? 5 : -1;
+    else if (codes.startsWith(q)) rank = 1;
+    else if (starts) rank = 2;
+    else if (words.split(" ").some((w) => w.startsWith(q))) rank = 3;
+    else if (words.includes(q) || codes.includes(q)) rank = 4;
     ranks[rank]?.push(plain ? emoji : (toned.get(emoji + tone) ?? emoji));
   }
   const custom = [...serversHereFirst().flatMap((s) => s.emojis), ...otherEmojis()].filter((e) => e.name.includes(q)).map((e) => `:${e.name}:`);

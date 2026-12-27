@@ -100,7 +100,7 @@ private class Upload {
     var job: Job? = null
 }
 
-private class Suggestion(val insert: String, val label: String, val detail: String, val user: User? = null)
+private class Suggestion(val insert: String, val label: String, val detail: String, val user: User? = null, val emoji: String? = null)
 
 @Composable
 fun Composer(channel: Channel) {
@@ -319,9 +319,9 @@ private fun Suggestions(channel: Channel, field: TextFieldValue, pick: (word: St
         for (s in list) {
             Row(Modifier.fillMaxWidth().clickable { pick(word, s.insert) }.heightIn(min = 44.dp).padding(horizontal = 12.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                 if (s.user != null) Avatar(s.user, 26.dp)
-                if (s.detail.startsWith(":")) EmojiView(s.detail, 20)
+                if (s.emoji != null) EmojiView(s.emoji, 22)
                 Bold(s.label, size = 15)
-                if (!s.detail.startsWith(":")) Soft(s.detail, size = 13, lines = 1)
+                if (s.detail.isNotEmpty()) Soft(s.detail, size = 13, lines = 1)
             }
         }
     }
@@ -338,7 +338,7 @@ private fun suggest(channel: Channel, text: String, word: String): List<Suggesti
         word[0] == '@' -> members.filter { !it.disabled && (it.username.startsWith(typed) || it.displayName.lowercase().startsWith(typed)) }
             .map { Suggestion("@${it.username} ", it.displayName, "@${it.username}", it) } +
             if ("everyone".startsWith(typed) && (channel.serverId == null || Store.canManage(channel.serverId))) listOf(Suggestion("@everyone ", "@everyone", "Notify everybody here")) else emptyList()
-        word[0] == ':' && word.length > 2 -> Emoji.search(typed, 6).map { Suggestion("$it ", it, Emoji.code(it)) }
+        word[0] == ':' && word.length > 2 -> Emoji.search(typed, 6).map { Suggestion("$it ", Emoji.code(it), "", emoji = it) }
         else -> emptyList()
     }.take(8)
 }
@@ -373,15 +373,16 @@ object Emoji {
     fun search(query: String, limit: Int = 60): List<String> {
         val q = query.trim().trim(':').lowercase()
         val tone = Local.load("tone", "")
-        // Exact codes come first, then codes and words that start with it, then anything containing it, then skin tones.
+        // Exact codes come first, then main codes, other codes and words that start with it, then anything containing it, then skin tones.
         val found = groups.flatMap { it.emoji }.mapNotNull { item ->
             val names = item[1].split(" ")
             when {
                 q in names -> 0
-                item.size == 5 -> if (q in item[1]) 4 else null
-                names.any { it.startsWith(q) } -> 1
-                item[2].split(" ").any { it.startsWith(q) } -> 2
-                q in item[1] || q in item[2] -> 3
+                item.size == 5 -> if (q in item[1]) 5 else null
+                item[1].startsWith(q) -> 1
+                names.any { it.startsWith(q) } -> 2
+                item[2].split(" ").any { it.startsWith(q) } -> 3
+                q in item[1] || q in item[2] -> 4
                 else -> null
             }?.let { it to if (item.size == 5) item[0] else inTone(item[0], tone) }
         }.sortedBy { it.first }.map { it.second }

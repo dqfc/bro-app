@@ -27,6 +27,7 @@ struct Composer: View {
         var label: String
         var detail: String
         var user: User?
+        var emoji: String?
         var id: String { insert + detail }
     }
 
@@ -237,7 +238,7 @@ struct Composer: View {
                             text.wrappedValue = String(text.wrappedValue.dropLast(word.count)) + s.insert
                         } label: {
                             HStack(spacing: 10) {
-                                if let user = s.user { Avatar(user: user, size: 26) } else if s.label.hasPrefix(":") { EmojiView(emoji: s.label, size: 22) }
+                                if let user = s.user { Avatar(user: user, size: 26) } else if let emoji = s.emoji { EmojiView(emoji: emoji, size: 22) }
                                 Text(s.label).font(.bro(.body, .semibold)).foregroundStyle(Color.ink)
                                 Text(s.detail).font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1)
                                 Spacer()
@@ -279,7 +280,7 @@ struct Composer: View {
             return (word, Array(list.prefix(8)))
         }
         if word.hasPrefix(":"), word.count > 2 {
-            return (word, Emoji.search(String(word.dropFirst()), limit: 6).map { Suggestion(insert: "\($0) ", label: Emoji.code($0), detail: "") })
+            return (word, Emoji.search(String(word.dropFirst()), limit: 6).map { Suggestion(insert: "\($0) ", label: Emoji.code($0), detail: "", emoji: $0) })
         }
         return ("", [])
     }
@@ -397,21 +398,23 @@ enum Emoji {
     @MainActor static func search(_ query: String, limit: Int = 60) -> [String] {
         let q = query.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ": "))
         let tone = Local.load("tone", "")
-        // Exact codes come first, then codes and words that start with it, then anything containing it, then skin tones.
-        var ranks: [[String]] = [[], [], [], [], []]
+        // Exact codes come first, then main codes, other codes and words that start with it, then anything containing it, then skin tones.
+        var ranks: [[String]] = Array(repeating: [], count: 6)
         for item in groups.flatMap(\.emoji) {
             let names = item[1].split(separator: " ")
             let shown = item.count < 5 ? toned[item[0]]?[tone] ?? item[0] : item[0]
             if names.contains(where: { $0 == q }) {
                 ranks[0].append(shown)
             } else if item.count == 5 {
-                if item[1].contains(q) { ranks[4].append(shown) }
-            } else if names.contains(where: { $0.hasPrefix(q) }) {
+                if item[1].contains(q) { ranks[5].append(shown) }
+            } else if item[1].hasPrefix(q) {
                 ranks[1].append(shown)
-            } else if item[2].split(separator: " ").contains(where: { $0.hasPrefix(q) }) {
+            } else if names.contains(where: { $0.hasPrefix(q) }) {
                 ranks[2].append(shown)
-            } else if item[1].contains(q) || item[2].contains(q) {
+            } else if item[2].split(separator: " ").contains(where: { $0.hasPrefix(q) }) {
                 ranks[3].append(shown)
+            } else if item[1].contains(q) || item[2].contains(q) {
+                ranks[4].append(shown)
             }
         }
         var found: [String] = []
