@@ -600,8 +600,19 @@ a.mention:hover { text-decoration: underline; }
 .top-person:hover { background: var(--hover); }
 .top-person .dot { border-color: var(--bg); }
 .profile .dot { border-color: var(--raised); width: 20px; height: 20px; right: 2px; bottom: 2px; }
-.profile-dialog .friend-tabs { margin: 0 0 -4px -8px; }
-.profile-dialog .friend-tabs button { padding: 0 12px; }
+.profile-dialog .friend-tabs { flex: none; gap: 0; margin: 0; border-bottom: 1px solid var(--line); }
+.profile-dialog .friend-tabs button { flex: 1; justify-content: center; min-height: 42px; margin-bottom: -1px; padding: 0 4px; border-radius: 9px 9px 0 0; border-bottom: 3px solid transparent; }
+.profile-dialog .friend-tabs [aria-selected="true"] { background: none; color: var(--accent-text); border-color: var(--accent-text); }
+.profile-dialog h3 { margin-bottom: 4px; font-size: 14px; }
+.profile-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.profile-actions .btn { min-height: 44px; }
+.profile-actions .whole, .profile-actions .btn:only-child { grid-column: 1 / -1; }
+.mutual-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 9px; font-size: 14.5px; }
+.mutual-line button { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; border-radius: 6px; }
+.mutual-line button:hover { text-decoration: underline; }
+.mutual-faces { display: flex; }
+.mutual-faces .pic { box-shadow: 0 0 0 2px var(--raised); }
+.mutual-faces > * + * { margin-left: -8px; }
 .profile-dialog .person { margin-left: -8px; width: calc(100% + 16px); }
 .profile-dialog .person > .pic { flex: none; width: 36px; height: 36px; font-size: 13px; }
 .profile-dialog .person small { color: var(--soft); }

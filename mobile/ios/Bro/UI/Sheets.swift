@@ -23,7 +23,7 @@ struct SheetContent: View {
         case .join(let code): JoinServer(code: code)
         case .settings: SettingsView()
         case .accounts: AccountsView()
-        case .profile(let id): if let user = store.users[id] { ProfileView(user: user) }
+        case .profile(let id): if let user = store.users[id] { ProfileView(user: user).id(id) }
         case .newDm: NewDm()
         case .addPeople(let id): if let group = store.channel(id) { NewDm(group: group) }
         case .message(let message): MessageOptions(message: message)
@@ -333,28 +333,26 @@ private enum ProfileTab: String, CaseIterable {
 private struct Mutual: View {
     var user: User
     var tab: ProfileTab
+    var friends: [User]?
+    var error: String?
     @State private var store = Store.shared
-    @State private var friends: [String]?
-    @State private var loading = Action()
 
     var body: some View {
         switch tab {
         case .about: EmptyView()
         case .friends:
             Section {
-                if let friends {
-                    let people = friends.compactMap { store.users[$0] }
+                if let people = friends {
                     ForEach(people) { person in
                         Button { store.sheet = .profile(person.id) } label: { PersonRow(user: person, note: "@\(person.username)") {} }
                     }
                     empty(people.isEmpty)
-                } else if let error = loading.error {
+                } else if let error {
                     ErrorText(error)
                 } else {
                     ProgressView()
                 }
             } header: { Text("Mutual friends") }
-            .task(id: user.id) { loading.run { friends = try await Api.call("GET", "friends/\(user.id)/mutual") } }
         case .servers:
             let servers = store.servers.filter { $0.members.contains { $0.userId == user.id } }
             Section("Mutual servers") {
@@ -428,6 +426,8 @@ private struct ProfileView: View {
     @State private var nickname: String
     @State private var naming = Action()
     @State private var tab = ProfileTab.about
+    @State private var mutual: [String]?
+    @State private var loading = Action()
 
     init(user: User) {
         self.user = user
@@ -438,47 +438,51 @@ private struct ProfileView: View {
         let mine = user.id == store.me?.id
         let shared = store.servers.filter { $0.members.contains { $0.userId == user.id } }
         let friend = store.friends.first { $0.userId == user.id }?.state
+        let friends = mutual?.compactMap { store.users[$0] }
         Form {
             Section {
                 ProfileTop(user: user).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack { Text(user.displayName).font(.bro(.title3, .bold)); if user.isBot { Tag("Bot") } }
-                    Text(user.realName.map { "\($0), @\(user.username)" } ?? "@\(user.username)").foregroundStyle(Color.soft)
-                    if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.bro(.subheadline)) }
+                    Text([user.realName, user.username, user.pronouns].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • ")).foregroundStyle(Color.soft)
                     Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.bro(.footnote)).foregroundStyle(Color.soft)
                 }
-                if !mine {
-                    Picker("Profile", selection: $tab) {
-                        ForEach(ProfileTab.allCases.filter { $0 != .friends || !user.isBot }, id: \.self) { Text($0.rawValue) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
+                .listRowSeparator(.hidden)
+                if !mine && (friends?.isEmpty == false || !shared.isEmpty) { mutualLine(friends ?? [], shared.count).listRowSeparator(.hidden) }
+                actions(mine: mine, friend: friend).listRowSeparator(.hidden)
+                if let error = action.error { ErrorText(error).listRowSeparator(.hidden) }
+                if !mine { tabs.listRowInsets(EdgeInsets()).listRowSeparator(.hidden) }
                 if tab == .about {
-                    if !user.bio.isEmpty { EmojiText(user.bio) }
+                    if !user.bio.isEmpty {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Bio").font(.bro(.subheadline, .semibold))
+                            EmojiText(user.bio)
+                        }
+                        .listRowSeparator(.hidden)
+                    }
                     if let owner = user.botOwnerId { Text("Made by \(store.name(owner))").foregroundStyle(Color.soft) }
                 }
             }
-            Mutual(user: user, tab: tab)
+            Mutual(user: user, tab: tab, friends: friends, error: loading.error)
             if tab == .about { about(mine: mine, friend: friend) }
             Section {
-                if let error = action.error { ErrorText(error) }
-                if mine {
-                    Button("Edit profile", systemImage: "pencil") { store.sheet = .settings }
-                } else {
-                    if !user.disabled {
-                        Button("Message", systemImage: "bubble.left") { action.run { try await store.openDm([user.id]) } }
+                if friend == .friend || (friend != nil && user.disabled) {
+                    Button(friend == .friend ? "Remove friend" : "Remove request", systemImage: "person.badge.minus") {
+                        action.run { try await store.removeFriend(user.id) }
                     }
-                    if !user.isBot && (!user.disabled || friend != nil) { friendButton(friend) }
-                    if user.isBot && user.botOwnerId == store.me?.id {
-                        ForEach(store.servers.filter { s in store.canManage(s.id) && !shared.contains { $0.id == s.id } }) { s in
-                            Button("Add to \(s.name)", systemImage: "plus") {
-                                action.run { try await Api.raw("POST", "servers/\(s.id)/bots", ["botId": user.id]) }
-                            }
+                }
+                if user.isBot && user.botOwnerId == store.me?.id {
+                    ForEach(store.servers.filter { s in store.canManage(s.id) && !shared.contains { $0.id == s.id } }) { s in
+                        Button("Add to \(s.name)", systemImage: "plus") {
+                            action.run { try await Api.raw("POST", "servers/\(s.id)/bots", ["botId": user.id]) }
                         }
                     }
                 }
             }
+        }
+        .task(id: user.id) {
+            guard !mine && !user.isBot else { return }
+            loading.run { mutual = try await Api.call("GET", "friends/\(user.id)/mutual") }
         }
         .titled("Profile")
         .presentationDetents([.fraction(0.8), .large])
@@ -530,12 +534,92 @@ private struct ProfileView: View {
         naming.run { try await store.nameFriend(user.id, nickname) }
     }
 
-    private func friendButton(_ state: FriendState?) -> some View {
-        let label = state == .friend ? "Remove friend" : state == .outgoing ? "Cancel request" : state == .incoming ? "Accept request" : "Add friend"
-        let removing = state == .friend || state == .outgoing
-        return Button(label, systemImage: removing ? "person.badge.minus" : "person.badge.plus") {
-            action.run { if removing { try await store.removeFriend(user.id) } else { try await store.addFriend(userId: user.id) } }
+    private func mutualLine(_ friends: [User], _ servers: Int) -> some View {
+        HStack(spacing: 8) {
+            if !friends.isEmpty {
+                Button { tab = .friends } label: {
+                    HStack(spacing: 8) {
+                        HStack(spacing: -8) {
+                            ForEach(friends.prefix(3)) { friend in
+                                Avatar(user: friend, size: 24)
+                                    .padding(2)
+                                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
+                        }
+                        Text("\(friends.count) Mutual Friend\(friends.count == 1 ? "" : "s")")
+                    }
+                }
+            }
+            if !friends.isEmpty && servers > 0 { Text("•").accessibilityHidden(true) }
+            if servers > 0 {
+                Button { tab = .servers } label: { Text("\(servers) Mutual Server\(servers == 1 ? "" : "s")") }
+            }
         }
+        .buttonStyle(.plain)
+        .font(.bro(.subheadline))
+        .foregroundStyle(Color.ink)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+    }
+
+    private func actions(mine: Bool, friend: FriendState?) -> some View {
+        VStack(spacing: 10) {
+            if mine {
+                wide("Edit profile", "pencil") { store.sheet = .settings }
+            } else if !user.disabled {
+                HStack(spacing: 10) {
+                    wide("Message", "bubble.left.fill") { action.run { try await store.openDm([user.id]) } }
+                    wide("Call", "phone.fill") {
+                        action.run {
+                            try await store.openDm([user.id])
+                            if let id = store.channelId { Voice.shared.join(id) }
+                        }
+                    }
+                }
+                if !user.isBot && friend != .friend {
+                    let waiting = friend == .outgoing
+                    wide(waiting ? "Cancel request" : friend == .incoming ? "Accept request" : "Add friend", waiting ? "person.badge.minus" : "person.badge.plus", strong: !waiting) {
+                        action.run { if waiting { try await store.removeFriend(user.id) } else { try await store.addFriend(userId: user.id) } }
+                    }
+                }
+            }
+        }
+        .disabled(action.busy)
+    }
+
+    private func wide(_ title: String, _ icon: String, strong: Bool = false, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Label(title, systemImage: icon)
+                .font(.bro(.body, .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .foregroundStyle(strong ? Color.goInk : Color.ink)
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .background(strong ? Color.go : Color.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            ForEach(ProfileTab.allCases.filter { $0 != .friends || !user.isBot }, id: \.self) { t in
+                Button { tab = t } label: {
+                    Text(t.rawValue)
+                        .font(.bro(.subheadline, .semibold))
+                        .foregroundStyle(t == tab ? Color.accentText : Color.soft)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .overlay(alignment: .bottom) {
+                            if t == tab { Capsule().fill(Color.accentText).frame(height: 3).padding(.horizontal, 10) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .accessibilityAddTraits(t == tab ? .isSelected : [])
+            }
+        }
+        .buttonStyle(.plain)
+        .background(alignment: .bottom) { Color.soft.opacity(0.3).frame(height: 1) }
+        .padding(.horizontal, 12)
     }
 }
 

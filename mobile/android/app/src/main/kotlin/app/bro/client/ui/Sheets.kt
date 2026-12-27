@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -320,40 +322,103 @@ private fun Profile(user: User) {
             Bold(user.displayName, Modifier.weight(1f, fill = false), 21)
             if (user.isBot) Tag("Bot")
         }
-        Soft(if (user.realName != null) "${user.realName}, @${user.username}" else "@${user.username}", size = 15)
-        if (user.pronouns.isNotEmpty()) Text(user.pronouns, fontSize = 15.sp)
+        Soft(listOfNotNull(user.realName, user.username, user.pronouns).filter { it.isNotEmpty() }.joinToString(" • "), size = 15)
         Soft(if (user.disabled) "Account turned off" else Store.status(user.id).label, size = 13)
     }
     var tab by remember(user.id) { mutableStateOf(ProfileTab.About) }
-    if (!mine) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(C.field).padding(4.dp).selectableGroup()) {
-        for (t in ProfileTab.entries) if (t != ProfileTab.Friends || !user.isBot) Box(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (t == tab) C.page else Color.Transparent)
-                .selectable(t == tab, role = androidx.compose.ui.semantics.Role.Tab) { tab = t }.padding(vertical = 9.dp),
-            Alignment.Center,
-        ) { Text(t.name, color = if (t == tab) C.ink else C.soft, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    var mutual by remember(user.id) { mutableStateOf<List<String>?>(null) }
+    val loading = rememberAction()
+    LaunchedEffect(user.id) {
+        if (!mine && !user.isBot) loading.run { mutual = Api.call("GET", "friends/${user.id}/mutual") }
     }
-    if (tab == ProfileTab.About) About(user, mine, friend) else Mutual(user, tab)
+    val friends = mutual?.mapNotNull { Store.users[it] }
+    if (!mine && (!friends.isNullOrEmpty() || shared.isNotEmpty())) MutualLine(friends.orEmpty(), shared.size) { tab = it }
+    ProfileButtons(user, mine, friend, action)
     ErrorText(action.error)
-    ProfileActions(user, mine, friend, shared, action)
+    if (!mine) Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(C.line))
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            for (t in ProfileTab.entries) if (t != ProfileTab.Friends || !user.isBot) Box(
+                Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                    .selectable(t == tab, role = androidx.compose.ui.semantics.Role.Tab) { tab = t },
+                Alignment.Center,
+            ) {
+                Text(t.name, color = if (t == tab) C.accentText else C.soft, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (t == tab) Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 10.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(C.accentText))
+            }
+        }
+    }
+    if (tab == ProfileTab.About) About(user, mine, friend) else Mutual(user, tab, friends, loading.error)
+    ProfileActions(user, friend, shared, action)
+}
+
+/** Who and what you share, which opens the matching tab. */
+@Composable
+private fun MutualLine(friends: List<User>, servers: Int, open: (ProfileTab) -> Unit) = FlowRow(
+    Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp),
+) {
+    if (friends.isNotEmpty()) Row(
+        Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).clickable { open(ProfileTab.Friends) }.padding(vertical = 4.dp),
+        Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            for (f in friends.take(3)) Avatar(f, 24.dp, Modifier.background(C.page, RoundedCornerShape(9.dp)).padding(2.dp))
+        }
+        Text("${friends.size} Mutual Friend${if (friends.size == 1) "" else "s"}", fontSize = 15.sp)
+    }
+    if (friends.isNotEmpty() && servers > 0) Text("•", Modifier.align(Alignment.CenterVertically), fontSize = 15.sp)
+    if (servers > 0) Text(
+        "$servers Mutual Server${if (servers == 1) "" else "s"}",
+        Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(8.dp)).clickable { open(ProfileTab.Servers) }.padding(vertical = 4.dp), fontSize = 15.sp,
+    )
+}
+
+@Composable
+private fun ProfileButtons(user: User, mine: Boolean, friend: FriendState?, action: Action) {
+    if (mine) return Row { WideButton(Ico.Edit, "Edit profile", action) { Store.sheet = Sheet.Settings } }
+    if (user.disabled) return
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            WideButton(Ico.Chat, "Message", action) { action.run { Store.openDm(listOf(user.id)) } }
+            WideButton(Ico.Phone, "Call", action) {
+                action.run {
+                    Store.openDm(listOf(user.id))
+                    Store.channelId?.let { Voice.join(it) }
+                }
+            }
+        }
+        if (!user.isBot && friend != FriendState.Friend) Row {
+            val waiting = friend == FriendState.Outgoing
+            val label = if (waiting) "Cancel request" else if (friend == FriendState.Incoming) "Accept request" else "Add friend"
+            WideButton(if (waiting) Ico.RemovePerson else Ico.AddPerson, label, action, strong = !waiting) {
+                action.run { if (waiting) Store.removeFriend(user.id) else Store.addFriend(user.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.WideButton(icon: ImageVector, text: String, action: Action, strong: Boolean = false, run: () -> Unit) = Row(
+    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(12.dp)).background(if (strong) C.go else C.field)
+        .clickable(enabled = !action.busy, role = androidx.compose.ui.semantics.Role.Button, onClick = run).padding(horizontal = 10.dp),
+    Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+) {
+    val ink = if (strong) C.goInk else C.ink
+    Icon(icon, null, Modifier.size(20.dp), tint = ink)
+    Text(text, color = ink, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 private enum class ProfileTab { About, Friends, Servers, Groups }
 
 /** What you have in common with someone, one kind at a time. */
 @Composable
-private fun Mutual(user: User, tab: ProfileTab) {
-    var friends by remember(user.id) { mutableStateOf<List<String>?>(null) }
-    val loading = rememberAction()
-    LaunchedEffect(user.id, tab) {
-        if (tab == ProfileTab.Friends) loading.run { friends = Api.call("GET", "friends/${user.id}/mutual") }
-    }
+private fun Mutual(user: User, tab: ProfileTab, friends: List<User>?, error: String?) {
     Section("Mutual ${tab.name.lowercase()}") {
         val count = when (tab) {
             ProfileTab.Friends -> {
-                val people = friends?.mapNotNull { Store.users[it] }
-                people?.forEach { person -> PersonRow(person, "@${person.username}", click = { Store.sheet = Sheet.Profile(person.id) }) }
-                ErrorText(loading.error)
-                people?.size
+                friends?.forEach { person -> PersonRow(person, "@${person.username}", click = { Store.sheet = Sheet.Profile(person.id) }) }
+                ErrorText(error)
+                friends?.size
             }
             ProfileTab.Servers -> {
                 val servers = Store.servers.filter { s -> s.members.any { it.userId == user.id } }
@@ -366,7 +431,7 @@ private fun Mutual(user: User, tab: ProfileTab) {
                 groups.size
             }
         }
-        if (count == 0) Soft("No mutual ${tab.name.lowercase()}") else if (count == null && loading.error == null) Soft("Loading")
+        if (count == 0) Soft("No mutual ${tab.name.lowercase()}") else if (count == null && error == null) Soft("Loading")
     }
 }
 
@@ -384,7 +449,10 @@ private fun PlaceRow(id: String, name: String, url: String?, note: String, click
 
 @Composable
 private fun About(user: User, mine: Boolean, friend: FriendState?) {
-    if (user.bio.isNotEmpty()) EmojiText(user.bio)
+    if (user.bio.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Bold("Bio", size = 15)
+        EmojiText(user.bio)
+    }
     user.botOwnerId?.let { Soft("Made by ${Store.name(it)}") }
     if (user.commands.isNotEmpty()) Section("Commands") {
         for (c in user.commands) Column {
@@ -406,31 +474,15 @@ private fun About(user: User, mine: Boolean, friend: FriendState?) {
     }
 }
 
+/** Things you rarely need, below everything else. */
 @Composable
-private fun ProfileActions(user: User, mine: Boolean, friend: FriendState?, shared: List<Server>, action: Action) {
+private fun ProfileActions(user: User, friend: FriendState?, shared: List<Server>, action: Action) {
+    val addTo = if (user.isBot && user.botOwnerId == Store.me?.id) Store.servers.filter { Store.canManage(it.id) && it !in shared } else emptyList()
+    val remove = friend == FriendState.Friend || (friend != null && user.disabled)
+    if (!remove && addTo.isEmpty()) return
     Column {
-        if (mine) {
-            Line(Ico.Edit, "Edit profile") { Store.sheet = Sheet.Settings }
-            return@Column
-        }
-        if (!user.disabled) Line(Ico.Chat, "Message") { action.run { Store.openDm(listOf(user.id)) } }
-        if (!user.isBot && (!user.disabled || friend != null)) {
-            val label = when (friend) {
-                FriendState.Friend -> "Remove friend"
-                FriendState.Outgoing -> "Cancel request"
-                FriendState.Incoming -> "Accept request"
-                null -> "Add friend"
-            }
-            val removing = friend == FriendState.Friend || friend == FriendState.Outgoing
-            Line(if (removing) Ico.RemovePerson else Ico.AddPerson, label) {
-                action.run { if (removing) Store.removeFriend(user.id) else Store.addFriend(user.id) }
-            }
-        }
-        if (user.isBot && user.botOwnerId == Store.me?.id) {
-            for (s in Store.servers.filter { Store.canManage(it.id) && it !in shared }) {
-                Line(Ico.Plus, "Add to ${s.name}") { action.run { Api.raw("POST", "servers/${s.id}/bots", obj("botId" to user.id)) } }
-            }
-        }
+        if (remove) Line(Ico.RemovePerson, if (friend == FriendState.Friend) "Remove friend" else "Remove request") { action.run { Store.removeFriend(user.id) } }
+        for (s in addTo) Line(Ico.Plus, "Add to ${s.name}") { action.run { Api.raw("POST", "servers/${s.id}/bots", obj("botId" to user.id)) } }
     }
 }
 

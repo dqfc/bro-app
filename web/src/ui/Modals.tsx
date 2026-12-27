@@ -1,4 +1,4 @@
-import { Check, Hash, MessageCircle, X } from "lucide-react";
+import { Check, Hash, MessageCircle, Pencil, Phone, UserPlus, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { MAX_NOTE_LENGTH, type Channel, type Invite, type Message, type Server, type User } from "../../../shared/protocol";
 import { api } from "../api";
@@ -8,6 +8,7 @@ import { mediaUrl } from "../media";
 import { apiBase } from "../platform";
 import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
 import { canManage, channelTitle, findChannel, isGroup, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
+import { voice } from "../voice";
 import { Accounts, AddAccount } from "./Accounts";
 import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
@@ -447,20 +448,11 @@ function Note({ userId }: { userId: string }) {
 const PROFILE_TABS = ["About", "Friends", "Servers", "Groups"] as const;
 
 /** What you have in common with someone, one kind at a time. */
-function Mutual({ user, tab }: { user: Person; tab: "Friends" | "Servers" | "Groups" }) {
+function Mutual({ user, tab, friends, error }: { user: Person; tab: "Friends" | "Servers" | "Groups"; friends?: Person[]; error: string | null }) {
   const s = useStore();
-  const [friends, setFriends] = useState<string[] | null>(null);
-  const { error, run } = useAction();
-  useEffect(() => {
-    if (tab === "Friends") void run(async () => setFriends(await api<string[]>("GET", `friends/${user.id}/mutual`)));
-  }, [tab, user.id]);
-
   const rows: { id: string; name: string; note: string; user?: Person; url?: string | null; open: () => void }[] | undefined =
     tab === "Friends"
-      ? friends?.flatMap((id) => {
-          const u = s.users[id];
-          return u ? [{ id, name: u.displayName, note: `@${u.username}`, user: u, open: () => openModal({ kind: "profile", userId: id }) }] : [];
-        })
+      ? friends?.map((u) => ({ id: u.id, name: u.displayName, note: `@${u.username}`, user: u, open: () => openModal({ kind: "profile", userId: u.id }) }))
       : tab === "Servers"
         ? s.servers
             .filter((x) => x.members.some((m) => m.userId === user.id))
@@ -469,7 +461,7 @@ function Mutual({ user, tab }: { user: Person; tab: "Friends" | "Servers" | "Gro
             .filter((d) => isGroup(d) && d.memberIds!.includes(user.id))
             .map((d) => ({ id: d.id, name: channelTitle(d, s), note: `${d.memberIds!.length} people`, url: d.iconUrl, open: () => (close(), selectChannel(d.id)) }));
 
-  if (error) return <ErrorText>{error}</ErrorText>;
+  if (!rows && error) return <ErrorText>{error}</ErrorText>;
   if (!rows) return <p className="muted">Loading</p>;
   if (!rows.length) return <p className="muted">No mutual {tab.toLowerCase()}</p>;
   return (
@@ -490,6 +482,8 @@ function Mutual({ user, tab }: { user: Person; tab: "Friends" | "Servers" | "Gro
   );
 }
 
+const count = (n: number, what: string) => `${n} Mutual ${what}${n === 1 ? "" : "s"}`;
+
 function Profile({ user }: { user: Person }) {
   const [tab, setTab] = useState<(typeof PROFILE_TABS)[number]>("About");
   const me = useStore((s) => s.me);
@@ -501,6 +495,20 @@ function Profile({ user }: { user: Person }) {
   const { busy, error, run } = useAction();
   const shared = servers.filter((s) => s.members.some((m) => m.userId === user.id));
   const mine = user.id === me?.id;
+  const users = useStore((s) => s.users);
+  const [mutual, setMutual] = useState<{ of: string; ids: string[] }>();
+  const loading = useAction();
+  useEffect(() => {
+    if (!mine && !user.isBot) void loading.run(async () => setMutual({ of: user.id, ids: await api<string[]>("GET", `friends/${user.id}/mutual`) }));
+    setTab("About");
+  }, [user.id]);
+  const friends = mutual?.of === user.id ? mutual.ids.flatMap((id) => users[id] ?? []) : undefined;
+  const message = (call: boolean) =>
+    run(async () => {
+      const id = await openDm([user.id]);
+      close();
+      if (call) void voice.join(id);
+    });
   const canAdd = user.isBot && user.botOwnerId === me?.id ? servers.filter((s) => canManage(s.id) && !shared.includes(s)) : [];
   return (
     <Dialog title={user.displayName} onClose={close} className="profile-dialog">
@@ -521,11 +529,58 @@ function Profile({ user }: { user: Person }) {
       <div>
         <h2>{user.displayName}</h2>
         <p className="muted">
-          {user.realName && `${user.realName}, `}@{user.username} {user.isBot && <span className="tag">Bot</span>}
+          {[user.realName, user.username, user.pronouns].filter(Boolean).join(" • ")} {user.isBot && <span className="tag">Bot</span>}
         </p>
-        {user.pronouns && <p>{user.pronouns}</p>}
         <p className="muted">{user.disabled ? "Account turned off" : STATUS_LABEL[status]}</p>
       </div>
+      {!mine && (!!friends?.length || shared.length > 0) && (
+        <p className="mutual-line">
+          {!!friends?.length && (
+            <button type="button" onClick={() => setTab("Friends")}>
+              <span className="mutual-faces">
+                {friends.slice(0, 3).map((f) => (
+                  <Avatar key={f.id} user={f} size={24} />
+                ))}
+              </span>
+              {count(friends.length, "Friend")}
+            </button>
+          )}
+          {!!friends?.length && shared.length > 0 && <span aria-hidden>•</span>}
+          {shared.length > 0 && (
+            <button type="button" onClick={() => setTab("Servers")}>
+              {count(shared.length, "Server")}
+            </button>
+          )}
+        </p>
+      )}
+      <div className="profile-actions">
+        {mine && (
+          <Button look="plain" onClick={() => openModal({ kind: "settings", tab: "Profile" })}>
+            <Pencil /> Edit profile
+          </Button>
+        )}
+        {!mine && !user.disabled && (
+          <>
+            <Button look="plain" busy={busy} onClick={() => message(false)}>
+              <MessageCircle /> Message
+            </Button>
+            <Button look="plain" busy={busy} onClick={() => message(true)}>
+              <Phone /> Call
+            </Button>
+          </>
+        )}
+        {!mine && !user.isBot && !user.disabled && friend !== "friend" && (
+          <Button
+            look={friend === "outgoing" ? "plain" : "primary"}
+            className="whole"
+            busy={busy}
+            onClick={() => run(() => (friend === "outgoing" ? removeFriend(user.id) : addFriend({ userId: user.id })))}
+          >
+            {friend !== "outgoing" && <UserPlus />} {friend === "outgoing" ? "Cancel request" : friend === "incoming" ? "Accept request" : "Add friend"}
+          </Button>
+        )}
+      </div>
+      <ErrorText>{error}</ErrorText>
       {!mine && (
         <div className="friend-tabs" role="tablist" aria-label="Profile">
           {PROFILE_TABS.filter((t) => t !== "Friends" || !user.isBot).map((t) => (
@@ -538,9 +593,12 @@ function Profile({ user }: { user: Person }) {
       {tab === "About" ? (
         <>
           {user.bio && (
-            <p className="bio">
-              <EmojiText text={user.bio} />
-            </p>
+            <div>
+              <h3>Bio</h3>
+              <p className="bio">
+                <EmojiText text={user.bio} />
+              </p>
+            </div>
           )}
           {owner && <p className="muted">Made by {owner.displayName}</p>}
           {user.commands.length > 0 && (
@@ -555,8 +613,8 @@ function Profile({ user }: { user: Person }) {
               ))}
             </div>
           )}
-          {friend === "friend" && <Nickname key={user.id} user={user} />}
-          {!mine && <Note key={user.id} userId={user.id} />}
+          {friend === "friend" && <Nickname key={`name-${user.id}`} user={user} />}
+          {!mine && <Note key={`note-${user.id}`} userId={user.id} />}
           {!mine && !user.isBot && (
             <Field label={`Call volume: ${Math.round(volume * 100)}%`}>
               <input
@@ -571,44 +629,22 @@ function Profile({ user }: { user: Person }) {
           )}
         </>
       ) : (
-        <Mutual user={user} tab={tab} />
+        <Mutual user={user} tab={tab} friends={friends} error={loading.error} />
       )}
-      <ErrorText>{error}</ErrorText>
-      <footer className="dialog-foot">
-        {canAdd.map((s) => (
-          <Button key={s.id} busy={busy} onClick={() => run(() => api("POST", `servers/${s.id}/bots`, { botId: user.id }))}>
-            Add to {s.name}
-          </Button>
-        ))}
-        {!mine && !user.isBot && (!user.disabled || friend) && (
-          <Button
-            busy={busy}
-            onClick={() => run(() => (friend && friend !== "incoming" ? removeFriend(user.id) : addFriend({ userId: user.id })))}
-          >
-            {friend === "friend" ? "Remove friend" : friend === "outgoing" ? "Cancel request" : friend === "incoming" ? "Accept request" : "Add friend"}
-          </Button>
-        )}
-        {mine ? (
-          <Button look="primary" onClick={() => openModal({ kind: "settings", tab: "Profile" })}>
-            Edit profile
-          </Button>
-        ) : (
-          !user.disabled && (
-            <Button
-              look="primary"
-              busy={busy}
-              onClick={() =>
-                run(async () => {
-                  await openDm([user.id]);
-                  close();
-                })
-              }
-            >
-              <MessageCircle /> Message
+      {(canAdd.length > 0 || friend === "friend" || (friend && user.disabled)) && (
+        <footer className="dialog-foot">
+          {canAdd.map((s) => (
+            <Button key={s.id} busy={busy} onClick={() => run(() => api("POST", `servers/${s.id}/bots`, { botId: user.id }))}>
+              Add to {s.name}
             </Button>
-          )
-        )}
-      </footer>
+          ))}
+          {friend && (
+            <Button busy={busy} onClick={() => run(() => removeFriend(user.id))}>
+              {friend === "friend" ? "Remove friend" : "Remove request"}
+            </Button>
+          )}
+        </footer>
+      )}
     </Dialog>
   );
 }
