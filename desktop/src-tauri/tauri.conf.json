@@ -22,6 +22,15 @@
       }
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMwNjk1MkU4QjExOUE1QTkKUldTcHBSbXg2Rkpwd1BIMnVhbVBINWpjLzV1ZTlKdURKM2ovRW9XOEJhc2xMRTV4M3VQS08yWkUK",
+      "endpoints": ["https://github.com/dqfc/bro-app/releases/latest/download/latest.json"],
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "category": "SocialNetworking",

@@ -6,6 +6,7 @@ import { askToNotify } from "../notifications";
 import { apiBase, isDesktop, isTouch } from "../platform";
 import { logout } from "../socket";
 import { canManage, openModal, set, setPrefs, toast, useStore, type Prefs } from "../store";
+import { checkForUpdates, useUpdates } from "../updates";
 import { voice } from "../voice";
 import { keyName } from "./Call";
 import { ImagePicker } from "./ImagePicker";
@@ -14,6 +15,7 @@ import { TabbedDialog } from "./Tabs";
 
 export function Settings({ tab, onClose }: { tab?: string; onClose: () => void }) {
   const owner = useStore((s) => !!s.me?.isAppOwner);
+  const updates = useUpdates((s) => s.able);
   return (
     <TabbedDialog
       title="Settings"
@@ -25,9 +27,32 @@ export function Settings({ tab, onClose }: { tab?: string; onClose: () => void }
         "Voice and video": <VoiceSettings />,
         "Look and sound": <Look />,
         Bots: <Bots />,
+        ...(updates ? { Updates: <Updates close={onClose} /> } : {}),
         ...(owner ? { People: <People />, Storage: <Storage /> } : {}),
       }}
     />
+  );
+}
+
+function Updates({ close }: { close: () => void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <>
+      <p className="muted">Bro app updates itself whenever it opens.</p>
+      <ErrorText>{error}</ErrorText>
+      <Button
+        busy={busy}
+        onClick={() =>
+          void run(async () => {
+            await checkForUpdates();
+            // The prompt is behind this window.
+            if (useUpdates.getState().version) close();
+          })
+        }
+      >
+        Check for updates
+      </Button>
+    </>
   );
 }
 

@@ -30,6 +30,7 @@ To publish the installable apps, open **Actions → Release → Run workflow** a
 | `E2_ENDPOINT`, `E2_REGION`, `E2_BUCKET`, `E2_ACCESS_KEY_ID`, `E2_SECRET_ACCESS_KEY` | Every other file, stored on IDrive e2 |
 | `TURN_KEY_ID`, `TURN_KEY_API_TOKEN` | Cloudflare's call relay, for networks that block direct calls |
 | `SMTP_SERVER`, `SMTP_EMAIL`, `SMTP_PASSWORD` | Password reset emails. `SMTP_SERVER` can include a port, such as `smtp.example.com:587`. |
+| `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Signing updates for the desktop apps. The public half is in `desktop/src-tauri/tauri.conf.json`. |
 | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` | Signing the Android app. The key's alias must be `bro`. |
 
 Optional:

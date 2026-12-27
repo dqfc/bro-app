@@ -84,21 +84,50 @@ jobs:
 
       - name: Build the app
         working-directory: desktop
-        run: npx tauri build --ci ${{ matrix.args }} -- --locked
+        run: |
+          # Signed updates need the key. Test builds can do without it, but a release can't.
+          args=()
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            args=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+          elif [ -n "$VERSION" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is needed to sign updates"
+            exit 1
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+          fi
+          npx tauri build --ci "${args[@]}" ${{ matrix.args }} -- --locked
+        env:
+          VERSION: ${{ inputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: Collect the installers
         run: |
           mkdir out
           bundle=desktop/src-tauri/target/release/bundle
           case "$RUNNER_OS" in
-            Windows) cp "$bundle"/nsis/*-setup.exe out/BroApp-Windows.exe ;;
-            macOS) cp desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg out/BroApp-macOS.dmg ;;
+            Windows)
+              cp "$bundle"/nsis/*-setup.exe out/BroApp-Windows.exe
+              update=("$bundle"/nsis/*-setup.exe) name=BroApp-Windows.exe
+              ;;
+            macOS)
+              bundle=desktop/src-tauri/target/universal-apple-darwin/release/bundle
+              cp "$bundle"/dmg/*.dmg out/BroApp-macOS.dmg
+              update=("$bundle"/macos/*.app.tar.gz) name=BroApp-macOS.app.tar.gz
+              ;;
             Linux)
               cp "$bundle"/appimage/*.AppImage out/BroApp-Linux.AppImage
               cp "$bundle"/deb/*.deb out/BroApp-Linux.deb
+              update=("$bundle"/appimage/*.AppImage) name=BroApp-Linux.AppImage
               ;;
           esac
+          if [ -n "$SIGNED" ]; then
+            [ -e "out/$name" ] || cp "${update[0]}" "out/$name"
+            cp "${update[0]}.sig" "out/$name.sig"
+          fi
           ls -lh out
+        env:
+          SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY && 'yes' }}
 
       - name: Install and open the package on each system it supports
         if: runner.os == 'Linux'

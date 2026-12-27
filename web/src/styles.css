@@ -662,6 +662,9 @@ a.mention:hover { text-decoration: underline; }
 .auth-card .btn { width: 100%; min-height: 44px; }
 .auth-links { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 
+.update { position: fixed; z-index: 45; top: calc(18px + var(--safe-t)); left: 50%; translate: -50%; display: flex; align-items: center; gap: 8px; width: min(480px, calc(100vw - 24px)); padding: 14px; border-radius: 17px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.update p { flex: 1; display: grid; gap: 4px; margin: 0; }
+.update .btn { flex: none; }
 .toasts { position: fixed; z-index: 60; left: 50%; bottom: calc(92px + var(--safe-b)); translate: -50%; pointer-events: none; }
 .toast { width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 11px; background: #f1f2f3; color: #17181a; font-weight: 550; box-shadow: var(--shadow); animation: rise 0.16s ease-out; }
 .toast.bad { background: var(--danger); color: #fff; }

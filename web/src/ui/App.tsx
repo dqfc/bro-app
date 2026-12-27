@@ -12,6 +12,7 @@ import { MemberList, SidePanel } from "./Panels";
 import { Modals } from "./Modals";
 import { Sidebar } from "./Sidebar";
 import { Logo } from "./Logo";
+import { UpdatePrompt } from "./UpdatePrompt";
 
 export function App() {
   const phase = useStore((s) => s.phase);
@@ -71,6 +72,7 @@ export function App() {
       ) : (
         <Auth link={link} onDone={clearLink} />
       )}
+      <UpdatePrompt />
       <Toast />
     </>
   );
