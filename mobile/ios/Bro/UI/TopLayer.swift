@@ -34,7 +34,7 @@ final class TopWindow: UIWindow {
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        areas.values.contains { $0.contains(point) }
+        TopLayer.fills || areas.values.contains { $0.contains(point) }
     }
 }
 
@@ -49,13 +49,15 @@ private struct TakesTouches: ViewModifier {
 }
 
 private struct TopLayer: View {
+    /** An incoming call takes the whole screen, unless you're in another call. */
+    static var fills: Bool { Store.shared.ringing != nil && Voice.shared.channelId == nil && !Voice.shared.joining }
     @State private var store = Store.shared
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Color.clear
             .overlay(alignment: .top) {
-                if store.ringing != nil {
+                if store.ringing != nil && !Self.fills {
                     IncomingCall().modifier(TakesTouches()).transition(.move(edge: .top).combined(with: .opacity))
                 } else if let banner = store.banner {
                     BannerView(banner: banner).modifier(TakesTouches()).id(banner.message.id).transition(.move(edge: .top).combined(with: .opacity))
@@ -75,6 +77,9 @@ private struct TopLayer: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .onTapGesture { store.toast = nil }
                 }
+            }
+            .overlay {
+                if let ring = store.ringing, Self.fills { RingingScreen(ring: ring).transition(.opacity) }
             }
             .font(.bro(.body))
             .tint(.accentText)

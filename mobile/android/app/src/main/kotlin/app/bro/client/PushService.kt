@@ -36,7 +36,11 @@ class PushService : FirebaseMessagingService() {
         val data = message.data
         val title = data["title"] ?: return
         val channelId = data["channelId"].orEmpty()
-        if (data["call"] == "1") Alerts.ring(title, channelId, fromPush = true)
-        else Alerts.show(title, data["body"].orEmpty(), channelId, data["messageId"]?.toLongOrNull())
+        if (data["call"] == "1") onMain {
+            // Already ringing if the live connection was quicker.
+            if (Store.active || Store.ringing?.channelId == channelId || Store.justRang(channelId)) return@onMain
+            if (!Store.prefs.notifications || Store.myStatus == Presence.Dnd) return@onMain
+            Alerts.ring(Store.pushRinging(channelId, title), fromPush = true)
+        } else Alerts.show(title, data["body"].orEmpty(), channelId, data["messageId"]?.toLongOrNull())
     }
 }

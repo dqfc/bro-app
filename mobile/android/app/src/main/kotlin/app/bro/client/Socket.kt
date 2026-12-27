@@ -97,6 +97,11 @@ object Socket {
         if (Session.token != null && socket == null) start()
     }
 
+    /** Connects without counting as being in the app, to follow a call that's ringing. */
+    fun wake() {
+        if (Session.token != null && (socket == null || now() - lastHeard > 35_000)) start()
+    }
+
     /** Android may freeze the app in the background, so check on the way back. */
     fun appChanged(active: Boolean) {
         Store.active = active

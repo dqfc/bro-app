@@ -1,5 +1,6 @@
 package app.bro.client
 
+import android.os.SystemClock
 import android.net.Uri
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -24,7 +25,8 @@ data class Pending(
     val error: String? = null,
 )
 
-data class Ringing(val channelId: String, val fromUserId: String)
+/** Someone calling. A push only brings their name, so who it is comes once the app has connected. */
+data class Ringing(val channelId: String, val fromUserId: String?, val name: String)
 data class Toast(val text: String, val bad: Boolean)
 class Question(val title: String, val text: String, val action: String, val run: suspend () -> Unit)
 
@@ -475,6 +477,8 @@ object Store {
                 val state: VoiceState = event.body()
                 val before = voice.find { it.connId == state.connId }
                 val isNew = before == null
+                // Answered on another device.
+                if (state.userId == me?.id && ringing?.channelId == state.channelId) stopRinging()
                 if (before != null && before.screen != state.screen) Voice.screenHeard(state)
                 voice = if (isNew) voice + state else voice.map { if (it.connId == state.connId) state else it }
                 Voice.peerChanged(state, isNew)
@@ -585,14 +589,37 @@ object Store {
     private fun startRinging(channelId: String, from: String) {
         val ch = channel(channelId) ?: return
         if (from !in members(ch) || myStatus == Presence.Dnd) return
-        val ring = Ringing(channelId, from)
-        ringing = ring
+        val ring = Ringing(channelId, from, name(from))
+        setRinging(ring)
         Sounds.startRinging()
-        if (!active) Alerts.ring(name(from), channelId)
-        later(45_000) { if (ringing === ring) stopRinging() }
+        Alerts.ring(ring)
     }
 
+    private fun setRinging(ring: Ringing) {
+        ringing = ring
+        later(Alerts.RING_MS) { if (ringing === ring) stopRinging() }
+    }
+
+    /** A call that arrived while the app was closed. The notification rings, and connecting tells us when it's over. */
+    fun pushRinging(channelId: String, name: String): Ringing {
+        val ring = Ringing(channelId, null, name)
+        setRinging(ring)
+        Socket.wake()
+        return ring
+    }
+
+    /** Answers, unless they've already hung up. */
+    fun joinRung(channelId: String) {
+        if (voice.any { it.channelId == channelId }) Voice.join(channelId) else say("They've already hung up.")
+    }
+
+    /** The last call that rang, because its push can arrive after it was declined. */
+    private var lastRing: Pair<String, Long>? = null
+
+    fun justRang(channelId: String) = lastRing?.let { it.first == channelId && SystemClock.elapsedRealtime() - it.second < 6000 } == true
+
     fun stopRinging() {
+        ringing?.let { lastRing = it.channelId to SystemClock.elapsedRealtime() }
         ringing = null
         Sounds.stopRinging()
         Alerts.stopRing()

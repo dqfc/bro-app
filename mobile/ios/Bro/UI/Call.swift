@@ -182,6 +182,56 @@ struct VideoView: UIViewRepresentable {
     }
 }
 
+/** Someone's calling. */
+struct RingingScreen: View {
+    var ring: Ringing
+    @State private var store = Store.shared
+
+    var body: some View {
+        let group = store.channel(ring.channelId).flatMap { $0.isGroup ? $0 : nil }
+        VStack(spacing: 0) {
+            Spacer()
+            Avatar(user: store.users[ring.fromUserId], size: 132)
+            Text(store.name(ring.fromUserId))
+                .font(.bro(size: 29, .bold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.top, 22)
+            Text(group.map { "Calling \(store.title($0))" } ?? "Is calling you").font(.bro(.body)).foregroundStyle(Color.soft).lineLimit(2).padding(.top, 6)
+            Spacer()
+            HStack {
+                Spacer()
+                button("Decline", "phone.down.fill", .white, .danger) { store.stopRinging() }
+                Spacer()
+                button("Answer", "phone.fill", .goInk, .go) { store.answer(ring) }
+                Spacer()
+            }
+            .frame(maxWidth: 380)
+        }
+        .foregroundStyle(Color.ink)
+        .padding(28)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.rail.ignoresSafeArea())
+        .accessibilityAddTraits(.isModal)
+        .onAppear {
+            // The keyboard would cover the buttons.
+            for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { scene.windows.forEach { $0.endEditing(true) } }
+        }
+    }
+
+    private func button(_ label: String, _ icon: String, _ ink: Color, _ back: Color, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            VStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 30)).foregroundStyle(ink).frame(width: 76, height: 76).background(back, in: Circle())
+                Text(label).font(.bro(.footnote)).foregroundStyle(Color.soft)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/** The small version, for when you're already in another call. */
 struct IncomingCall: View {
     @State private var store = Store.shared
 
@@ -199,8 +249,7 @@ struct IncomingCall: View {
                 }
                 .accessibilityLabel("Decline")
                 Button {
-                    store.open(ring.channelId)
-                    Voice.shared.join(ring.channelId)
+                    store.answer(ring)
                 } label: {
                     Image(systemName: "phone.fill").foregroundStyle(Color.goInk).frame(width: 50, height: 50).background(Color.go, in: Circle())
                 }

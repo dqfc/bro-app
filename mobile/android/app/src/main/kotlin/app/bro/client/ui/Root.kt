@@ -44,11 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.bro.client.Channel
+import app.bro.client.MainActivity
 import app.bro.client.R
 import app.bro.client.Sheet
 import app.bro.client.Store
@@ -67,6 +69,9 @@ fun Root() = BroTheme {
         val style = SystemBarStyle.auto(SystemColor.TRANSPARENT, SystemColor.TRANSPARENT) { dark }
         activity?.enableEdgeToEdge(style, style)
     }
+    val ring = Store.ringing
+    // In a call already, so this one gets a small card instead.
+    val busy = Voice.channelId != null || Voice.joining
     Box(Modifier.fillMaxSize().background(if (Store.phase == Store.Phase.LoggedOut) C.page else C.rail).safeDrawingPadding()) {
         when (Store.phase) {
             Store.Phase.Ready -> Shell()
@@ -76,10 +81,25 @@ fun Root() = BroTheme {
         SheetHost()
         Store.viewer?.let { key(it.id) { Viewer(it) } }
         BannerBar(Modifier.align(Alignment.TopCenter))
-        IncomingCall(Modifier.align(Alignment.TopCenter))
+        IncomingCall(ring.takeIf { busy }, Modifier.align(Alignment.TopCenter))
         ToastBar(Modifier.align(Alignment.BottomCenter))
     }
-    if (Updates.asking && Voice.channelId == null && Store.ringing == null) UpdateDialog()
+    var last by remember { mutableStateOf(ring) }
+    if (ring != null) last = ring
+    AnimatedVisibility(ring != null && !busy, enter = fadeIn(), exit = fadeOut()) {
+        val focus = LocalFocusManager.current
+        LaunchedEffect(Unit) { focus.clearFocus() }
+        // Going back shouldn't change what's behind it.
+        if (ring != null) BackHandler {}
+        last?.let { shown ->
+            RingingScreen(shown, decline = { Store.stopRinging() }) {
+                Store.stopRinging()
+                MainActivity.answer(shown.channelId)
+                if (Store.phase == Store.Phase.Ready) MainActivity.openWaiting()
+            }
+        }
+    }
+    if (Updates.asking && !busy && ring == null) UpdateDialog()
     Store.question?.let { q ->
         AlertDialog(
             onDismissRequest = { Store.question = null },

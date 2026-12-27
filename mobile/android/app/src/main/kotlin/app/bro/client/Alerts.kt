@@ -1,6 +1,7 @@
 package app.bro.client
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -10,7 +11,9 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.net.toUri
 
 /** Notifications the app shows itself, which works while it's running. */
@@ -18,6 +21,7 @@ object Alerts {
     const val MESSAGES = "messages"
     const val RINGING = "ringing"
     const val CALLS = "calls"
+    const val RING_MS = 45_000L
     private const val RINGING_CLOSED = "ringing_closed"
     private const val MESSAGE_ID = 10
     private const val RING_ID = 11
@@ -95,22 +99,41 @@ object Alerts {
 
     fun clear(channelId: String) = manager.cancel(channelId, MESSAGE_ID)
 
-    fun ring(from: String, channelId: String, fromPush: Boolean = false) {
-        // Already ringing, with the app playing the ringtone.
-        if (!Store.prefs.notifications || (fromPush && Store.ringing?.channelId == channelId)) return
-        manager.notify(
-            RING_ID,
-            NotificationCompat.Builder(App.context, if (fromPush) RINGING_CLOSED else RINGING)
-                .setSmallIcon(R.drawable.ic_call)
-                .setColor(0xFF25D366.toInt())
-                .setContentTitle(from)
-                .setContentText("Is calling you")
-                .setCategory(NotificationCompat.CATEGORY_CALL)
-                .setContentIntent(openIntent(App.context, channelId))
-                .setTimeoutAfter(45_000)
-                .setAutoCancel(true)
-                .build(),
-        )
+    /** Fills the screen while the phone is locked, and drops down from the top while it's in use. */
+    fun ring(ring: Ringing, fromPush: Boolean = false) {
+        if (!Store.prefs.notifications) return
+        val context = App.context
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val open = PendingIntent.getActivity(context, 1, CallActivity.intent(ring), flags)
+        val answer = PendingIntent.getActivity(context, 2, CallActivity.intent(ring, answer = true), flags)
+        val decline = PendingIntent.getBroadcast(context, 3, Intent(context, DeclineReceiver::class.java), flags)
+        val caller = Person.Builder().setName(ring.name.ifEmpty { "Bro app" }).setImportant(true).build()
+        val notification = NotificationCompat.Builder(context, if (fromPush && Store.prefs.sounds) RINGING_CLOSED else RINGING)
+            .setSmallIcon(R.drawable.ic_call)
+            .setColor(0xFF25D366.toInt())
+            .setContentTitle(ring.name)
+            .setContentText("Is calling you")
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, decline, answer))
+            .setContentIntent(open)
+            .setFullScreenIntent(open, true)
+            .setTimeoutAfter(RING_MS)
+            .setOngoing(true)
+            .build()
+        // Keeps ringing until it's answered, declined or over.
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        manager.notify(RING_ID, notification)
+    }
+
+    /** Android 14 and newer can refuse to fill the screen for a call. */
+    val canFillScreen get() = Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
+
+    fun askToFillScreen() {
+        if (Build.VERSION.SDK_INT < 34) return
+        val settings = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, "package:${App.context.packageName}".toUri())
+        runCatching { App.context.startActivity(settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { Store.say("Allow full screen notifications in your phone's settings, under Apps.") }
     }
 
     fun stopRing() = manager.cancel(RING_ID)

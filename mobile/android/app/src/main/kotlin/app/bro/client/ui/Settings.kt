@@ -207,6 +207,7 @@ private fun LookSettings() {
             attempt { asked = if (Alerts.ask()) "This phone can now notify you." else "Notifications are blocked. Allow them in your phone's settings, under Apps." }
         }
         if (asked.isNotEmpty()) Text(asked)
+        if (!Alerts.canFillScreen) SmallButton("Show calls on the lock screen") { Alerts.askToFillScreen() }
     }
     Section("Emoji credits") {
         Column {

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -58,6 +59,7 @@ import app.bro.client.CallAudio
 import app.bro.client.Channel
 import app.bro.client.Ringing
 import app.bro.client.Store
+import app.bro.client.User
 import app.bro.client.Voice
 import app.bro.client.VoiceState
 import app.bro.client.onMain
@@ -272,9 +274,55 @@ private fun VideoView(track: VideoTrack, fill: Boolean, mirror: Boolean) {
     }
 }
 
+private fun caller(ring: Ringing): User? =
+    Store.users[ring.fromUserId ?: Store.voice.find { it.channelId == ring.channelId && it.userId != Store.me?.id }?.userId]
+
 @Composable
-fun IncomingCall(modifier: Modifier) {
-    val ring = Store.ringing
+private fun CallPage(ring: Ringing, note: String, buttons: @Composable () -> Unit) = Column(
+    Modifier.fillMaxSize().background(C.rail).quietClick {}.safeDrawingPadding().padding(28.dp, 40.dp),
+    Arrangement.SpaceBetween, Alignment.CenterHorizontally,
+) {
+    Column(Modifier.weight(1f), Arrangement.Center, Alignment.CenterHorizontally) {
+        val user = caller(ring)
+        if (user != null) Avatar(user, 132.dp) else Picture(ring.channelId, ring.name, null, 132.dp)
+        Text(ring.name, Modifier.padding(top = 22.dp), color = C.ink, fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(note, Modifier.padding(top = 6.dp), color = C.soft, fontSize = 17.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    Row(Modifier.widthIn(max = 380.dp).fillMaxWidth(), Arrangement.SpaceEvenly) { buttons() }
+}
+
+@Composable
+private fun CallButton(icon: ImageVector, label: String, tint: Color, back: Color, run: () -> Unit) =
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        IconButton(icon, label, tint = tint, back = back, size = 74.dp, iconSize = 32.dp, run = run)
+        Text(label, color = C.soft, fontSize = 14.sp)
+    }
+
+/** Someone's calling. */
+@Composable
+fun RingingScreen(ring: Ringing, decline: () -> Unit, answer: () -> Unit) {
+    val group = Store.channel(ring.channelId)?.takeIf { it.isGroup }
+    CallPage(ring, if (group != null) "Calling ${Store.title(group)}" else "Is calling you") {
+        CallButton(Ico.HangUp, "Decline", Color.White, C.danger, decline)
+        CallButton(Ico.Phone, "Answer", C.goInk, C.go, answer)
+    }
+}
+
+/** A call answered over the lock screen, which only shows what's needed for it. */
+@Composable
+fun LockedCall(ring: Ringing, open: () -> Unit, leave: () -> Unit) {
+    val inCall = Voice.channelId == ring.channelId
+    val silent = Voice.muted || Voice.deafened
+    CallPage(ring, if (inCall) "In call" else "Connecting") {
+        if (inCall) CallButton(if (silent) Ico.MicOff else Ico.Mic, if (silent) "Unmute" else "Mute", if (silent) C.goInk else C.ink, if (silent) C.go else C.field) { Voice.toggleMute() }
+        CallButton(Ico.Chat, "Open app", C.ink, C.field, open)
+        CallButton(Ico.HangUp, "Leave call", Color.White, C.danger, leave)
+    }
+}
+
+/** The small version, for when you're already in another call. */
+@Composable
+fun IncomingCall(ring: Ringing?, modifier: Modifier) {
     var last by remember { mutableStateOf<Ringing?>(null) }
     if (ring != null) last = ring
     AnimatedVisibility(ring != null, modifier.padding(10.dp), enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
@@ -284,9 +332,9 @@ fun IncomingCall(modifier: Modifier) {
             Modifier.widthIn(max = 460.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.field).border(1.dp, C.line, RoundedCornerShape(22.dp)).padding(14.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
-            Avatar(Store.users[shown.fromUserId], 48.dp)
+            Avatar(caller(shown), 48.dp)
             Column(Modifier.weight(1f)) {
-                Bold(Store.name(shown.fromUserId))
+                Bold(shown.name)
                 Soft(if ((channel.memberIds?.size ?: 0) > 2) "Calling ${Store.title(channel)}" else "Is calling you", size = 13, lines = 1)
             }
             IconButton(Ico.HangUp, "Decline", tint = Color.White, back = C.danger, size = 50.dp) { Store.stopRinging() }

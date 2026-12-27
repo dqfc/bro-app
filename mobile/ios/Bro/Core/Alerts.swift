@@ -28,6 +28,34 @@ enum Alerts {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
+    static let call = "call", answer = "answer", decline = "decline"
+
+    /** Puts Answer and Decline on notifications about calls. */
+    static func setUp() {
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: call, actions: [
+                UNNotificationAction(identifier: answer, title: "Answer", options: [.foreground]),
+                UNNotificationAction(identifier: decline, title: "Decline", options: [.destructive]),
+            ], intentIdentifiers: []),
+        ])
+    }
+
+    /** Shown whether or not the app is open. */
+    static func ring(from: String, channelId: String) {
+        guard Store.shared.prefs.notifications else { return }
+        let content = UNMutableNotificationContent()
+        content.title = from
+        content.body = "Is calling you"
+        content.categoryIdentifier = call
+        content.userInfo = ["channelId": channelId]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: call, content: content, trigger: nil))
+    }
+
+    static func stopRing() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [call])
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [call])
+    }
+
     static func incoming(_ m: Message) {
         let store = Store.shared
         guard let me = store.me, let ch = store.channel(m.channelId), !store.isWatching(m.channelId) else { return }

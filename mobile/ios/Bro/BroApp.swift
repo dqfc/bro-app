@@ -24,13 +24,31 @@ struct BroApp: App {
 final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        Alerts.setUp()
         UIFont.useTwemoji()
         return true
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let id = response.notification.request.content.userInfo["channelId"] as? String, !id.isEmpty else { return }
-        await MainActor.run { Store.shared.open(id) }
+        let action = response.actionIdentifier
+        await MainActor.run {
+            let store = Store.shared
+            let ring = store.ringing?.channelId == id ? store.ringing : nil
+            if action == Alerts.decline {
+                if ring != nil { store.stopRinging() }
+            } else if action == Alerts.answer, let ring {
+                store.answer(ring)
+            } else if ring == nil {
+                // While it's still ringing, the call already fills the screen.
+                store.open(id)
+            }
+        }
+    }
+
+    /** Messages have a banner of their own while the app is open, so this is only for calls. */
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.content.categoryIdentifier == "call" ? [.banner, .list] : []
     }
 }
 

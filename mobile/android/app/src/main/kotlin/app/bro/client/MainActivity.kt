@@ -44,11 +44,23 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** A conversation to open once everything has loaded. */
         private var waiting: String? = null
+        private var answering = false
 
         fun openWaiting() {
             val id = waiting ?: return
+            // Android only allows the microphone once the app is on screen.
+            if (answering && !Store.active) return
+            val join = answering
             waiting = null
+            answering = false
             Store.open(id)
+            if (join) Store.joinRung(id)
+        }
+
+        /** Joins a call as soon as the app is open and connected. */
+        fun answer(channelId: String) {
+            waiting = channelId
+            answering = true
         }
     }
 
@@ -78,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private fun openFrom(intent: Intent) {
         val id = intent.getStringExtra("channelId")?.takeIf { it.isNotEmpty() } ?: return
         waiting = id
+        answering = false
         if (Store.phase == Store.Phase.Ready) openWaiting()
     }
 
@@ -86,6 +99,11 @@ class MainActivity : ComponentActivity() {
         Sounds.prepare()
         Socket.appChanged(active = true)
         Updates.appOpened()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Store.phase == Store.Phase.Ready) openWaiting()
     }
 
     override fun onStop() {

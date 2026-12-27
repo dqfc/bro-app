@@ -451,6 +451,8 @@ final class Store {
         case "voice_state":
             let state = try body(VoiceState.self)
             let isNew: Bool
+            // Answered on another device.
+            if state.userId == me?.id, ringing?.channelId == state.channelId { stopRinging() }
             if let i = voice.firstIndex(where: { $0.connId == state.connId }) {
                 isNew = false
                 Voice.shared.screenHeard(state, was: voice[i].screen)
@@ -564,7 +566,7 @@ final class Store {
         let ring = Ringing(channelId: channelId, fromUserId: userId)
         withAnimation { ringing = ring }
         Sounds.shared.startRinging()
-        if !active { Alerts.show(title: name(userId), body: "Is calling you", channelId: channelId) }
+        Alerts.ring(from: name(userId), channelId: channelId)
         Task {
             try? await Task.sleep(for: .seconds(45))
             if ringing == ring { stopRinging() }
@@ -574,6 +576,13 @@ final class Store {
     func stopRinging() {
         withAnimation { ringing = nil }
         Sounds.shared.stopRinging()
+        Alerts.stopRing()
+    }
+
+    func answer(_ ring: Ringing) {
+        open(ring.channelId)
+        Voice.shared.join(ring.channelId)
+        stopRinging()
     }
 
     // MARK: Messages
