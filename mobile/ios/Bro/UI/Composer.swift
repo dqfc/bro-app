@@ -80,7 +80,7 @@ struct Composer: View {
                         }
                         Button("Emoji", systemImage: "face.smiling") { store.sheet = .emoji(channel.id) }
                     } label: {
-                        Image(systemName: "plus").font(.title3.weight(.semibold)).frame(width: 40, height: 40).background(Color.field, in: Circle())
+                        Image(systemName: "plus").font(.bro(.title3, .semibold)).frame(width: 40, height: 40).background(Color.field, in: Circle())
                     }
                     .accessibilityLabel("Add files")
                 }
@@ -92,7 +92,7 @@ struct Composer: View {
                     .background(Color.field, in: RoundedRectangle(cornerRadius: 20))
                 Button { submit(trimmed) } label: {
                     Image(systemName: editing == nil ? "arrow.up" : "checkmark")
-                        .font(.body.bold())
+                        .font(.bro(.body, .bold))
                         .foregroundStyle(ready ? Color.goInk : Color.soft)
                         .frame(width: 40, height: 40)
                         .background(ready ? Color.go : Color.field, in: Circle())
@@ -151,7 +151,7 @@ struct Composer: View {
         let names = (store.typing[channel.id] ?? [:]).filter { $0.value > now && $0.key != store.me?.id }.keys.map(store.name).sorted()
         if !names.isEmpty {
             Text(names.count > 3 ? "Several people are typing" : "\(names.formatted(.list(type: .and))) \(names.count == 1 ? "is" : "are") typing")
-                .font(.caption)
+                .font(.bro(.caption1))
                 .foregroundStyle(Color.soft)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 6)
@@ -171,7 +171,7 @@ struct Composer: View {
 
     private func bar(_ icon: String, _ label: String, cancel: @escaping () -> Void) -> some View {
         HStack {
-            Label(label, systemImage: icon).font(.footnote.weight(.semibold)).lineLimit(1)
+            Label(label, systemImage: icon).font(.bro(.footnote, .semibold)).lineLimit(1)
             Spacer()
             Button(action: cancel) { Image(systemName: "xmark.circle.fill").frame(width: 36, height: 32) }.accessibilityLabel("Cancel")
         }
@@ -189,10 +189,10 @@ struct Composer: View {
                             if let preview = item.preview {
                                 Image(uiImage: preview).resizable().aspectRatio(contentMode: .fill).frame(width: 84, height: 62).clipped()
                             } else {
-                                Image(systemName: "doc.fill").font(.title2).foregroundStyle(Color.soft).frame(width: 84, height: 62)
+                                Image(systemName: "doc.fill").font(.bro(.title2)).foregroundStyle(Color.soft).frame(width: 84, height: 62)
                             }
                             Text(item.error ?? (item.preparing ? "Preparing" : item.name))
-                                .font(.caption2)
+                                .font(.bro(.caption2))
                                 .foregroundStyle(item.error == nil ? Color.soft : Color.dangerText)
                                 .lineLimit(item.error == nil ? 1 : 3)
                                 .padding(.horizontal, 5)
@@ -206,13 +206,13 @@ struct Composer: View {
                             item.task?.cancel()
                             items.removeAll { $0.id == item.id }
                         } label: {
-                            Image(systemName: "xmark").font(.caption.bold()).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: Circle())
+                            Image(systemName: "xmark").font(.bro(.caption1, .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: Circle())
                         }
                         .padding(3)
                         .accessibilityLabel("Remove \(item.name)")
                         if let original = item.original, Files.canCrop(original.url) {
                             Button { cropping = item } label: {
-                                Image(systemName: "crop").font(.caption.bold()).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: Circle())
+                                Image(systemName: "crop").font(.bro(.caption1, .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(.black.opacity(0.6), in: Circle())
                             }
                             .padding(3)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -238,8 +238,8 @@ struct Composer: View {
                         } label: {
                             HStack(spacing: 10) {
                                 if let user = s.user { Avatar(user: user, size: 26) } else if s.label.hasPrefix(":") { EmojiView(emoji: s.label, size: 22) }
-                                Text(s.label).fontWeight(.semibold).foregroundStyle(Color.ink)
-                                Text(s.detail).font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                                Text(s.label).font(.bro(.body, .semibold)).foregroundStyle(Color.ink)
+                                Text(s.detail).font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1)
                                 Spacer()
                             }
                             .padding(.horizontal, 12)
@@ -279,7 +279,7 @@ struct Composer: View {
             return (word, Array(list.prefix(8)))
         }
         if word.hasPrefix(":"), word.count > 2 {
-            return (word, Emoji.search(String(word.dropFirst()), limit: 6).map { Suggestion(insert: "\($0) ", label: $0, detail: "") })
+            return (word, Emoji.search(String(word.dropFirst()), limit: 6).map { Suggestion(insert: "\($0) ", label: Emoji.code($0), detail: "") })
         }
         return ("", [])
     }
@@ -365,7 +365,14 @@ private struct FilePicker: UIViewControllerRepresentable {
 enum Emoji {
     struct Group: Decodable, Identifiable {
         var name: String
+        /** [emoji, its codes, words that find it]. Skin tones add the plain emoji and which tone it is. */
         var emoji: [[String]]
+        var id: String { name }
+    }
+
+    struct Grid: Identifiable {
+        var name: String
+        var emoji: [String]
         var id: String { name }
     }
 
@@ -373,18 +380,47 @@ enum Emoji {
         guard let url = Bundle.main.url(forResource: "emoji", withExtension: "json"), let data = try? Data(contentsOf: url) else { return [] }
         return (try? JSONDecoder().decode([Group].self, from: data)) ?? []
     }()
+    private static let codes = Dictionary(groups.flatMap(\.emoji).map { ($0[0], ":\($0[1].split(separator: " ")[0]):") }, uniquingKeysWith: { first, _ in first })
+    /** Plain emoji to its skin tones, by number. */
+    private static let toned = groups.flatMap(\.emoji).filter { $0.count == 5 }.reduce(into: [String: [String: String]]()) { $0[$1[3], default: [:]][$1[4]] = $1[0] }
+    /** What the picker shows for each skin tone. */
+    static let grids: [String: [Grid]] = Dictionary(uniqueKeysWithValues: tones.map { tone in
+        (tone, groups.map { group in Grid(name: group.name, emoji: group.emoji.filter { $0.count < 5 }.map { toned[$0[0]]?[tone] ?? $0[0] }) })
+    })
+    static let tones = ["", "1", "2", "3", "4", "5"]
+    static func wave(_ tone: String) -> String { toned["👋"]?[tone] ?? "👋" }
+
+    /** An emoji's main code, such as :flag_cw:. Custom emoji are already codes. */
+    static func code(_ emoji: String) -> String { codes[emoji] ?? emoji }
     static let quick = ["👍", "❤️", "😂", "🔥"]
 
     @MainActor static func search(_ query: String, limit: Int = 60) -> [String] {
-        let q = query.lowercased().trimmingCharacters(in: .whitespaces)
-        let all = groups.flatMap(\.emoji).filter { $0.count == 2 }
-        let starts = all.filter { $0[1].split(separator: " ").contains { $0.hasPrefix(q) } }.map { $0[0] }
-        let has = all.filter { $0[1].contains(q) && !starts.contains($0[0]) }.map { $0[0] }
-        var custom: [String] = []
-        for emoji in Store.shared.serversHereFirst.flatMap({ $0.emojis ?? [] }) + Store.shared.otherEmojis where emoji.name.contains(q) && !custom.contains(":\(emoji.name):") {
-            custom.append(":\(emoji.name):")
+        let q = query.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        let tone = Local.load("tone", "")
+        // Exact codes come first, then codes and words that start with it, then anything containing it, then skin tones.
+        var ranks: [[String]] = [[], [], [], [], []]
+        for item in groups.flatMap(\.emoji) {
+            let names = item[1].split(separator: " ")
+            let shown = item.count < 5 ? toned[item[0]]?[tone] ?? item[0] : item[0]
+            if names.contains(where: { $0 == q }) {
+                ranks[0].append(shown)
+            } else if item.count == 5 {
+                if item[1].contains(q) { ranks[4].append(shown) }
+            } else if names.contains(where: { $0.hasPrefix(q) }) {
+                ranks[1].append(shown)
+            } else if item[2].split(separator: " ").contains(where: { $0.hasPrefix(q) }) {
+                ranks[2].append(shown)
+            } else if item[1].contains(q) || item[2].contains(q) {
+                ranks[3].append(shown)
+            }
         }
-        return Array((custom + starts + has).prefix(limit))
+        var found: [String] = []
+        for emoji in Store.shared.serversHereFirst.flatMap({ $0.emojis ?? [] }) + Store.shared.otherEmojis where emoji.name.contains(q) && !found.contains(":\(emoji.name):") {
+            found.append(":\(emoji.name):")
+        }
+        var seen = Set(found)
+        for emoji in ranks.joined() where found.count < limit && seen.insert(emoji).inserted { found.append(emoji) }
+        return Array(found.prefix(limit))
     }
 
     /** Leaves out custom ones that have been deleted. */

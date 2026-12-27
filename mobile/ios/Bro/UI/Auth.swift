@@ -82,7 +82,7 @@ private struct Heading: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.title.bold())
+            Text(title).font(.bro(.title1, .bold))
             if let text { Text(text).foregroundStyle(Color.soft) }
         }
     }
@@ -99,7 +99,7 @@ struct LabeledInput: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.subheadline.weight(.semibold))
+            Text(label).font(.bro(.subheadline, .semibold))
             Group {
                 if secure { SecureField("", text: $text) } else { TextField("", text: $text) }
             }
@@ -111,12 +111,12 @@ struct LabeledInput: View {
             .frame(height: 46)
             .background(Color.field, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityLabel(label)
-            if let hint { Text(hint).font(.footnote).foregroundStyle(Color.soft) }
+            if let hint { Text(hint).font(.bro(.footnote)).foregroundStyle(Color.soft) }
         }
     }
 }
 
-private func enter(_ path: String, _ body: [String: Any]) async throws {
+func enter(_ path: String, _ body: [String: Any]) async throws {
     let reply: TokenReply = try await Api.call("POST", path, body)
     await Store.shared.login(reply.token)
 }

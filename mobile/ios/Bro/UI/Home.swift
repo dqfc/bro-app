@@ -25,7 +25,7 @@ struct HomeView: View {
 struct OfflineBar: View {
     var body: some View {
         Text("Reconnecting")
-            .font(.footnote.weight(.semibold))
+            .font(.bro(.footnote, .semibold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 5)
@@ -43,7 +43,7 @@ private struct ServerRail: View {
                     store.selectServer(nil)
                 } content: {
                     Image(systemName: "bubble.left.fill")
-                        .font(.system(size: 20))
+                        .font(.bro(size: 20))
                         .foregroundStyle(Color.goInk)
                         .frame(width: 48, height: 48)
                         .background(Color.go, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
@@ -61,7 +61,7 @@ private struct ServerRail: View {
                     store.sheet = .addServer
                 } content: {
                     Image(systemName: "plus")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.bro(size: 19, .semibold))
                         .frame(width: 48, height: 48)
                         .background(Color.field, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                 }
@@ -111,8 +111,8 @@ private struct ServerPane: View {
                 }
             } label: {
                 HStack {
-                    Text(server.name).font(.title3.bold()).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.footnote.bold())
+                    Text(server.name).font(.bro(.title3, .bold)).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.bro(.footnote, .bold))
                     Spacer()
                 }
                 .foregroundStyle(Color.ink)
@@ -143,11 +143,11 @@ private struct ServerPane: View {
 
     @ViewBuilder private func group(_ title: String, _ type: ChannelType, _ manage: Bool) -> some View {
         HStack {
-            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.soft)
+            Text(title).font(.bro(.footnote, .semibold)).foregroundStyle(Color.soft)
             Spacer()
             if manage {
                 Button { store.sheet = .createChannel(server.id, type) } label: {
-                    Image(systemName: "plus").font(.footnote.bold()).frame(width: 36, height: 30)
+                    Image(systemName: "plus").font(.bro(.footnote, .bold)).frame(width: 36, height: 30)
                 }
                 .foregroundStyle(Color.soft)
                 .accessibilityLabel("Create \(title.lowercased()) channel")
@@ -173,7 +173,7 @@ private struct ChannelRow: View {
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: channel.type == .voice ? "speaker.wave.2.fill" : "number").frame(width: 22).foregroundStyle(Color.soft)
-                Text(channel.name).fontWeight(unread ? .bold : .regular).foregroundStyle(unread ? Color.ink : Color.soft).lineLimit(1)
+                Text(channel.name).font(.bro(.body, unread ? .bold : .regular)).foregroundStyle(unread ? Color.ink : Color.soft).lineLimit(1)
                 Spacer()
                 Badge(count: store.mentions(channel))
             }
@@ -192,7 +192,7 @@ private struct ChannelRow: View {
                     HStack(spacing: 8) {
                         Avatar(user: store.users[v.userId], size: 26)
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.go, lineWidth: voice.speaking.contains(v.connId) ? 2 : 0))
-                        Text(store.name(v.userId)).font(.subheadline).foregroundStyle(Color.ink).lineLimit(1)
+                        Text(store.name(v.userId)).font(.bro(.subheadline)).foregroundStyle(Color.ink).lineLimit(1)
                         Spacer()
                         VoiceIcons(v: v)
                     }
@@ -219,7 +219,7 @@ struct VoiceIcons: View {
                 Image(systemName: "mic.slash.fill").accessibilityLabel("Muted")
             }
         }
-        .font(.caption)
+        .font(.bro(.caption1))
         .foregroundStyle(Color.soft)
     }
 }
@@ -232,10 +232,10 @@ private struct Nudge: View {
     var body: some View {
         Button(action: run) {
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.title3).foregroundStyle(Color.accentText)
+                Image(systemName: icon).font(.bro(.title3)).foregroundStyle(Color.accentText)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).fontWeight(.semibold).foregroundStyle(Color.ink)
-                    Text(text).font(.footnote).foregroundStyle(Color.soft)
+                    Text(title).font(.bro(.body, .semibold)).foregroundStyle(Color.ink)
+                    Text(text).font(.bro(.footnote)).foregroundStyle(Color.soft)
                 }
                 Spacer()
             }
@@ -254,9 +254,9 @@ private struct DmPane: View {
         let online = store.people(.friend).filter { store.presence[$0.id] != nil }
         VStack(spacing: 0) {
             HStack {
-                Text("Direct messages").font(.title3.bold())
+                Text("Direct messages").font(.bro(.title3, .bold))
                 Spacer()
-                Button { store.sheet = .newDm } label: { Image(systemName: "square.and.pencil").font(.title3).frame(width: 44, height: 44) }
+                Button { store.sheet = .newDm } label: { Image(systemName: "square.and.pencil").font(.bro(.title3)).frame(width: 44, height: 44) }
                     .accessibilityLabel("New message")
             }
             .padding(.leading, 16)
@@ -268,7 +268,7 @@ private struct DmPane: View {
                     Button { store.openFriends() } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "person.2.fill").frame(width: 38).foregroundStyle(Color.accentText)
-                            Text("Friends").fontWeight(.semibold).foregroundStyle(Color.ink)
+                            Text("Friends").font(.bro(.body, .semibold)).foregroundStyle(Color.ink)
                             Spacer()
                             Badge(count: store.friendRequests)
                         }
@@ -290,14 +290,14 @@ private struct DmPane: View {
 
     private func onlineFriends(_ people: [User]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Online").font(.footnote.weight(.semibold)).foregroundStyle(Color.soft).padding(.leading, 8)
+            Text("Online").font(.bro(.footnote, .semibold)).foregroundStyle(Color.soft).padding(.leading, 8)
             ScrollView(.horizontal) {
                 HStack(spacing: 14) {
                     ForEach(people) { user in
                         Button { attempt { try await store.openDm([user.id]) } } label: {
                             VStack(spacing: 5) {
                                 Avatar(user: user, size: 48, presence: true)
-                                Text(user.displayName).font(.caption).foregroundStyle(Color.ink).lineLimit(1).frame(width: 60)
+                                Text(user.displayName).font(.bro(.caption1)).foregroundStyle(Color.ink).lineLimit(1).frame(width: 60)
                             }
                         }
                         .buttonStyle(.plain)
@@ -318,16 +318,14 @@ private struct DmRow: View {
     @State private var store = Store.shared
 
     var body: some View {
-        let others = store.others(channel)
         let unread = store.isUnread(channel)
-        let first = store.users[others.first ?? ""]
-        let note = store.voice.contains { $0.channelId == channel.id } ? "In a call" : others.count > 1 ? "\(others.count + 1) people" : first?.statusText ?? ""
+        let note = store.voice.contains { $0.channelId == channel.id } ? "In a call" : channel.isGroup ? "\((channel.memberIds ?? []).count) people" : store.partner(channel)?.statusText ?? ""
         Button { store.open(channel.id) } label: {
             HStack(spacing: 12) {
                 DmPicture(channel: channel, size: 38, presence: true)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(store.title(channel)).fontWeight(unread ? .bold : .medium).foregroundStyle(Color.ink).lineLimit(1)
-                    if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }
+                    Text(store.title(channel)).font(.bro(.body, unread ? .bold : .medium)).foregroundStyle(Color.ink).lineLimit(1)
+                    if !note.isEmpty { Text(note).font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1) }
                 }
                 Spacer()
                 Badge(count: store.mentions(channel))
@@ -354,9 +352,9 @@ struct VoiceBar: View {
                 Button { if let channel { store.open(channel.id) } } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(voice.joining ? "Joining" : waiting ? "Connecting" : "In call")
-                            .font(.subheadline.bold())
+                            .font(.bro(.subheadline, .bold))
                             .foregroundStyle(waiting ? Color.orange : Color.accentText)
-                        if let channel { Text(store.title(channel)).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }
+                        if let channel { Text(store.title(channel)).font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -389,18 +387,19 @@ private struct MeBar: View {
                 Picker("Status", selection: Binding(get: { store.myStatus }, set: { store.setStatus($0) })) {
                     ForEach([Presence.online, .idle, .dnd, .bro], id: \.self) { Text($0.label).tag($0) }
                 }
+                Button("Switch account", systemImage: "person.2") { store.sheet = .accounts }
             } label: {
                 HStack(spacing: 10) {
                     Avatar(user: store.me, size: 38).overlay(alignment: .bottomTrailing) { StatusDot(status: store.myStatus).offset(x: 3, y: 3) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(store.me?.displayName ?? "").fontWeight(.semibold).foregroundStyle(Color.ink).lineLimit(1)
+                        Text(store.me?.displayName ?? "").font(.bro(.body, .semibold)).foregroundStyle(Color.ink).lineLimit(1)
                         Text(store.me.flatMap { $0.statusText.isEmpty ? nil : $0.statusText } ?? store.myStatus.label)
-                            .font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                            .font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1)
                     }
                 }
             }
             Spacer()
-            Button { store.sheet = .settings } label: { Image(systemName: "gearshape.fill").font(.title3).frame(width: 44, height: 44) }
+            Button { store.sheet = .settings } label: { Image(systemName: "gearshape.fill").font(.bro(.title3)).frame(width: 44, height: 44) }
                 .foregroundStyle(Color.soft)
                 .accessibilityLabel("Settings")
         }

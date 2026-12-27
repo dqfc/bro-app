@@ -59,7 +59,7 @@ struct ErrorText: View {
     var text: String?
     init(_ text: String?) { self.text = text }
     var body: some View {
-        if let text { Text(text).font(.subheadline).foregroundStyle(Color.dangerText) }
+        if let text { Text(text).font(.bro(.subheadline)).foregroundStyle(Color.dangerText) }
     }
 }
 
@@ -92,7 +92,7 @@ struct BigButton: View {
         Button(action: run) {
             HStack(spacing: 8) {
                 if busy { ProgressView().tint(Color.goInk) }
-                Text(title).fontWeight(.semibold)
+                Text(title).font(.bro(.body, .semibold))
             }
             .frame(maxWidth: .infinity)
             .frame(height: 48)
@@ -119,8 +119,8 @@ struct Empty<Extra: View>: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 34)).foregroundStyle(Color.soft)
-            Text(title).font(.title3.bold())
+            Image(systemName: icon).font(.bro(size: 34)).foregroundStyle(Color.soft)
+            Text(title).font(.bro(.title3, .bold))
             Text(text).foregroundStyle(Color.soft).multilineTextAlignment(.center)
             extra
         }
@@ -275,7 +275,7 @@ struct Picture: View {
         RemoteImage(url: Store.shared.media(url)) { _ in
             ZStack {
                 Color(hue: hue / 360, saturation: 0.55, brightness: 0.62)
-                Text(initials).font(.system(size: size * 0.38, weight: .bold)).foregroundStyle(.white)
+                Text(initials).font(.bro(size: size * 0.38, .bold)).foregroundStyle(.white)
             }
         }
         .frame(width: size, height: size)
@@ -294,7 +294,7 @@ struct DmPicture: View {
         if let icon = channel.iconUrl {
             Picture(id: channel.id, name: Store.shared.title(channel), url: icon, size: size).accessibilityHidden(true)
         } else {
-            Avatar(user: others.first.flatMap { Store.shared.users[$0] }, size: size, presence: presence && others.count == 1)
+            Avatar(user: others.first.flatMap { Store.shared.users[$0] }, size: size, presence: presence && !channel.isGroup)
         }
     }
 }
@@ -343,7 +343,7 @@ struct Badge: View {
     var body: some View {
         if count > 0 {
             Text(count > 99 ? "99+" : "\(count)")
-                .font(.caption2.bold())
+                .font(.bro(.caption2, .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
                 .frame(minWidth: 19, minHeight: 19)
@@ -357,7 +357,7 @@ struct Tag: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text)
-            .font(.caption2.bold())
+            .font(.bro(.caption2, .bold))
             .foregroundStyle(Color.goInk)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
@@ -377,10 +377,10 @@ struct PersonRow<Trailing: View>: View {
             Avatar(user: user, size: 38, presence: presence)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(user.displayName).fontWeight(.medium).foregroundStyle(Color.ink).lineLimit(1)
+                    Text(user.displayName).font(.bro(.body, .medium)).foregroundStyle(Color.ink).lineLimit(1)
                     if user.isBot { Tag("Bot") }
                 }
-                if let note, !note.isEmpty { Text(note).font(.footnote).foregroundStyle(Color.soft).lineLimit(1) }
+                if let note, !note.isEmpty { Text(note).font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1) }
             }
             Spacer(minLength: 4)
             trailing()
@@ -406,7 +406,7 @@ private struct Overlays: ViewModifier {
             .overlay(alignment: .bottom) {
                 if let toast = store.toast {
                     Text(toast.text)
-                        .font(.subheadline.weight(.medium))
+                        .font(.bro(.subheadline, .medium))
                         .foregroundStyle(toast.bad ? Color.white : Color.goInk)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 11)

@@ -23,6 +23,7 @@ struct SheetContent: View {
             }
         case .join(let code): JoinServer(code: code)
         case .settings: SettingsView()
+        case .accounts: AccountsView()
         case .profile(let id): if let user = store.users[id] { ProfileView(user: user) }
         case .newDm: NewDm()
         case .addPeople(let id): if let group = store.channel(id) { NewDm(group: group) }
@@ -72,7 +73,7 @@ struct SubmitButton: View {
         if let error = action.error { ErrorText(error) }
         Button(action: run) {
             HStack {
-                Text(title).fontWeight(.semibold)
+                Text(title).font(.bro(.body, .semibold))
                 Spacer()
                 if action.busy { ProgressView() }
             }
@@ -149,6 +150,18 @@ private struct CreateChannel: View {
     }
 }
 
+struct LeaveGroup: View {
+    var channel: Channel
+
+    var body: some View {
+        ConfirmButton(
+            title: "Leave this group?", message: "You won't see it any more unless someone adds you back.", action: "Leave group",
+            run: { try await Api.raw("DELETE", "channels/\(channel.id)/members/\(Store.shared.me?.id ?? "")") },
+            label: { Text("Leave group") }
+        )
+    }
+}
+
 private struct EditGroup: View {
     var channel: Channel
     @State private var name: String
@@ -177,6 +190,20 @@ private struct EditGroup: View {
             } footer: {
                 Text("Leave it empty to use everyone's names.")
             }
+            Section("People") {
+                ForEach(Store.shared.others(channel).compactMap { Store.shared.users[$0] }) { user in
+                    PersonRow(user: user) {
+                        ConfirmButton(
+                            title: "Remove \(user.displayName)?", message: "They won't see this group any more. Anyone in it can add them back.", action: "Remove",
+                            run: { try await Api.raw("DELETE", "channels/\(channel.id)/members/\(user.id)") },
+                            label: { Text("Remove") }
+                        )
+                        .buttonStyle(.borderless)
+                    }
+                }
+                Button("Add people", systemImage: "person.badge.plus") { Store.shared.sheet = .addPeople(channel.id) }
+            }
+            LeaveGroup(channel: channel)
         }
         .titled("Edit group")
         .presentationDetents([.medium, .large])
@@ -356,8 +383,8 @@ private struct Mutual: View {
         HStack(spacing: 12) {
             Picture(id: id, name: name, url: url, size: 38)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).fontWeight(.medium).foregroundStyle(Color.ink).lineLimit(1)
-                Text(note).font(.footnote).foregroundStyle(Color.soft)
+                Text(name).font(.bro(.body, .medium)).foregroundStyle(Color.ink).lineLimit(1)
+                Text(note).font(.bro(.footnote)).foregroundStyle(Color.soft)
             }
         }
     }
@@ -416,10 +443,10 @@ private struct ProfileView: View {
             Section {
                 ProfileTop(user: user).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack { Text(user.displayName).font(.title3.bold()); if user.isBot { Tag("Bot") } }
+                    HStack { Text(user.displayName).font(.bro(.title3, .bold)); if user.isBot { Tag("Bot") } }
                     Text(user.realName.map { "\($0), @\(user.username)" } ?? "@\(user.username)").foregroundStyle(Color.soft)
-                    if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.subheadline) }
-                    Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.footnote).foregroundStyle(Color.soft)
+                    if let pronouns = user.pronouns, !pronouns.isEmpty { Text(pronouns).font(.bro(.subheadline)) }
+                    Text(user.disabled ? "Account turned off" : store.status(user.id).label).font(.bro(.footnote)).foregroundStyle(Color.soft)
                 }
                 if !mine {
                     Picker("Profile", selection: $tab) {
@@ -464,7 +491,7 @@ private struct ProfileView: View {
                 ForEach(user.commands, id: \.name) { c in
                     VStack(alignment: .leading) {
                         Text("/\(c.name) \(c.usage)").font(.callout.monospaced())
-                        Text(c.description).font(.footnote).foregroundStyle(Color.soft)
+                        Text(c.description).font(.bro(.footnote)).foregroundStyle(Color.soft)
                     }
                 }
             }
@@ -528,14 +555,14 @@ private struct NewDm: View {
             .sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
         List {
             if let error = action.error { ErrorText(error) }
-            if group != nil && !people.isEmpty { Text("They'll be able to read earlier messages.").font(.footnote).foregroundStyle(Color.soft) }
+            if group != nil && !people.isEmpty { Text("They'll be able to read earlier messages.").font(.bro(.footnote)).foregroundStyle(Color.soft) }
             if people.isEmpty {
                 Text(query.isEmpty ? (group == nil ? "Nobody else has joined yet. Invite someone to your server first." : "Everyone's already here.") : "Nobody matches \"\(query)\".").foregroundStyle(Color.soft)
             }
             ForEach(people) { user in
                 Button { if picked.contains(user.id) { picked.remove(user.id) } else { picked.insert(user.id) } } label: {
                     PersonRow(user: user, note: "@\(user.username)") {
-                        Image(systemName: picked.contains(user.id) ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(picked.contains(user.id) ? Color.go : Color.soft)
+                        Image(systemName: picked.contains(user.id) ? "checkmark.circle.fill" : "circle").font(.bro(.title3)).foregroundStyle(picked.contains(user.id) ? Color.go : Color.soft)
                     }
                 }
                 .buttonStyle(.plain)
@@ -606,7 +633,7 @@ private struct MessageOptions: View {
                         store.sheet = nil
                     } label: { EmojiView(emoji: emoji, size: 28).frame(maxWidth: .infinity, minHeight: 44) }
                 }
-                Button { store.sheet = .react(message) } label: { Image(systemName: "face.smiling").font(.title2).frame(maxWidth: .infinity, minHeight: 44) }
+                Button { store.sheet = .react(message) } label: { Image(systemName: "face.smiling").font(.bro(.title2)).frame(maxWidth: .infinity, minHeight: 44) }
                     .accessibilityLabel("More reactions")
             }
             .buttonStyle(.borderless)
@@ -670,10 +697,10 @@ private struct FoundRow: View {
                     HStack {
                         AuthorName(message: message)
                         Spacer()
-                        Text(message.date.formatted(.dateTime.month().day().hour().minute())).font(.caption).foregroundStyle(Color.soft)
+                        Text(message.date.formatted(.dateTime.month().day().hour().minute())).font(.bro(.caption1)).foregroundStyle(Color.soft)
                     }
                     Text(text.isEmpty ? (message.attachments.first?.name ?? message.embeds.first?.title ?? "") : text).lineLimit(3)
-                    if let channel { Text(channel.type == .dm ? store.title(channel) : "#\(channel.name)").font(.caption).foregroundStyle(Color.soft) }
+                    if let channel { Text(channel.type == .dm ? store.title(channel) : "#\(channel.name)").font(.bro(.caption1)).foregroundStyle(Color.soft) }
                 }
             }
             .contentShape(Rectangle())
@@ -769,7 +796,7 @@ private struct MembersView: View {
                     let role = server?.members.first { $0.userId == user.id }?.role
                     Button { store.sheet = .profile(user.id) } label: {
                         PersonRow(user: user, note: user.statusText) {
-                            if let role, role > .member { Text(role.label).font(.caption).foregroundStyle(Color.soft) }
+                            if let role, role > .member { Text(role.label).font(.bro(.caption1)).foregroundStyle(Color.soft) }
                         }
                     }
                     .buttonStyle(.plain)

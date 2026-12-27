@@ -10,6 +10,7 @@ struct BroApp: App {
     var body: some Scene {
         WindowGroup {
             Root()
+                .font(.bro(.body))
                 .tint(.accentText)
                 .preferredColorScheme(store.prefs.theme == "dark" ? .dark : store.prefs.theme == "light" ? .light : nil)
         }
@@ -23,6 +24,7 @@ struct BroApp: App {
 final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        UIFont.useTwemoji()
         return true
     }
 
@@ -34,6 +36,7 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
 
 struct Root: View {
     @State private var store = Store.shared
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Group {
@@ -43,6 +46,8 @@ struct Root: View {
             case .loggedOut: AuthView()
             }
         }
+        // The fonts have a fixed size, so draw everything again when the text size changes.
+        .id(textSize)
         .overlays()
     }
 }
@@ -98,7 +103,7 @@ struct Shell: View {
                 }
             }
         }
-        .sheet(item: $store.sheet) { SheetContent(sheet: $0) }
+        .sheet(item: $store.sheet) { SheetContent(sheet: $0).font(.bro(.body)) }
     }
 
     @ViewBuilder private var detail: some View {

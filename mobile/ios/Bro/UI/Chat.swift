@@ -29,8 +29,10 @@ struct ChannelScreen: View {
             .onAppear {
                 // Coming back by swiping doesn't go through Store.open.
                 store.channelId = id
+                store.showing = id
                 store.markRead(id)
             }
+            .onDisappear { if store.showing == id { store.showing = nil } }
         } else {
             Empty(icon: "questionmark.bubble", title: "This isn't here any more", text: "It may have been deleted.")
         }
@@ -39,14 +41,14 @@ struct ChannelScreen: View {
     /** Who a direct message is with, and their status. */
     private func person(_ user: User) -> some View {
         Button { store.sheet = .profile(user.id) } label: {
-            HStack(spacing: 10) {
+            fitted(id) { HStack(spacing: 10) {
                 Avatar(user: user, size: 32, presence: true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(user.displayName).font(.headline).foregroundStyle(Color.ink)
-                    if !user.statusText.isEmpty { EmojiText(user.statusText, size: 14).font(.caption).foregroundStyle(Color.soft) }
+                    Text(user.displayName).font(.bro(.headline)).foregroundStyle(Color.ink)
+                    if !user.statusText.isEmpty { EmojiText(user.statusText, size: 14).font(.bro(.caption1)).foregroundStyle(Color.soft) }
                 }
                 .lineLimit(1)
-            }
+            } }
         }
         .accessibilityHint("Opens their profile")
     }
@@ -54,28 +56,26 @@ struct ChannelScreen: View {
     /** A group's picture and name, which open its settings. */
     private func group(_ channel: Channel) -> some View {
         Button { store.sheet = .editChannel(channel.id) } label: {
-            HStack(spacing: 10) {
+            fitted(id) { HStack(spacing: 10) {
                 DmPicture(channel: channel, size: 32)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(store.title(channel)).font(.headline).foregroundStyle(Color.ink)
-                    Text("\((channel.memberIds ?? []).count) people").font(.caption).foregroundStyle(Color.soft)
+                    Text(store.title(channel)).font(.bro(.headline)).foregroundStyle(Color.ink)
+                    Text("\((channel.memberIds ?? []).count) people").font(.bro(.caption1)).foregroundStyle(Color.soft)
                 }
                 .lineLimit(1)
-            }
+            } }
         }
         .accessibilityHint("Edits the group")
     }
 
-    /** The bar would let a long name or status run under the buttons on either side. */
-    private func fitted<Title: View>(_ channel: Channel, @ViewBuilder _ title: () -> Title) -> some View {
-        NoWider(than: max(100, width - (voice.channelId == channel.id ? 160 : 210))) { title() }
+    /** The bar would let a long name or status run under the buttons on either side. It only listens to what's inside the button. */
+    private func fitted<Title: View>(_ channelId: String, @ViewBuilder _ title: () -> Title) -> some View {
+        NoWider(than: max(90, width - (voice.channelId == channelId ? 160 : 210))) { title() }
     }
 
     @ToolbarContentBuilder private func tools(_ channel: Channel, busy: Bool) -> some ToolbarContent {
-        if channel.type == .dm, store.others(channel).count == 1, let user = store.users[store.others(channel)[0]] {
-            ToolbarItem(placement: .principal) { fitted(channel) { person(user) } }
-        }
-        if channel.isGroup { ToolbarItem(placement: .principal) { fitted(channel) { group(channel) } } }
+        if let user = store.partner(channel) { ToolbarItem(placement: .principal) { person(user) } }
+        if channel.isGroup { ToolbarItem(placement: .principal) { group(channel) } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if channel.type == .dm && voice.channelId != id {
                 Button(busy ? "Join call" : "Start call", systemImage: "phone.fill") { voice.join(id) }
@@ -151,7 +151,7 @@ private struct MessagesView: View {
             .overlay(alignment: .bottom) {
                 if away || list?.hasAfter == true {
                     Button("Latest messages", systemImage: "arrow.down") { toLatest(scroll) }
-                        .font(.subheadline.weight(.semibold))
+                        .font(.bro(.subheadline, .semibold))
                         .padding(.horizontal, 14)
                         .frame(height: 38)
                         .background(Color.go, in: Capsule())
@@ -204,7 +204,7 @@ private struct MessagesView: View {
 
     private var beginning: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(channel.type == .dm ? store.title(channel) : "#\(channel.name)").font(.title2.bold())
+            Text(channel.type == .dm ? store.title(channel) : "#\(channel.name)").font(.bro(.title2, .bold))
             Text(channel.type == .dm ? "This is the start of your conversation." : "This is the start of the channel.").foregroundStyle(Color.soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -287,7 +287,7 @@ private struct Separator: View {
     var body: some View {
         HStack(spacing: 10) {
             Rectangle().fill(color.opacity(0.35)).frame(height: 1)
-            Text(text).font(.caption.weight(.semibold)).foregroundStyle(color).fixedSize()
+            Text(text).font(.bro(.caption1, .semibold)).foregroundStyle(color).fixedSize()
             Rectangle().fill(color.opacity(0.35)).frame(height: 1)
         }
         .padding(.horizontal, 16)

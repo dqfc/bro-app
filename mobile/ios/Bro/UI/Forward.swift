@@ -20,14 +20,13 @@ struct ForwardView: View {
 
     private var chats: [Place] {
         store.dms.map { dm in
-            let others = store.others(dm)
-            let user = others.first.flatMap { store.users[$0] }
-            return Place(id: dm.id, label: store.title(dm), detail: others.count == 1 ? "@\(user?.username ?? "")" : "Group", user: user, channelId: dm.id, dm: dm)
+            let user = store.partner(dm)
+            return Place(id: dm.id, label: store.title(dm), detail: user.map { "@\($0.username)" } ?? "Group", user: user, channelId: dm.id, dm: dm)
         }
     }
 
     private var people: [Place] {
-        let direct = Set(store.dms.map(store.others).filter { $0.count == 1 }.flatMap { $0 })
+        let direct = Set(store.dms.compactMap { store.partner($0)?.id })
         return store.users.values
             .filter { $0.id != store.me?.id && !$0.disabled && !direct.contains($0.id) }
             .sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
@@ -73,8 +72,8 @@ struct ForwardView: View {
                 Image(systemName: "number").foregroundStyle(Color.soft).frame(width: 36, height: 36)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(place.label).fontWeight(.medium).lineLimit(1)
-                Text(place.detail).font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                Text(place.label).font(.bro(.body, .medium)).lineLimit(1)
+                Text(place.detail).font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1)
             }
             Spacer(minLength: 4)
             if sent.contains(place.id) {
@@ -119,33 +118,40 @@ struct BannerView: View {
     @State private var offset: CGFloat = 0
 
     var body: some View {
-        Button { Store.shared.open(banner.message.channelId) } label: {
-            HStack(spacing: 12) {
-                AuthorPicture(message: banner.message, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(banner.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(banner.text).font(.subheadline).foregroundStyle(Color.soft).lineLimit(2).multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: 0)
+        HStack(spacing: 12) {
+            AuthorPicture(message: banner.message, size: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(banner.title).font(.bro(.subheadline, .semibold)).lineLimit(1)
+                Text(banner.text).font(.bro(.subheadline)).foregroundStyle(Color.soft).lineLimit(2).multilineTextAlignment(.leading)
             }
-            .foregroundStyle(Color.ink)
-            .padding(12)
-            .frame(maxWidth: 460)
-            .background(Color.field, in: RoundedRectangle(cornerRadius: 20))
-            .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.soft.opacity(0.25)))
-            .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
-            .contentShape(Rectangle())
+            Spacer(minLength: 0)
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(Color.ink)
+        .padding(12)
+        .frame(maxWidth: 460)
+        .background(Color.field, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.soft.opacity(0.25)))
+        .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+        .contentShape(Rectangle())
         .padding(.horizontal, 10)
         .offset(y: min(0, offset))
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 8)
+        // One gesture for both, so a tap that wobbles a little still opens it.
+        .gesture(
+            DragGesture(minimumDistance: 0)
                 .onChanged { offset = $0.translation.height }
                 .onEnded { drag in
-                    if drag.translation.height < -20 { withAnimation { Store.shared.banner = nil } } else { withAnimation { offset = 0 } }
+                    if drag.translation.height < -20 {
+                        withAnimation { Store.shared.banner = nil }
+                    } else if hypot(drag.translation.width, drag.translation.height) < 30 {
+                        Store.shared.open(banner.message.channelId)
+                    } else {
+                        withAnimation { offset = 0 }
+                    }
                 }
         )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { Store.shared.open(banner.message.channelId) }
         .accessibilityHint("Opens the conversation")
     }
 }

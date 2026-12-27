@@ -16,6 +16,15 @@ enum Local {
     }
 }
 
+/** An account that's signed in on this phone. */
+struct Account: Codable, Identifiable, Hashable {
+    var id: String
+    var username: String
+    var displayName: String
+    var avatarUrl: String?
+    var token: String
+}
+
 /** Where the app connects, and who as. */
 enum Session {
     private static var cached: String?
@@ -44,13 +53,28 @@ enum Session {
         Local.save("server", "\(scheme)://\(host)\(parts.port.map { ":\($0)" } ?? "")")
     }
 
+    static var accounts: [Account] {
+        get {
+            guard let text = Keychain.read("accounts") ?? Local.load("accounts", String?.none) else { return [] }
+            return (try? JSONDecoder().decode([Account].self, from: Data(text.utf8))) ?? []
+        }
+        set {
+            let text = newValue.isEmpty ? nil : (try? JSONEncoder().encode(newValue)).flatMap { String(data: $0, encoding: .utf8) }
+            let kept = Keychain.write(text, "accounts")
+            Local.save("accounts", kept ? nil : text)
+        }
+    }
+
     static var token: String? {
         get {
             #if DEBUG
-            if let test = ProcessInfo.processInfo.environment["BRO_TOKEN"] { return test }
+            if !loaded, let test = ProcessInfo.processInfo.environment["BRO_TOKEN"] {
+                cached = test
+                loaded = true
+            }
             #endif
             if !loaded {
-                cached = Keychain.read() ?? Local.load("token", String?.none)
+                cached = Keychain.read("token") ?? Local.load("token", String?.none)
                 loaded = true
             }
             return cached
@@ -59,31 +83,33 @@ enum Session {
             cached = newValue
             loaded = true
             // Sideloaded copies can't always use the keychain, so fall back.
-            let kept = Keychain.write(newValue)
+            let kept = Keychain.write(newValue, "token")
             Local.save("token", kept ? nil : newValue)
         }
     }
 }
 
 private enum Keychain {
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "app.bro.client",
-        kSecAttrAccount as String: "token",
-    ]
+    private static func query(_ name: String) -> [String: Any] {
+        [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "app.bro.client",
+            kSecAttrAccount as String: name,
+        ]
+    }
 
-    static func read() -> String? {
-        var q = query
+    static func read(_ name: String) -> String? {
+        var q = query(name)
         q[kSecReturnData as String] = true
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
 
-    static func write(_ value: String?) -> Bool {
-        SecItemDelete(query as CFDictionary)
+    static func write(_ value: String?, _ name: String) -> Bool {
+        SecItemDelete(query(name) as CFDictionary)
         guard let value else { return true }
-        var q = query
+        var q = query(name)
         q[kSecValueData as String] = Data(value.utf8)
         q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess

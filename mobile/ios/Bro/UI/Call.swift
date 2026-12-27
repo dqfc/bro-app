@@ -25,8 +25,8 @@ struct CallView: View {
         VStack(spacing: 10) {
             if tiles.isEmpty {
                 VStack(spacing: 8) {
-                    Image(systemName: "phone").font(.largeTitle).foregroundStyle(Color.soft)
-                    Text("Nobody's here yet").font(.title3.bold())
+                    Image(systemName: "phone").font(.bro(.largeTitle)).foregroundStyle(Color.soft)
+                    Text("Nobody's here yet").font(.bro(.title3, .bold))
                     Text("Join, and anyone in the server can hop in with you.").foregroundStyle(Color.soft).multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity, maxHeight: full ? .infinity : nil)
@@ -70,7 +70,7 @@ struct CallView: View {
                 if live, let track {
                     VideoView(track: track, fill: !t.screen && !big, mirror: isMe && !t.screen && voice.frontCamera)
                 } else if t.screen {
-                    Text(live ? "Loading screen" : "Join to watch").font(.footnote).foregroundStyle(Color.soft)
+                    Text(live ? "Loading screen" : "Join to watch").font(.bro(.footnote)).foregroundStyle(Color.soft)
                 } else {
                     Avatar(user: user, size: big ? 110 : 60)
                 }
@@ -81,7 +81,7 @@ struct CallView: View {
                     Text(t.screen ? "\(name): screen" : name).lineLimit(1)
                     if live && !connected { Text("connecting").italic() }
                 }
-                .font(.caption.weight(.medium))
+                .font(.bro(.caption1, .medium))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
@@ -190,8 +190,8 @@ struct IncomingCall: View {
             HStack(spacing: 12) {
                 Avatar(user: store.users[ring.fromUserId], size: 48)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(store.name(ring.fromUserId)).fontWeight(.bold).lineLimit(1)
-                    Text(channel.isGroup ? "Calling \(store.title(channel))" : "Is calling you").font(.footnote).foregroundStyle(Color.soft).lineLimit(1)
+                    Text(store.name(ring.fromUserId)).font(.bro(.body, .bold)).lineLimit(1)
+                    Text(channel.isGroup ? "Calling \(store.title(channel))" : "Is calling you").font(.bro(.footnote)).foregroundStyle(Color.soft).lineLimit(1)
                 }
                 Spacer()
                 Button { store.stopRinging() } label: {

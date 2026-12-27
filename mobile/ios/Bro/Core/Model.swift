@@ -90,8 +90,10 @@ struct Channel: Codable, Identifiable, Hashable {
     var memberIds: [String]?
     /** A group's picture, if it has one. */
     var iconUrl: String?
+    /** Whether it's a group chat. A group can be down to one or two people. */
+    var group: Bool?
 
-    var isGroup: Bool { (memberIds ?? []).count > 2 }
+    var isGroup: Bool { group ?? ((memberIds ?? []).count > 2) }
 }
 
 struct Member: Codable, Hashable, Identifiable {

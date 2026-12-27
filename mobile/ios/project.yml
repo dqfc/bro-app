@@ -30,6 +30,9 @@ targets:
       - path: ../../shared/data
         group: Shared
         buildPhase: resources
+      - path: ../../shared/fonts
+        group: Shared
+        buildPhase: resources
     dependencies:
       - package: WebRTC
       - target: Broadcast

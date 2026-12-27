@@ -31,7 +31,7 @@ struct EmojiView: View {
                 .frame(width: size * 1.15, height: size * 1.15)
                 .accessibilityLabel(custom.name)
         } else {
-            Text(emoji).font(.system(size: size)).lineLimit(1)
+            Text(emoji).font(.bro(size: size)).lineLimit(1)
         }
     }
 }
@@ -94,18 +94,20 @@ struct EmojiPicker: View {
     var title: String
     var pick: (String) -> Void
     @State private var query = ""
+    @State private var tone = Local.load("tone", "")
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 if query.isEmpty {
+                    tones
                     grid("Recent", Emoji.recent)
                     ForEach(Store.shared.serversHereFirst.filter { $0.emojis?.isEmpty == false }) { server in
                         grid(server.name, (server.emojis ?? []).map { ":\($0.name):" })
                     }
                     let others = Store.shared.otherEmojis
                     if !others.isEmpty { grid("Other servers", others.map { ":\($0.name):" }) }
-                    ForEach(Emoji.groups) { group in grid(group.name, group.emoji.compactMap(\.first)) }
+                    ForEach(Emoji.grids[tone] ?? []) { grid($0.name, $0.emoji) }
                 } else {
                     grid(nil, Emoji.search(query))
                 }
@@ -117,8 +119,27 @@ struct EmojiPicker: View {
         .presentationDetents([.medium, .large])
     }
 
+    private var tones: some View {
+        HStack(spacing: 4) {
+            ForEach(Emoji.tones, id: \.self) { each in
+                Button {
+                    tone = each
+                    Local.save("tone", each)
+                } label: {
+                    EmojiView(emoji: Emoji.wave(each), size: 24)
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                        .background(each == tone ? Color.go.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(each.isEmpty ? "No skin tone" : "Skin tone \(each)")
+                .accessibilityAddTraits(each == tone ? .isSelected : [])
+            }
+        }
+    }
+
     @ViewBuilder private func grid(_ title: String?, _ list: [String]) -> some View {
-        if let title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Color.soft) }
+        if let title { Text(title).font(.bro(.footnote, .semibold)).foregroundStyle(Color.soft) }
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 46))], spacing: 6) {
             ForEach(list, id: \.self) { emoji in
                 Button {

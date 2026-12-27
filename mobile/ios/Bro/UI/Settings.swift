@@ -22,6 +22,7 @@ struct SettingsView: View {
                     }
                 }
                 Section {
+                    Button("Switch account") { store.sheet = .accounts }
                     ConfirmButton(
                         title: "Log out?", message: "You'll need your password to come back.", action: "Log out",
                         run: { await store.logout() }, label: { Text("Log out") }
@@ -190,13 +191,13 @@ private struct LookSettings: View {
             Section {
                 ForEach(credits) { c in
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(c.use).font(.footnote).foregroundStyle(Color.soft)
+                        Text(c.use).font(.bro(.footnote)).foregroundStyle(Color.soft)
                         Link(c.title, destination: URL(string: "https://freesound.org/people/\(c.by)/sounds/\(c.id)/")!)
                         HStack(spacing: 4) {
                             Text("by \(c.by),")
                             Link(c.cc0 ? "CC0" : "CC BY 4.0", destination: URL(string: c.cc0 ? "https://creativecommons.org/publicdomain/zero/1.0/" : "https://creativecommons.org/licenses/by/4.0/")!)
                         }
-                        .font(.footnote)
+                        .font(.bro(.footnote))
                     }
                     .buttonStyle(.borderless)
                 }
@@ -204,6 +205,11 @@ private struct LookSettings: View {
                 Text("Sound credits")
             } footer: {
                 Text("From Freesound. Converted to MP3, with the volume adjusted.")
+            }
+            Section("Emoji credits") {
+                Link("Twemoji", destination: URL(string: "https://github.com/jdecked/twemoji")!)
+                Link("By Twitter and its contributors, CC BY 4.0. Made into a font.", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                    .font(.bro(.footnote))
             }
         }
         .navigationTitle("Look and sound")
@@ -327,7 +333,7 @@ private struct PeopleSettings: View {
                 )
             }
         }
-        .font(.subheadline)
+        .font(.bro(.subheadline))
         .buttonStyle(.borderless)
     }
 }

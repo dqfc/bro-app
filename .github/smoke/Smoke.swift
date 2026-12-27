@@ -68,7 +68,7 @@ final class Smoke: XCTestCase {
         // Changes the picture, then opens a message from someone new while the group is still being edited.
         title("Campers").tap(); sleep(1); has("Change picture").tap(); sleep(4); shot("picker")
         let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
-        print("RESULT photo: \(photo.waitForExistence(timeout: 10))"); if photo.exists { photo.tap() }
+        print("RESULT photo: \(photo.waitForExistence(timeout: 10))"); if photo.exists { tapAt(photo) }
         let done = app.navigationBars["Crop picture"].buttons["Done"]
         print("RESULT crop: \(done.waitForExistence(timeout: 10))"); shot("crop"); if done.exists { done.tap() }
         sleep(3); shot("cropped")
@@ -88,5 +88,51 @@ final class Smoke: XCTestCase {
         at(b.frame.midX, b.frame.midY).press(forDuration: 0.05, thenDragTo: at(b.frame.midX + 5, b.frame.midY + 11)); check("wobbly tap", "Mia")
         dm("kim", "held kim"); let h = banner("held kim")
         at(h.frame.midX, h.frame.midY).press(forDuration: 0.6); check("long tap", "Kim")
+    }
+
+    func testTitles() {
+        continueAfterFailure = true
+        _ = open()
+        app.buttons["Back"].firstMatch.tap(); sleep(1)
+        find("Direct messages").tap(); sleep(1); shot("dms")
+        for (what, name) in [("person", "Priya with"), ("short", "Sam"), ("group", "Campers")] {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap(); sleep(2); shot(what)
+            let bar = app.navigationBars.firstMatch
+            let title = bar.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.frame
+            let back = bar.buttons["Back"].firstMatch.frame, call = bar.buttons["Start call"].firstMatch.frame
+            let ok = title.width > 0 && title.minX >= back.maxX && title.maxX <= call.minX
+            print("RESULT \(what): \(ok ? "fits" : "OVERLAPS") back \(back) title \(title) call \(call) screen \(app.frame.width)"); XCTAssert(ok, what)
+            bar.buttons["Back"].firstMatch.tap(); sleep(1)
+        }
+    }
+
+    func testAccounts() {
+        continueAfterFailure = true
+        _ = open(); toDms()
+        has("Olive").firstMatch.tap(); sleep(1); shot("me menu")
+        app.buttons["Switch account"].firstMatch.tap(); sleep(1); shot("accounts")
+        app.buttons["Add an account"].firstMatch.tap(); sleep(1)
+        let name = "alt\(Int(Date().timeIntervalSince1970) % 100000)"
+        for (field, text) in [("Username", name), ("Display name", "Second me 😂")] { let f = app.textFields[field].firstMatch; f.tap(); f.typeText(text) }
+        let pass = app.secureTextFields["Password"].firstMatch; pass.tap(); pass.typeText("password123"); shot("add account")
+        app.buttons["Create account"].firstMatch.tap(); sleep(4); shot("second account")
+        let save = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]; if save.exists { save.tap() }
+        let there = has("Second me").exists; print("RESULT new account: \(there)"); XCTAssert(there)
+        has("Second me").firstMatch.tap(); sleep(1); app.buttons["Switch account"].firstMatch.tap(); sleep(1); shot("two accounts")
+        has("@olive").firstMatch.tap(); sleep(3); shot("back")
+        let back = has("Olive").exists && !has("Second me").exists; print("RESULT back again: \(back)"); XCTAssert(back)
+    }
+
+    func testEmoji() {
+        continueAfterFailure = true
+        _ = open()
+        let box = app.textFields.firstMatch.exists ? app.textFields.firstMatch : app.textViews.firstMatch
+        box.tap(); sleep(1); if app.buttons["Continue"].exists { app.buttons["Continue"].tap(); sleep(1) }
+        box.typeText("Hi 😂 :flag_cw: 12 👋🏽 **bold ❤️** _slanted 🏴‍☠️_"); shot("typing emoji")
+        app.buttons["Send"].firstMatch.tap(); sleep(2); shot("sent emoji")
+        app.buttons["Add files"].firstMatch.tap(); sleep(1); app.buttons["Emoji"].firstMatch.tap(); sleep(2); shot("picker")
+        app.buttons["Skin tone 4"].firstMatch.tap(); app.swipeUp(velocity: .fast); app.swipeUp(velocity: .fast); sleep(1); shot("picker lower")
+        app.buttons["Close"].firstMatch.tap(); sleep(1); toDms(); find("Direct messages").tap(); sleep(1); row("Campers").tap(); sleep(1); title("Campers").tap(); sleep(1); app.swipeUp(); sleep(1); shot("group people")
+        let remove = app.buttons["Remove"].firstMatch; print("RESULT remove button: \(remove.exists)"); if remove.exists { remove.tap(); sleep(1); shot("remove"); app.alerts.buttons["Remove"].firstMatch.tap(); sleep(2); shot("removed") }
     }
 }

@@ -220,7 +220,7 @@ private struct InviteSettings: View {
                 ForEach(items ?? []) { invite in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(invite.code).font(.callout.monospaced())
-                        Text(detail(invite)).font(.footnote).foregroundStyle(Color.soft)
+                        Text(detail(invite)).font(.bro(.footnote)).foregroundStyle(Color.soft)
                         HStack(spacing: 18) {
                             Button("Copy link") { copy(inviteLink(invite.code), "Invite link copied") }
                             Button("Delete", role: .destructive) {
@@ -283,7 +283,7 @@ private struct WebhookSettings: View {
                         Picture(id: hook.name, name: hook.name, url: hook.avatarUrl, size: 38)
                         VStack(alignment: .leading) {
                             Text(hook.name)
-                            Text("#\(server.channels.first { $0.id == hook.channelId }?.name ?? "")").font(.footnote).foregroundStyle(Color.soft)
+                            Text("#\(server.channels.first { $0.id == hook.channelId }?.name ?? "")").font(.bro(.footnote)).foregroundStyle(Color.soft)
                         }
                         Spacer()
                         Button("Copy URL") { copy("\(Session.server)\(hook.path)", "Webhook URL copied. Keep it secret.") }

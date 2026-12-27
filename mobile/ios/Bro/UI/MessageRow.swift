@@ -36,26 +36,26 @@ struct MarkdownText: View {
     }
 
     @ViewBuilder private func view(_ block: Markdown.Block) -> some View {
-        let body: Font = small ? .subheadline : .body
+        let style: UIFont.TextStyle = small ? .subheadline : .body
         switch block {
-        case .jumbo(let emoji): Text(emoji).font(.system(size: 40))
-        case .text(let parts): rich(styled(parts), size: isOnlyEmoji(parts) ? 48 : small ? 19 : 22).font(body)
-        case .heading(let level, let parts): rich(styled(parts)).font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+        case .jumbo(let emoji): Text(emoji).font(.bro(size: 40))
+        case .text(let parts): rich(styled(parts), size: isOnlyEmoji(parts) ? 48 : small ? 19 : 22, style)
+        case .heading(let level, let parts): rich(styled(parts), level == 1 ? .title2 : level == 2 ? .title3 : .headline, level < 3 ? .bold : .semibold)
         case .quote(let parts):
-            rich(styled(parts)).font(body)
+            rich(styled(parts), style)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) { Capsule().fill(Color.soft.opacity(0.5)).frame(width: 3) }
         case .code(let code):
-            ScrollView(.horizontal) { Text(code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(10) }
+            ScrollView(.horizontal) { Text(code).font(Font(UIFont.bro(.footnote, mono: true))).textSelection(.enabled).padding(10) }
                 .background(Color.field, in: RoundedRectangle(cornerRadius: 8))
         case .list(let ordered, let start, let items):
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(ordered ? "\(start + i)." : "•").foregroundStyle(Color.soft)
-                        rich(styled(item))
+                        rich(styled(item), style)
                     }
-                    .font(body)
+                    .font(.bro(style))
                 }
             }
         }
@@ -78,11 +78,16 @@ struct MarkdownText: View {
     }
 
     /** Text with its custom emoji drawn in, or their names while they load. */
-    private func rich(_ source: AttributedString, size: CGFloat = 22) -> Text {
+    private func rich(_ source: AttributedString, size: CGFloat = 22, _ style: UIFont.TextStyle, _ weight: UIFont.Weight = .regular) -> Text {
         var out = Text("")
         for run in source.runs {
             guard let name = run[EmojiKey.self], let custom = Store.shared.emoji(name) else {
-                out = out + Text(AttributedString(source[run.range]))
+                var piece = AttributedString(source[run.range])
+                let intent = run.inlinePresentationIntent ?? []
+                piece.inlinePresentationIntent = nil
+                let heavy = intent.contains(.stronglyEmphasized) ? max(weight.rawValue, UIFont.Weight.bold.rawValue) : weight.rawValue
+                piece.font = Font(UIFont.bro(style, UIFont.Weight(heavy), italic: intent.contains(.emphasized), mono: intent.contains(.code)))
+                out = out + Text(piece)
                 continue
             }
             // Neighbours that are the same are one run.
@@ -186,7 +191,7 @@ struct AuthorName: View {
     var body: some View {
         let user = Store.shared.users[message.authorId]
         HStack(spacing: 5) {
-            Text(message.webhook?.name ?? user?.displayName ?? "Unknown").fontWeight(.semibold).lineLimit(1)
+            Text(message.webhook?.name ?? user?.displayName ?? "Unknown").font(.bro(.body, .semibold)).lineLimit(1)
             if message.webhook != nil { Tag("Webhook") } else if user?.isBot == true { Tag("Bot") }
         }
     }
@@ -202,14 +207,14 @@ struct MessageRow: View {
         if message.system != nil { event } else { row }
     }
 
-    private static let icons = ["pin": "pin.fill", "add": "person.badge.plus", "name": "pencil", "icon": "photo"]
+    private static let icons = ["pin": "pin.fill", "add": "person.badge.plus", "name": "pencil", "icon": "photo", "remove": "person.badge.minus"]
 
     /** Something that happened, such as someone joining. */
     private var event: some View {
         HStack(spacing: 12) {
             Image(systemName: Self.icons[message.system ?? ""] ?? "arrow.right.circle").foregroundStyle(Color.go).frame(width: 40)
-            (Text(store.name(message.authorId)).fontWeight(.semibold).foregroundStyle(Color.ink) + Text(" \(message.content)  ") + Text(message.date, style: .time).font(.caption))
-                .font(.subheadline)
+            (Text(store.name(message.authorId)).font(.bro(.subheadline, .semibold)).foregroundStyle(Color.ink) + Text(" \(message.content)  ") + Text(message.date, style: .time).font(.bro(.caption1)))
+                .font(.bro(.subheadline))
                 .foregroundStyle(Color.soft)
             Spacer(minLength: 0)
         }
@@ -247,11 +252,11 @@ struct MessageRow: View {
                     if head { header }
                     if let from = message.forwarded {
                         Label("Forwarded from \(from.authorId.flatMap { store.users[$0]?.displayName } ?? from.name)", systemImage: "arrowshape.turn.up.right.fill")
-                            .font(.caption)
+                            .font(.bro(.caption1))
                             .foregroundStyle(Color.soft)
                     }
                     if !message.content.isEmpty { MessageText(text: message.content, message: message, held: message.content.contains("://") || message.content.contains("@") ? options : nil) }
-                    if message.editedAt != nil { Text("edited").font(.caption2).foregroundStyle(Color.soft) }
+                    if message.editedAt != nil { Text("edited").font(.bro(.caption2)).foregroundStyle(Color.soft) }
                     ForEach(invites(in: message.content), id: \.self) { InviteCard(code: $0) }
                     ForEach(message.attachments) { AttachmentView(attachment: $0, message: message) }
                     ForEach(Array(message.embeds.enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed) }
@@ -277,19 +282,19 @@ struct MessageRow: View {
         HStack(spacing: 7) {
             Button { if message.webhook == nil { store.sheet = .profile(message.authorId) } } label: { AuthorName(message: message) }
                 .buttonStyle(.plain)
-            Text(message.date, style: .time).font(.caption).foregroundStyle(Color.soft)
-            if message.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Color.soft).accessibilityLabel("Pinned") }
+            Text(message.date, style: .time).font(.bro(.caption1)).foregroundStyle(Color.soft)
+            if message.pinned { Image(systemName: "pin.fill").font(.bro(.caption2)).foregroundStyle(Color.soft).accessibilityLabel("Pinned") }
         }
     }
 
     @ViewBuilder private var reply: some View {
         HStack(spacing: 6) {
-            Image(systemName: "arrowshape.turn.up.left.fill").font(.caption2)
+            Image(systemName: "arrowshape.turn.up.left.fill").font(.bro(.caption2))
             if let r = message.replyTo {
                 let text = Markdown.plain(r.content)
                 Button { store.jumpTo = r.id } label: {
                     HStack(spacing: 5) {
-                        Text(r.webhookName ?? store.name(r.authorId)).fontWeight(.semibold)
+                        Text(r.webhookName ?? store.name(r.authorId)).font(.bro(.footnote, .semibold))
                         Text(text.isEmpty ? (r.hasAttachments ? "Sent a file" : "Sent a message") : text)
                     }
                     .lineLimit(1)
@@ -299,7 +304,7 @@ struct MessageRow: View {
                 Text("Original message was deleted").italic()
             }
         }
-        .font(.footnote)
+        .font(.bro(.footnote))
         .foregroundStyle(Color.soft)
         .padding(.leading, 52)
     }
@@ -311,7 +316,7 @@ struct MessageRow: View {
                 Button { store.react(message, r.emoji) } label: {
                     HStack(spacing: 5) {
                         EmojiView(emoji: r.emoji, size: 17)
-                        Text("\(r.userIds.count)").font(.footnote.weight(.semibold))
+                        Text("\(r.userIds.count)").font(.bro(.footnote, .semibold))
                     }
                     .padding(.horizontal, 9)
                     .frame(height: 30)
@@ -372,18 +377,18 @@ struct PendingRow: View {
             Avatar(user: Store.shared.me, size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 7) {
-                    Text(Store.shared.me?.displayName ?? "").fontWeight(.semibold)
-                    if message.error == nil { Text("Sending").font(.caption).foregroundStyle(Color.soft) }
+                    Text(Store.shared.me?.displayName ?? "").font(.bro(.body, .semibold))
+                    if message.error == nil { Text("Sending").font(.bro(.caption1)).foregroundStyle(Color.soft) }
                 }
                 MessageText(text: message.content)
-                ForEach(message.attachments) { Text($0.name).font(.footnote).foregroundStyle(Color.soft) }
+                ForEach(message.attachments) { Text($0.name).font(.bro(.footnote)).foregroundStyle(Color.soft) }
                 if let error = message.error {
                     ErrorText(error)
                     HStack(spacing: 18) {
                         Button("Try again") { Store.shared.deliver(channelId, message.nonce) }
                         Button("Discard", role: .destructive) { Store.shared.dropPending(channelId, message.nonce) }
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.bro(.subheadline, .semibold))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -418,7 +423,7 @@ struct AttachmentView: View {
                     GifPicture(video: attachment.videoUrl, url: Store.shared.media(attachment.type == "image/gif" ? attachment.url : attachment.thumbUrl ?? attachment.url)) { failed in
                         ZStack {
                             Color.field
-                            if failed { Label(attachment.name, systemImage: "photo").font(.footnote).foregroundStyle(Color.soft).padding(8) }
+                            if failed { Label(attachment.name, systemImage: "photo").font(.bro(.footnote)).foregroundStyle(Color.soft).padding(8) }
                         }
                     }
                     .frame(width: size.width, height: size.height)
@@ -432,7 +437,7 @@ struct AttachmentView: View {
                 press {
                     ZStack {
                         VideoThumb(attachment: attachment)
-                        Image(systemName: "play.fill").font(.title2).foregroundStyle(.white).frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle())
+                        Image(systemName: "play.fill").font(.bro(.title2)).foregroundStyle(.white).frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle())
                     }
                     .frame(width: size.width, height: size.height)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -467,10 +472,10 @@ struct AttachmentView: View {
     private var file: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Image(systemName: attachment.isAudio ? "waveform" : "doc.fill").font(.title2).foregroundStyle(Color.accentText)
+                Image(systemName: attachment.isAudio ? "waveform" : "doc.fill").font(.bro(.title2)).foregroundStyle(Color.accentText)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(attachment.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                    Text(formatBytes(Double(attachment.size))).font(.footnote).foregroundStyle(Color.soft)
+                    Text(attachment.name).font(.bro(.body, .medium)).lineLimit(1).truncationMode(.middle)
+                    Text(formatBytes(Double(attachment.size))).font(.bro(.footnote)).foregroundStyle(Color.soft)
                 }
                 Spacer(minLength: 4)
                 Button {
@@ -479,7 +484,7 @@ struct AttachmentView: View {
                         shared = SharedFile(url: try await Files.download(url, name: attachment.name))
                     }
                 } label: {
-                    if action.busy { ProgressView().frame(width: 40, height: 40) } else { Image(systemName: "arrow.down.circle").font(.title2).frame(width: 40, height: 40) }
+                    if action.busy { ProgressView().frame(width: 40, height: 40) } else { Image(systemName: "arrow.down.circle").font(.bro(.title2)).frame(width: 40, height: 40) }
                 }
                 .accessibilityLabel("Download \(attachment.name)")
             }
@@ -533,7 +538,7 @@ private struct AudioPlayer: View {
 
     var body: some View {
         if failed {
-            Text("This format can't play here, but you can download it.").font(.footnote).foregroundStyle(Color.soft)
+            Text("This format can't play here, but you can download it.").font(.bro(.footnote)).foregroundStyle(Color.soft)
         } else {
             controls
         }
@@ -606,7 +611,7 @@ private struct MediaViewer: View {
             }
             HStack {
                 Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 48, height: 48) }.accessibilityLabel("Close")
-                Text(attachment.name).font(.subheadline).lineLimit(1).frame(maxWidth: .infinity)
+                Text(attachment.name).font(.bro(.subheadline)).lineLimit(1).frame(maxWidth: .infinity)
                 Button {
                     action.run {
                         guard let url = Store.shared.media(attachment.url, download: true) else { return }
@@ -666,15 +671,15 @@ private struct EmbedCard: View {
         VStack(alignment: .leading, spacing: 6) {
             if let title = embed.title {
                 if let url = embed.url.flatMap({ URL(string: $0) }) {
-                    Link(title, destination: url).font(.headline)
+                    Link(title, destination: url).font(.bro(.headline))
                 } else {
-                    Text(title).font(.headline)
+                    Text(title).font(.bro(.headline))
                 }
             }
             if let text = embed.description { MarkdownText(text: text, small: true) }
             ForEach(Array((embed.fields ?? []).enumerated()), id: \.offset) { _, field in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(field.name).font(.footnote.bold())
+                    Text(field.name).font(.bro(.footnote, .bold))
                     MarkdownText(text: field.value, small: true)
                 }
             }
@@ -683,7 +688,7 @@ private struct EmbedCard: View {
                     .frame(maxWidth: .infinity, maxHeight: 260)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             }
-            if let footer = embed.footer { Text(footer).font(.caption).foregroundStyle(Color.soft) }
+            if let footer = embed.footer { Text(footer).font(.bro(.caption1)).foregroundStyle(Color.soft) }
         }
         .padding(12)
         .padding(.leading, 4)

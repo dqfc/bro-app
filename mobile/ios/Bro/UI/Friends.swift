@@ -64,7 +64,7 @@ struct FriendsView: View {
 
     private func answer(_ icon: String, _ label: String, _ back: Color, _ ink: Color, _ run: @escaping @MainActor () async throws -> Void) -> some View {
         Button { attempt(run) } label: {
-            Image(systemName: icon).font(.body.weight(.bold)).foregroundStyle(ink).frame(width: 42, height: 42).background(back, in: Circle())
+            Image(systemName: icon).font(.bro(.body, .bold)).foregroundStyle(ink).frame(width: 42, height: 42).background(back, in: Circle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(label)
@@ -119,8 +119,8 @@ struct FriendsView: View {
 
     private func nobody(any: Bool) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: "person.2").font(.largeTitle).foregroundStyle(Color.soft)
-            Text(any ? "Nobody's online" : "No friends yet").font(.headline)
+            Image(systemName: "person.2").font(.bro(.largeTitle)).foregroundStyle(Color.soft)
+            Text(any ? "Nobody's online" : "No friends yet").font(.bro(.headline))
             Text(any ? "Your friends show up here when they're around." : "Send someone a request to get started.")
                 .foregroundStyle(Color.soft)
                 .multilineTextAlignment(.center)

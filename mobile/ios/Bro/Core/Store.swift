@@ -41,6 +41,7 @@ enum Sheet: Identifiable, Hashable {
     case invite(String)
     case join(String)
     case settings
+    case accounts
     case profile(String)
     case newDm
     case addPeople(String)
@@ -68,6 +69,8 @@ final class Store {
     var online = true
     var connId = ""
     var me: User?
+    /** Everyone signed in on this phone. */
+    var accounts = Session.accounts
     var users: [String: User] = [:]
     var servers: [Server] = []
     var dms: [Channel] = []
@@ -91,6 +94,8 @@ final class Store {
     /** The conversation on screen, if there is one. */
     var channelId: String?
     var path: [Route] = []
+    /** The conversation whose screen is really up, whatever the path says. */
+    @ObservationIgnored var showing: String?
     /** Message to scroll to and highlight. */
     var jumpTo: Int?
 
@@ -130,6 +135,9 @@ final class Store {
     func server(_ id: String?) -> Server? { servers.first { $0.id == id } }
     func name(_ userId: String) -> String { users[userId]?.displayName ?? "Unknown" }
     func others(_ ch: Channel) -> [String] { (ch.memberIds ?? []).filter { $0 != me?.id } }
+
+    /** The other person in a direct message that isn't a group. */
+    func partner(_ ch: Channel) -> User? { ch.type == .dm && !ch.isGroup ? others(ch).first.flatMap { users[$0] } : nil }
 
     func title(_ ch: Channel) -> String {
         if ch.type != .dm || !ch.name.isEmpty { return ch.name }
@@ -246,6 +254,15 @@ final class Store {
         self.channelId = channelId
         sheet = nil
         path = [.channel(channelId)]
+        // A change to the path can get lost while a sheet or picker is still closing.
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard self.channelId == channelId, path == [.channel(channelId)], showing != channelId else { return }
+            path = []
+            try? await Task.sleep(for: .milliseconds(50))
+            path = [.channel(channelId)]
+            self.channelId = channelId
+        }
     }
 
     func openFriends() {
@@ -267,9 +284,19 @@ final class Store {
 
     // MARK: Accounts
 
+    /** Signs in, or switches to another account that's already signed in here. */
     func login(_ token: String) {
+        clear()
         Session.token = token
         Socket.shared.start()
+    }
+
+    /** Keeps the account in use on the list, with its latest name and picture. */
+    private func rememberAccount() {
+        guard let me, let token = Session.token else { return }
+        let now = Account(id: me.id, username: me.username, displayName: me.displayName, avatarUrl: me.avatarUrl, token: token)
+        if let i = accounts.firstIndex(where: { $0.id == me.id }) { accounts[i] = now } else { accounts.append(now) }
+        Session.accounts = accounts
     }
 
     func logout() async {
@@ -278,8 +305,16 @@ final class Store {
         loggedOut()
     }
 
+    /** Carries on as another account if there is one. */
     private func loggedOut() {
+        accounts.removeAll { $0.token == Session.token }
+        Session.accounts = accounts
+        if let next = accounts.first { return login(next.token) }
+        clear()
         Session.token = nil
+    }
+
+    private func clear() {
         Socket.shared.stop()
         Voice.shared.leave()
         Local.save("drafts", [String: String]?.none)
@@ -387,6 +422,12 @@ final class Store {
         case "dm_upsert":
             let dm = try body(Channel.self)
             if let i = dms.firstIndex(where: { $0.id == dm.id }) { dms[i] = dm } else { dms.insert(dm, at: 0) }
+        case "dm_remove":
+            let gone = try body(Removed.self).id
+            if voice.contains(where: { $0.channelId == gone && $0.connId == connId }) { Voice.shared.leave() }
+            dms.removeAll { $0.id == gone }
+            if [.editChannel(gone), .members(gone), .addPeople(gone)].contains(sheet) { sheet = nil }
+            leaveMissingChannel()
         case "friend_update":
             let friend = try body(Friend.self)
             let known = friends.first { $0.userId == friend.userId }?.state
@@ -475,6 +516,7 @@ final class Store {
         messages = messages.filter { $0.key == channelId && !$0.value.hasAfter }
         online = true
         phase = .ready
+        rememberAccount()
         if let id = serverId, server(id) == nil { selectServer(servers.first?.id) }
         if serverId == nil && dms.isEmpty && friends.isEmpty { selectServer(servers.first?.id) }
         leaveMissingChannel()

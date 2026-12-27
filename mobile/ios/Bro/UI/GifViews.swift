@@ -66,7 +66,7 @@ struct GifPicker: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(Color.soft)
+        Text(text).font(.bro(.footnote, .semibold)).foregroundStyle(Color.soft)
     }
 
     private func loadMore() async {
@@ -168,7 +168,7 @@ struct FavoriteButton: View {
         let on = store.isFavorite(gif)
         Button { store.favorite(gif, !on) } label: {
             Image(systemName: on ? "star.fill" : "star")
-                .font(.footnote.weight(.semibold))
+                .font(.bro(.footnote, .semibold))
                 .foregroundStyle(on ? Color.yellow : .white)
                 .frame(width: 30, height: 30)
                 .background(.black.opacity(0.55), in: Circle())

@@ -88,9 +88,9 @@ struct InviteCard: View {
         HStack(spacing: 12) {
             InviteIcon(lookup: lookup, size: 44)
             VStack(alignment: .leading, spacing: 2) {
-                Text(lookup.info != nil ? lookup.name : lookup.error != nil ? "Invite not available" : "Loading invite").fontWeight(.semibold).lineLimit(1)
+                Text(lookup.info != nil ? lookup.name : lookup.error != nil ? "Invite not available" : "Loading invite").font(.bro(.body, .semibold)).lineLimit(1)
                 Text(action.error ?? lookup.error ?? (lookup.info == nil ? "Server invite" : "Server invite, \(lookup.members)"))
-                    .font(.footnote).foregroundStyle(action.error == nil ? Color.soft : Color.dangerText).lineLimit(2)
+                    .font(.bro(.footnote)).foregroundStyle(action.error == nil ? Color.soft : Color.dangerText).lineLimit(2)
             }
             Spacer(minLength: 4)
             if let info = lookup.info {
@@ -99,7 +99,7 @@ struct InviteCard: View {
                     action.run { if joined { await showServer(info.serverId) } else { try await joinInvite(code) } }
                 } label: {
                     Group {
-                        if action.busy { ProgressView() } else { Text(joined ? "Open" : "Join").fontWeight(.semibold) }
+                        if action.busy { ProgressView() } else { Text(joined ? "Open" : "Join").font(.bro(.body, .semibold)) }
                     }
                     .frame(minWidth: 40)
                     .frame(height: 40)
@@ -130,7 +130,7 @@ struct JoinServer: View {
                 let joined = lookup.server != nil
                 InviteIcon(lookup: lookup, size: 76)
                 VStack(spacing: 4) {
-                    Text(lookup.name).font(.title2.bold()).multilineTextAlignment(.center)
+                    Text(lookup.name).font(.bro(.title2, .bold)).multilineTextAlignment(.center)
                     Text(joined ? "You're already in this server" : info.inviter.map { "Invited by \($0), \(lookup.members)" } ?? lookup.members)
                         .foregroundStyle(Color.soft).multilineTextAlignment(.center)
                 }
