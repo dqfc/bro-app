@@ -258,6 +258,8 @@ final class Voice {
     /** The end of a call, or something more important such as a phone call. */
     func systemStoppedSound() {
         soundOn = false
+        // We took over from iOS during the call.
+        if Sounds.shared.inCall, !bySystem, channelId != nil { try? startSound() }
         guard !Sounds.shared.inCall else { return }
         Sounds.shared.useAppSession()
         Sounds.shared.keepAwake()

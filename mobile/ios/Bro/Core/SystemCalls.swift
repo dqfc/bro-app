@@ -13,7 +13,13 @@ import WebRTC
 final class SystemCalls: NSObject {
     static let shared = SystemCalls()
 
-    private struct Call { var id = UUID(); var channelId: String; var connected = false }
+    private struct Call {
+        var id = UUID()
+        var channelId: String
+        var connected = false
+        /** When iOS began showing it. */
+        var since: Date?
+    }
     private final class Once { var done = false }
 
     private let provider: CXProvider
@@ -26,6 +32,8 @@ final class SystemCalls: NSObject {
     private var onStarted: (@MainActor (Bool) -> Void)?
     /** Rings with our own screen, if iOS can't. */
     private var ringOurselves: (@MainActor (Bool) -> Void)?
+    /** iOS ends every call by itself, which happens where it can't show them. We do without it until the app is opened again. */
+    private var useless = false
     /** Whether iOS has the call's sound running. */
     private(set) var soundOn = false
 
@@ -64,6 +72,7 @@ final class SystemCalls: NSObject {
     /** `refused` gets true if a Focus is why, so nothing should make a sound. */
     func ring(_ channelId: String, name: String, refused: @escaping @MainActor (Bool) -> Void) {
         stopRinging()
+        if useless { return refused(false) }
         let call = Call(channelId: channelId)
         ringing = call
         ringOurselves = refused
@@ -76,6 +85,7 @@ final class SystemCalls: NSObject {
             }
             guard !once.done else { return }
             once.done = true
+            if error == nil, !late, self.ringing?.id == call.id { self.ringing?.since = .now }
             guard error != nil || late, self.ringing?.id == call.id else { return }
             self.ringing = nil
             let code = (error as? CXErrorCodeIncomingCallError)?.code
@@ -100,7 +110,8 @@ final class SystemCalls: NSObject {
     /** Tells iOS you're joining a call. True means it will start the sound. */
     func start(_ channelId: String, name: String) async -> Bool {
         if current?.channelId == channelId { return true }
-        let call = Call(channelId: channelId)
+        if useless { return false }
+        let call = Call(channelId: channelId, since: .now)
         current = call
         let action = CXStartCallAction(call: call.id, handle: CXHandle(type: .generic, value: name))
         // Joining is slow enough that iOS would give up on the call, so it goes first.
@@ -166,6 +177,8 @@ final class SystemCalls: NSObject {
         ringing = nil
         current = call
         current?.connected = true
+        // Its screen works, so ending it there always means you did.
+        current?.since = nil
         let voice = Voice.shared
         // Anything else has ended by now, or was still being joined.
         voice.leave(sound: false, next: call.channelId)
@@ -175,12 +188,16 @@ final class SystemCalls: NSObject {
     }
 
     private func hungUp(_ action: CXEndCallAction) {
-        if ringing?.id == action.callUUID {
+        if let call = ringing, call.id == action.callUUID {
             ringing = nil
-            Store.shared.stopRinging()
-        } else if current?.id == action.callUUID {
+            // Nobody declines a call the moment it shows up.
+            if call.since.map({ $0.timeIntervalSinceNow > -1 }) ?? true { useless = true }
+            if useless { ringOurselves?(false) } else { Store.shared.stopRinging() }
+        } else if let call = current, call.id == action.callUUID {
             current = nil
-            Voice.shared.leave()
+            // Nor before there's any sound, just after joining it in the app.
+            if !soundOn, let since = call.since, since.timeIntervalSinceNow > -2 { useless = true }
+            if useless { Voice.shared.systemGone() } else { Voice.shared.leave() }
         }
         action.fulfill()
     }
