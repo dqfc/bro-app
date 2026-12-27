@@ -27,6 +27,8 @@ object Twemoji {
     }) {
         init {
             setReplaceAll(true)
+            // It's off by default from Android 15, where the phone keeps its own emoji up to date.
+            setUseAfterUpdatableSystemFonts(true)
         }
     }
 }

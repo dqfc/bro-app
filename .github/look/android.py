@@ -1,4 +1,4 @@
-# Tries the newest parts of the Android app in an emulator.
+# Tries the newest parts of the Android app in an emulator, emoji included.
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 out = sys.argv[1]
