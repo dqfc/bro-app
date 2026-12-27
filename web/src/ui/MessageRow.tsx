@@ -15,6 +15,7 @@ import { FavoriteButton } from "./GifPicker";
 import { InviteCard } from "./Invite";
 import { GifVideo } from "./GifVideo";
 import { useSwipe } from "./swipe";
+import { VideoPlayer } from "./VideoPlayer";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
 
 const EVENTS = { join: LogIn, pin: Pin, add: UserPlus, name: Pencil, icon: ImageIcon, remove: UserMinus };
@@ -410,7 +411,7 @@ function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
     );
   }
   if (!broken && a.type.startsWith("video/")) {
-    return <video className="media" style={box(a)} src={src} controls preload="metadata" playsInline onError={() => setBroken(true)} />;
+    return <VideoPlayer src={src} name={a.name} file={mediaUrl(a.url, true)} style={box(a)} onError={() => setBroken(true)} />;
   }
   return (
     <div className="file">

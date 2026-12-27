@@ -383,6 +383,28 @@ a.mention:hover { text-decoration: underline; }
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .media { display: block; max-width: 100%; border-radius: 11px; overflow: hidden; background: var(--field); }
 .media img, .media video { display: block; width: 100%; height: 100%; max-height: inherit; object-fit: contain; }
+.video-player { position: relative; align-self: flex-start; min-width: min(230px, 100%); background: #000; color: #fff; container-type: inline-size; }
+.video-player video { cursor: pointer; }
+.video-start { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: #000a; color: #fff; }
+.video-start:hover { background: var(--go); color: var(--go-ink); }
+.video-start svg { width: 25px; height: 25px; margin-left: 4px; }
+.video-bar { position: absolute; inset: auto 0 0; padding: 26px 10px 4px; background: linear-gradient(transparent, #000b); pointer-events: none; }
+.video-bar > *, .video-buttons > * { pointer-events: auto; }
+.video-buttons { display: flex; align-items: center; gap: 2px; transition: opacity 0.15s; }
+.video-buttons button, .video-buttons a { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 8px; color: #fff; }
+.video-buttons button:hover, .video-buttons a:hover { background: #fff3; }
+.video-buttons svg { width: 18px; height: 18px; }
+.video-buttons span { flex: 1; padding-left: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* While it plays, only the progress bar stays. */
+.video-player.playing:not(:hover, :focus-within) .video-buttons { opacity: 0; }
+.scrub { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: none; cursor: pointer; touch-action: none; }
+.scrub::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(var(--go), var(--go)) 0 / var(--at) 100% no-repeat, linear-gradient(#fff7, #fff7) 0 / var(--loaded) 100% no-repeat, #fff4; }
+.scrub::-moz-range-track { height: 5px; border-radius: 3px; background: linear-gradient(var(--go), var(--go)) 0 / var(--at) 100% no-repeat, linear-gradient(#fff7, #fff7) 0 / var(--loaded) 100% no-repeat, #fff4; }
+.scrub::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0008; }
+.scrub::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0008; }
+.scrub.volume { flex: none; width: 74px; }
+@container (max-width: 330px) { .scrub.volume { display: none; } }
+@media (pointer: coarse) { .scrub { height: 28px; } .scrub.volume { display: none; } }
 .file { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; width: min(400px, 100%); padding: 10px 12px; border-radius: 11px; background: var(--field); border: 1px solid var(--line); }
 .file-text { flex: 1; min-width: 0; }
 .file-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
