@@ -1,15 +1,43 @@
 import SwiftUI
 import UIKit
 
+/** Night is the dark theme with black behind everything. iOS only knows about dark, so views watch this instead. */
+@Observable
+final class Look: @unchecked Sendable {
+    static let shared = Look()
+    fileprivate(set) var night = Local.load("prefs", Prefs()).theme == "night"
+    func use(_ theme: String) { if night != (theme == "night") { night.toggle() } }
+
+    static func style(_ theme: String) -> UIUserInterfaceStyle { theme == "dark" || theme == "night" ? .dark : theme == "light" ? .light : .unspecified }
+}
+
+/** Lists and forms in sheets have a grey of their own. */
+private struct NightPage: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(Look.shared.night ? .hidden : .automatic)
+            .background(Look.shared.night ? Color.page : Color.clear)
+    }
+}
+
+extension View {
+    func nightPage() -> some View { modifier(NightPage()) }
+}
+
 extension Color {
     private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
     // The website's colours.
-    static let page = pair(0xffffff, 0x1f2124)
-    static let side = pair(0xf3f4f5, 0x191a1d)
-    static let rail = pair(0xe6e8ea, 0x131416)
-    static let field = pair(0xeceef0, 0x2b2d32)
+    private static let pages = (pair(0xffffff, 0x1f2124), pair(0x000000, 0x000000))
+    private static let sides = (pair(0xf3f4f5, 0x191a1d), pair(0x0a0b0c, 0x0a0b0c))
+    private static let rails = (pair(0xe6e8ea, 0x131416), pair(0x000000, 0x000000))
+    private static let fields = (pair(0xeceef0, 0x2b2d32), pair(0x18191c, 0x18191c))
+    private static func pick(_ colors: (Color, Color)) -> Color { Look.shared.night ? colors.1 : colors.0 }
+    static var page: Color { pick(pages) }
+    static var side: Color { pick(sides) }
+    static var rail: Color { pick(rails) }
+    static var field: Color { pick(fields) }
     static let ink = pair(0x1b1d20, 0xe9eaec)
     static let soft = pair(0x5c6168, 0xa4a7ad)
     static let accentText = pair(0x0b7a3b, 0x4fdc85)

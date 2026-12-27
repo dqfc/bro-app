@@ -12,7 +12,7 @@ struct BroApp: App {
             Root()
                 .font(.bro(.body))
                 .tint(.accentText)
-                .preferredColorScheme(store.prefs.theme == "dark" ? .dark : store.prefs.theme == "light" ? .light : nil)
+                .preferredColorScheme(ColorScheme(Look.style(store.prefs.theme)))
         }
         .onChange(of: phase, initial: true) { _, now in
             Socket.shared.appChanged(active: now == .active)
@@ -56,7 +56,7 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
 }
 
 struct Root: View {
-    private var style: UIUserInterfaceStyle { store.prefs.theme == "dark" ? .dark : store.prefs.theme == "light" ? .light : .unspecified }
+    private var style: UIUserInterfaceStyle { Look.style(store.prefs.theme) }
     @State private var store = Store.shared
     @Environment(\.dynamicTypeSize) private var textSize
 

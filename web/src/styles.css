@@ -30,6 +30,27 @@
   --danger-text: #ff8b8e;
   --shadow: 0 10px 34px #0009;
 }
+/* Black, so the pixels of an OLED screen turn off. Lines do what shades do in the dark theme. */
+[data-theme="night"] {
+  color-scheme: dark;
+  --bg: #000;
+  --bg-side: #0a0b0c;
+  --bg-rail: #000;
+  --raised: #111214; --thought: #26282c;
+  --field: #18191c;
+  --hover: #ffffff12;
+  --on: #ffffff20;
+  --line: #ffffff1c;
+  --text: #e9eaec;
+  --soft: #a0a3a9;
+  --link: #6fd99a;
+  --accent-text: #4fdc85;
+  --tint: #25d36626;
+  --danger: #e5484d;
+  --danger-text: #ff8b8e;
+  --shadow: 0 10px 34px #000;
+}
+[data-theme="night"] .tile { background: #111214; }
 [data-theme="light"] {
   color-scheme: light;
   --bg: #ffffff;
@@ -549,6 +570,8 @@ a.mention:hover { text-decoration: underline; }
 .panel.members h3 { padding: 6px 8px; font-size: 13px; color: var(--soft); font-weight: 600; }
 .panel section + section { margin-top: 12px; }
 .person.dim { opacity: 0.55; }
+.crown { width: 15px; height: 15px; vertical-align: -2px; color: #f2b134; fill: currentColor; }
+[data-theme="light"] .crown { color: #b97a00; }
 .person .dm-text > span { color: var(--text); font-weight: 550; }
 .panel.wide-panel { width: 344px; padding: var(--safe-t) 0 0; display: flex; flex-direction: column; }
 .wide-panel > header { display: flex; align-items: center; justify-content: space-between; flex: none; height: 52px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--line); }

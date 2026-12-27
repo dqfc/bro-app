@@ -318,6 +318,7 @@ function Look() {
         <select className="input" value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value as Prefs["theme"] })}>
           <option value="system">Match my device</option>
           <option value="dark">Dark</option>
+          <option value="night">Night</option>
           <option value="light">Light</option>
         </select>
       </Field>

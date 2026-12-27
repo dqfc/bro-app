@@ -84,14 +84,18 @@ import kotlinx.coroutines.launch
 
 private val LocalDark = staticCompositionLocalOf { false }
 
+/** Dark, with black behind everything. */
+private val LocalNight = staticCompositionLocalOf { false }
+
 /** The website's colours. */
 object C {
     private val dark @Composable @ReadOnlyComposable get() = LocalDark.current
-    val page @Composable @ReadOnlyComposable get() = if (dark) Color(0xFF1F2124) else Color(0xFFFFFFFF)
-    val side @Composable @ReadOnlyComposable get() = if (dark) Color(0xFF191A1D) else Color(0xFFF3F4F5)
-    val rail @Composable @ReadOnlyComposable get() = if (dark) Color(0xFF131416) else Color(0xFFE6E8EA)
-    val field @Composable @ReadOnlyComposable get() = if (dark) Color(0xFF2B2D32) else Color(0xFFECEEF0)
-    val line @Composable @ReadOnlyComposable get() = if (dark) Color(0xFF33363B) else Color(0xFFDDE0E3)
+    private val night @Composable @ReadOnlyComposable get() = LocalNight.current
+    val page @Composable @ReadOnlyComposable get() = if (night) Color(0xFF000000) else if (dark) Color(0xFF1F2124) else Color(0xFFFFFFFF)
+    val side @Composable @ReadOnlyComposable get() = if (night) Color(0xFF0A0B0C) else if (dark) Color(0xFF191A1D) else Color(0xFFF3F4F5)
+    val rail @Composable @ReadOnlyComposable get() = if (night) Color(0xFF000000) else if (dark) Color(0xFF131416) else Color(0xFFE6E8EA)
+    val field @Composable @ReadOnlyComposable get() = if (night) Color(0xFF18191C) else if (dark) Color(0xFF2B2D32) else Color(0xFFECEEF0)
+    val line @Composable @ReadOnlyComposable get() = if (night) Color(0xFF26282C) else if (dark) Color(0xFF33363B) else Color(0xFFDDE0E3)
     val ink @Composable @ReadOnlyComposable get() = if (dark) Color(0xFFE9EAEC) else Color(0xFF1B1D20)
     val soft @Composable @ReadOnlyComposable get() = if (dark) Color(0xFFA4A7AD) else Color(0xFF5C6168)
     val accentText @Composable @ReadOnlyComposable get() = if (dark) Color(0xFF4FDC85) else Color(0xFF0B7A3B)
@@ -104,7 +108,7 @@ object C {
 
 @Composable
 fun isDark(): Boolean = when (Store.prefs.theme) {
-    "dark" -> true
+    "dark", "night" -> true
     "light" -> false
     else -> isSystemInDarkTheme()
 }
@@ -112,7 +116,7 @@ fun isDark(): Boolean = when (Store.prefs.theme) {
 @Composable
 fun BroTheme(content: @Composable () -> Unit) {
     val dark = isDark()
-    CompositionLocalProvider(LocalDark provides dark) {
+    CompositionLocalProvider(LocalDark provides dark, LocalNight provides (Store.prefs.theme == "night")) {
         val base = if (dark) darkColorScheme() else lightColorScheme()
         val colors = base.copy(
             primary = C.accentText, onPrimary = if (dark) C.goInk else Color.White,

@@ -190,7 +190,7 @@ private fun LookSettings() {
     val links = LocalUriHandler.current
     var asked by remember { mutableStateOf("") }
     Section("Theme") {
-        Tabs(listOf("system" to "Match my device", "dark" to "Dark", "light" to "Light"), prefs.theme) { Store.prefs = prefs.copy(theme = it) }
+        Tabs(listOf("system" to "System", "dark" to "Dark", "night" to "Night", "light" to "Light"), prefs.theme) { Store.prefs = prefs.copy(theme = it) }
     }
     Section("Sounds", "For messages, calls and muting.") {
         Toggle("Play sounds", prefs.sounds) { Store.prefs = prefs.copy(sounds = it) }

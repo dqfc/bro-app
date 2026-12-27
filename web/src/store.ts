@@ -84,7 +84,7 @@ export function withNicknames(users: Record<string, Person>, friends: Friend[]):
 }
 
 export interface Prefs {
-  theme: "system" | "dark" | "light";
+  theme: "system" | "dark" | "night" | "light";
   inputMode: "voice" | "ptt";
   /** KeyboardEvent.code */
   pttKey: string;

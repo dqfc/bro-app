@@ -70,6 +70,7 @@ private struct ProfileSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("Profile")
     }
 }
@@ -124,6 +125,7 @@ private struct AccountSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("Account")
     }
 }
@@ -139,6 +141,7 @@ private struct VoiceSettings: View {
                 Text("Changes apply from your next call. To choose between the speaker and headphones, use the sound button in a call.")
             }
         }
+        .nightPage()
         .navigationTitle("Voice and video")
     }
 }
@@ -166,6 +169,7 @@ private struct LookSettings: View {
             Picker("Theme", selection: $store.prefs.theme) {
                 Text("Match my device").tag("system")
                 Text("Dark").tag("dark")
+                Text("Night").tag("night")
                 Text("Light").tag("light")
             }
             Section {
@@ -217,6 +221,7 @@ private struct LookSettings: View {
                     .font(.bro(.footnote))
             }
         }
+        .nightPage()
         .navigationTitle("Look and sound")
     }
 }
@@ -285,6 +290,7 @@ private struct BotSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("Bots")
     }
 }
@@ -317,6 +323,7 @@ private struct PeopleSettings: View {
                 Text("Everyone with an account. You're the only one who can see this page.")
             }
         }
+        .nightPage()
         .navigationTitle("People")
     }
 
@@ -390,6 +397,7 @@ private struct StorageSettings: View {
             }
             ErrorText(action.error)
         }
+        .nightPage()
         .navigationTitle("Storage")
         .onAppear { action.run { info = try await Api.get("admin/storage") } }
     }

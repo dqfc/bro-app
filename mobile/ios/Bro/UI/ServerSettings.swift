@@ -58,6 +58,7 @@ private struct ChannelSettings: View {
             section("Voice channels", channels.filter { $0.type == .voice }, channels)
             Button("Create channel", systemImage: "plus") { store.sheet = .createChannel(serverId, .text) }
         }
+        .nightPage()
         .navigationTitle("Channels")
         .toolbar { EditButton() }
     }
@@ -113,6 +114,7 @@ private struct MemberSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("People")
         .alert("Hand over this server?", isPresented: Binding(get: { handingTo != nil }, set: { if !$0 { handingTo = nil } }), presenting: handingTo) { user in
             Button("Transfer ownership", role: .destructive) { set(user, .owner) }
@@ -181,6 +183,7 @@ private struct EmojiSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("Emoji")
         .onChange(of: picked) { _, item in
             guard let item else { return }
@@ -236,6 +239,7 @@ private struct InviteSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("Invites")
         .task { await load() }
     }
@@ -301,6 +305,7 @@ private struct WebhookSettings: View {
                 }
             }
         }
+        .nightPage()
         .navigationTitle("Webhooks")
         .task {
             channelId = text.first?.id ?? ""

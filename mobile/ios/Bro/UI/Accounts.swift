@@ -66,6 +66,7 @@ private struct AddAccount: View {
             .padding(20)
         }
         .scrollDismissesKeyboard(.interactively)
+        .nightPage()
         .navigationTitle("Add an account")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -116,7 +116,10 @@ final class Store {
     var active = true
 
     var prefs: Prefs = Local.load("prefs", Prefs()) {
-        didSet { Local.save("prefs", prefs) }
+        didSet {
+            Local.save("prefs", prefs)
+            Look.shared.use(prefs.theme)
+        }
     }
     /** Stay running in the background, so calls can ring. */
     var keepRunning: Bool = Local.load("keepRunning", false) {

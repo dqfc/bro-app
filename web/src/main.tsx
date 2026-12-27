@@ -12,7 +12,7 @@ const dark = matchMedia("(prefers-color-scheme: dark)");
 function applyTheme({ theme }: Prefs) {
   const mode = theme === "system" ? (dark.matches ? "dark" : "light") : theme;
   document.documentElement.dataset.theme = mode;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", mode === "dark" ? "#131416" : "#e6e8ea");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", { dark: "#131416", night: "#000000", light: "#e6e8ea" }[mode]);
 }
 applyTheme(get().prefs);
 dark.addEventListener("change", () => applyTheme(get().prefs));

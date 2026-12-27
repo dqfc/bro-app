@@ -3,11 +3,19 @@
 <html lang="en">
   <meta charset="utf-8" />
   <title>Bro app</title>
+  <script>
+    // The theme picked in the app's settings.
+    let theme;
+    try {
+      theme = JSON.parse(localStorage.getItem("bro.prefs"))?.theme;
+    } catch {}
+    if (!["dark", "night", "light"].includes(theme)) theme = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    document.documentElement.dataset.theme = theme;
+  </script>
   <style>
     :root { color-scheme: dark; --page: #17181a; --text: #f1f2f3; --line: #ffffff1f; }
-    @media (prefers-color-scheme: light) {
-      :root { color-scheme: light; --page: #fff; --text: #17181a; --line: #0000001a; }
-    }
+    :root[data-theme="night"] { --page: #000; }
+    :root[data-theme="light"] { color-scheme: light; --page: #fff; --text: #17181a; --line: #0000001a; }
     html, body { height: 100%; margin: 0; }
     body {
       display: grid; align-content: center; justify-items: center; background: var(--page); color: var(--text);
