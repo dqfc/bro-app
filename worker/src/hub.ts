@@ -690,7 +690,7 @@ export class Hub extends DurableObject<Env> {
   }
 
   /** Adds a line about something that happened. Nobody gets a notification for it. */
-  private announce(ch: ChannelRow, userId: string, system: "join" | "pin" | "add", text: string, about: number | null = null) {
+  private announce(ch: ChannelRow, userId: string, system: NonNullable<Message["system"]>, text: string, about: number | null = null) {
     const id = Number(
       this.one(
         "INSERT INTO messages (channel_id, author_id, content, created_at, system, reply_to) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
@@ -1045,14 +1045,16 @@ export class Hub extends DurableObject<Env> {
       case "PATCH ": {
         if (ch.type === "dm") {
           if (this.audience(ch).length <= 2) throw new HttpError(400, "You can only change group chats");
-          if (body.name !== undefined) {
-            this.run("UPDATE channels SET name = ? WHERE id = ?", str(body.name, "Name", 0, 50).trim(), ch.id);
-          }
+          const name = body.name === undefined ? ch.name : str(body.name, "Name", 0, 50).trim();
+          this.run("UPDATE channels SET name = ? WHERE id = ?", name, ch.id);
           if (body.iconFileId !== undefined) {
             const file = this.claimProfileImage(body.iconFileId, user.id, ch.icon_file);
             this.run("UPDATE channels SET icon_url = ?, icon_file = ? WHERE id = ?", file?.url ?? null, file?.id ?? null, ch.id);
           }
           this.pushDm(ch.id);
+          if (name !== ch.name) this.announce(ch, user.id, "name", name ? `named the group ${name}` : "removed the group's name");
+          if (body.iconFileId) this.announce(ch, user.id, "icon", "changed the group's picture");
+          else if (body.iconFileId === null && ch.icon_file) this.announce(ch, user.id, "icon", "removed the group's picture");
           return json({ ok: true });
         }
         this.needRole(ch.server_id!, user.id, "admin");

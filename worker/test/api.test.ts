@@ -595,9 +595,19 @@ describe("groups", () => {
     expect((await call("PATCH", `channels/${group.id}`, { name: " Campers ", iconFileId: icon.id }, sam)).status).toBe(200);
     const changed = await kimWs.next("dm_upsert", (e) => e.d.name === "Campers");
     expect(changed.d.iconUrl).toContain(icon.id);
+    // Saving the same name again says nothing.
+    await call("PATCH", `channels/${group.id}`, { name: "Campers" }, sam);
     // Changing one leaves the other alone.
     await call("PATCH", `channels/${group.id}`, { iconFileId: null }, kim);
     expect((await call("GET", `channels/${group.id}`, undefined, owner)).data).toMatchObject({ name: "Campers", iconUrl: null });
+    await call("PATCH", `channels/${group.id}`, { name: "" }, owner);
+    const { messages } = (await call("GET", `channels/${group.id}/messages`, undefined, owner)).data as { messages: Message[] };
+    expect(messages.map((m) => [m.authorId, m.system, m.content])).toEqual([
+      [id(samWs), "name", "named the group Campers"],
+      [id(samWs), "icon", "changed the group's picture"],
+      [id(kimWs), "icon", "removed the group's picture"],
+      [id(ownerWs), "name", "removed the group's name"],
+    ]);
     kimWs.close();
 
     const pair = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;

@@ -202,10 +202,12 @@ struct MessageRow: View {
         if message.system != nil { event } else { row }
     }
 
+    private static let icons = ["pin": "pin.fill", "add": "person.badge.plus", "name": "pencil", "icon": "photo"]
+
     /** Something that happened, such as someone joining. */
     private var event: some View {
         HStack(spacing: 12) {
-            Image(systemName: message.system == "pin" ? "pin.fill" : message.system == "add" ? "person.badge.plus" : "arrow.right.circle").foregroundStyle(Color.go).frame(width: 40)
+            Image(systemName: Self.icons[message.system ?? ""] ?? "arrow.right.circle").foregroundStyle(Color.go).frame(width: 40)
             (Text(store.name(message.authorId)).fontWeight(.semibold).foregroundStyle(Color.ink) + Text(" \(message.content)  ") + Text(message.date, style: .time).font(.caption))
                 .font(.subheadline)
                 .foregroundStyle(Color.soft)

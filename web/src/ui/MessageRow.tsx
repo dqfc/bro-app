@@ -1,4 +1,4 @@
-import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus, UserPlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus, UserPlus } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
@@ -16,6 +16,8 @@ import { InviteCard } from "./Invite";
 import { GifVideo } from "./GifVideo";
 import { useSwipe } from "./swipe";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
+
+const EVENTS = { join: LogIn, pin: Pin, add: UserPlus, name: Pencil, icon: ImageIcon };
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
@@ -66,6 +68,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   const [open, setOpen] = useState<"emoji" | "menu" | null>(null);
   const ref = useDismiss(open !== null, () => setOpen(null));
   const mine = m.authorId === me?.id;
+  const Event = m.system && EVENTS[m.system];
   const canEdit = mine && !m.system && !m.forwarded;
   const forward = () => openModal({ kind: "forward", message: m });
   const path = `channels/${m.channelId}/messages/${m.id}`;
@@ -112,7 +115,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
     >
       <CornerUpLeft className="swipe-hint" aria-hidden />
       {!m.system && (m.replyTo || m.replyDeleted) && <ReplyLine message={m} />}
-      <div className="gutter">{m.system === "pin" ? <Pin aria-hidden /> : m.system === "add" ? <UserPlus aria-hidden /> : m.system ? <LogIn aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
+      <div className="gutter">{Event ? <Event aria-hidden /> : head ? <AuthorPicture message={m} /> : <When at={m.createdAt} />}</div>
       <div className="msg-main">
         {m.system && (
           <p>

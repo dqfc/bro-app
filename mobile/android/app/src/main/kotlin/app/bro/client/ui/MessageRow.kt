@@ -333,6 +333,14 @@ private fun Modifier.swipeLeft(pull: Animatable<Float, AnimationVector1D>, act: 
     }
 }
 
+private fun eventIcon(system: String?) = when (system) {
+    "pin" -> Ico.Pin
+    "add" -> Ico.AddPerson
+    "name" -> Ico.Edit
+    "icon" -> Ico.Image
+    else -> Ico.Enter
+}
+
 /** Something that happened, such as someone joining. */
 @Composable
 private fun EventRow(m: Message, modifier: Modifier) = Row(
@@ -341,7 +349,7 @@ private fun EventRow(m: Message, modifier: Modifier) = Row(
     ) { if (m.system == "pin") m.replyTo?.let { Store.jumpTo = it.id } else Store.sheet = Sheet.Profile(m.authorId) }.padding(14.dp, 6.dp),
     Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
 ) {
-    Box(Modifier.width(40.dp), Alignment.Center) { Icon(if (m.system == "pin") Ico.Pin else if (m.system == "add") Ico.AddPerson else Ico.Enter, null, Modifier.size(18.dp), tint = C.accentText) }
+    Box(Modifier.width(40.dp), Alignment.Center) { Icon(eventIcon(m.system), null, Modifier.size(18.dp), tint = C.accentText) }
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(C.ink, fontWeight = FontWeight.SemiBold)) { append(Store.name(m.authorId)) }
