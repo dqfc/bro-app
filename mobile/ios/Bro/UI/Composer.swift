@@ -40,7 +40,8 @@ struct Composer: View {
     @State private var cropping: Item?
     @State private var editText = ""
     @State private var lastTyping = Date.distantPast
-    @FocusState private var focused: Bool
+    @State private var focused = false
+    @State private var focusRequests = 0
 
     private var editing: Message? { store.editing.flatMap { $0.channelId == channel.id ? $0 : nil } }
     private var text: Binding<String> {
@@ -56,6 +57,8 @@ struct Composer: View {
             }
         )
     }
+
+    private var hint: String { channel.type == .dm ? "Message \(store.title(channel))" : "Message #\(channel.name)" }
 
     var body: some View {
         let trimmed = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -85,11 +88,17 @@ struct Composer: View {
                     }
                     .accessibilityLabel("Add files")
                 }
-                TextField(channel.type == .dm ? "Message \(store.title(channel))" : "Message #\(channel.name)", text: text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .focused($focused)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                MessageBox(text: text, label: hint, focusRequests: focusRequests, focused: $focused, paste: editing == nil ? paste : nil)
+                    .overlay(alignment: .leading) {
+                        if text.wrappedValue.isEmpty {
+                            Text(hint)
+                                .foregroundStyle(Color(uiColor: .placeholderText))
+                                .lineLimit(1)
+                                .padding(.horizontal, MessageBox.inset.left)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     .background(Color.field, in: RoundedRectangle(cornerRadius: 20))
                 Button { submit(trimmed) } label: {
                     Image(systemName: editing == nil ? "arrow.up" : "checkmark")
@@ -139,9 +148,9 @@ struct Composer: View {
         .onChange(of: store.editing) { _, message in
             guard let message, message.channelId == channel.id else { return }
             editText = message.content
-            focused = true
+            focusRequests += 1
         }
-        .onChange(of: store.replyingTo[channel.id]) { _, message in if message != nil { focused = true } }
+        .onChange(of: store.replyingTo[channel.id]) { _, message in if message != nil { focusRequests += 1 } }
         .onDisappear { for item in items { item.task?.cancel() } }
     }
 
@@ -292,6 +301,10 @@ struct Composer: View {
         let item = Item(name: name)
         items.append(item)
         start(item) { try await Files.prepare(try await get()) }
+    }
+
+    private func paste(_ copied: [NSItemProvider]) {
+        for item in copied { add(name: "Pasted") { try await Pasted.load(item) } }
     }
 
     /** Swaps a picture for its cropped version, which uploads in its place. */
