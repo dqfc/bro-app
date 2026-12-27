@@ -4,6 +4,7 @@ struct ChannelScreen: View {
     var id: String
     @State private var store = Store.shared
     @State private var voice = Voice.shared
+    @State private var width: CGFloat = 375
 
     var body: some View {
         if let channel = store.channel(id) {
@@ -21,6 +22,7 @@ struct ChannelScreen: View {
                 }
             }
             .background(Color.page)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .navigationTitle(store.title(channel))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { tools(channel, busy: !people.isEmpty) }
@@ -64,11 +66,16 @@ struct ChannelScreen: View {
         .accessibilityHint("Edits the group")
     }
 
+    /** The bar would let a long name or status run under the buttons on either side. */
+    private func fitted<Title: View>(_ channel: Channel, @ViewBuilder _ title: () -> Title) -> some View {
+        NoWider(than: max(100, width - (voice.channelId == channel.id ? 160 : 210))) { title() }
+    }
+
     @ToolbarContentBuilder private func tools(_ channel: Channel, busy: Bool) -> some ToolbarContent {
         if channel.type == .dm, store.others(channel).count == 1, let user = store.users[store.others(channel)[0]] {
-            ToolbarItem(placement: .principal) { person(user) }
+            ToolbarItem(placement: .principal) { fitted(channel) { person(user) } }
         }
-        if channel.isGroup { ToolbarItem(placement: .principal) { group(channel) } }
+        if channel.isGroup { ToolbarItem(placement: .principal) { fitted(channel) { group(channel) } } }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if channel.type == .dm && voice.channelId != id {
                 Button(busy ? "Join call" : "Start call", systemImage: "phone.fill") { voice.join(id) }
@@ -87,6 +94,19 @@ struct ChannelScreen: View {
                 Image(systemName: "ellipsis.circle").accessibilityLabel("More")
             }
         }
+    }
+}
+
+/** As wide as what's in it, up to a limit. */
+private struct NoWider: Layout {
+    var than: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: min(than, proposal.width ?? than), height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
