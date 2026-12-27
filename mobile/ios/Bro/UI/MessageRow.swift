@@ -626,7 +626,6 @@ private struct MediaViewer: View {
             .background(.black.opacity(0.4))
         }
         .sheet(item: $shared) { ShareSheet(url: $0.url) }
-        .overlays()
         .onAppear {
             guard attachment.isVideo, let url = Store.shared.media(attachment.url) else { return }
             Sounds.shared.useAppSession()

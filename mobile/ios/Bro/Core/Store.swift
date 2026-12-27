@@ -257,6 +257,7 @@ final class Store {
         // A change to the path can get lost while a sheet or picker is still closing.
         Task {
             try? await Task.sleep(for: .milliseconds(700))
+            if self.channelId == channelId, sheet == nil { TopWindow.closeLeftovers() }
             guard self.channelId == channelId, path == [.channel(channelId)], showing != channelId else { return }
             path = []
             try? await Task.sleep(for: .milliseconds(50))

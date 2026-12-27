@@ -58,7 +58,7 @@ private struct AddAccount: View {
                 .pickerStyle(.segmented)
                 LabeledInput(label: "Username", text: $username, content: .username, plain: true)
                 if create { LabeledInput(label: "Display name", text: $displayName, hint: "What everyone sees. You can change it later.", content: .nickname) }
-                LabeledInput(label: "Password", text: $password, hint: create ? "At least 8 characters" : nil, secure: true, content: create ? .newPassword : .password)
+                LabeledInput(label: "Password", text: $password, hint: create ? "At least 8 characters" : nil, secure: true, content: .password)
                 ErrorText(action.error)
                 BigButton(title: create ? "Create account" : "Log in", busy: action.busy, run: submit)
             }

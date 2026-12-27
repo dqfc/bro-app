@@ -35,6 +35,7 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
 }
 
 struct Root: View {
+    private var style: UIUserInterfaceStyle { store.prefs.theme == "dark" ? .dark : store.prefs.theme == "light" ? .light : .unspecified }
     @State private var store = Store.shared
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -48,7 +49,8 @@ struct Root: View {
         }
         // The fonts have a fixed size, so draw everything again when the text size changes.
         .id(textSize)
-        .overlays()
+        .onAppear { TopWindow.show(style) }
+        .onChange(of: store.prefs.theme) { TopWindow.show(style) }
     }
 }
 

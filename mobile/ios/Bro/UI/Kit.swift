@@ -389,42 +389,6 @@ struct PersonRow<Trailing: View>: View {
     }
 }
 
-// MARK: - Things on top of everything
-
-private struct Overlays: ViewModifier {
-    @State private var store = Store.shared
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .top) {
-                if store.ringing != nil {
-                    IncomingCall().transition(.move(edge: .top).combined(with: .opacity))
-                } else if let banner = store.banner {
-                    BannerView(banner: banner).id(banner.message.id).transition(.move(edge: .top).combined(with: .opacity))
-                }
-            }
-            .overlay(alignment: .bottom) {
-                if let toast = store.toast {
-                    Text(toast.text)
-                        .font(.bro(.subheadline, .medium))
-                        .foregroundStyle(toast.bad ? Color.white : Color.goInk)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .background(toast.bad ? Color.danger : Color.go, in: RoundedRectangle(cornerRadius: 14))
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 80)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .onTapGesture { store.toast = nil }
-                }
-            }
-    }
-}
-
-extension View {
-    /** Short messages and incoming calls. Sheets need their own copy. */
-    func overlays() -> some View { modifier(Overlays()) }
-}
-
 struct ShareSheet: UIViewControllerRepresentable {
     var url: URL
     func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [url], applicationActivities: nil) }

@@ -8,7 +8,6 @@ struct SheetContent: View {
     var body: some View {
         NavigationStack { content }
             .tint(.accentText)
-            .overlays()
     }
 
     @ViewBuilder private var content: some View {
