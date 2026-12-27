@@ -32,15 +32,29 @@ struct CallView: View {
                 .frame(maxWidth: .infinity, maxHeight: full ? .infinity : nil)
             } else if let focused {
                 tile(focused, live: true, big: true).frame(maxHeight: .infinity)
-                ScrollView(.horizontal) {
-                    HStack(spacing: 8) { ForEach(tiles.filter { $0.id != focused.id }) { tile($0, live: true, big: false).frame(width: 130, height: 90) } }
+                let rest = HStack(spacing: 8) { ForEach(tiles.filter { $0.id != focused.id }) { tile($0, live: true, big: false).frame(width: 130, height: 90) } }
+                // Centered, and only scrolls if there isn't room for everyone.
+                ViewThatFits(in: .horizontal) {
+                    rest
+                    ScrollView(.horizontal) { rest }.scrollIndicators(.hidden)
                 }
-                .scrollIndicators(.hidden)
                 .frame(height: tiles.count > 1 ? 90 : 0)
             } else {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: full && tiles.count <= 2 ? 260 : 150), spacing: 10)], spacing: 10) {
-                        ForEach(tiles) { tile($0, live: inCall, big: false).frame(height: full ? (tiles.count <= 2 ? 220 : 150) : 118) }
+                GeometryReader { space in
+                    // As many across as fit, with everyone in the middle.
+                    let narrowest: CGFloat = full && tiles.count <= 2 ? 260 : 150
+                    let across = min(max(1, Int((space.size.width + 10) / (narrowest + 10))), tiles.count)
+                    let width = min(full ? 420 : 300, max(0, space.size.width - CGFloat(across - 1) * 10) / CGFloat(across))
+                    let rows = stride(from: 0, to: tiles.count, by: across).map { Array(tiles[$0..<min($0 + across, tiles.count)]) }
+                    ScrollView {
+                        VStack(spacing: 10) {
+                            ForEach(rows, id: \.first?.id) { row in
+                                HStack(spacing: 10) {
+                                    ForEach(row) { tile($0, live: inCall, big: false).frame(width: width, height: full ? (tiles.count <= 2 ? 220 : 150) : 118) }
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, minHeight: space.size.height)
                     }
                 }
             }

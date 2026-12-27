@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,7 +98,7 @@ fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
             focused != null -> {
                 TileView(focused, true, Modifier.weight(1f).fillMaxWidth(), big = true) { focus = null }
                 val rest = tiles.filter { it.id != focused.id }
-                if (rest.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                if (rest.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
                     for (t in rest) TileView(t, true, Modifier.size(130.dp, 90.dp)) { focus = t.id }
                 }
             }
@@ -107,10 +106,10 @@ fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
                 // As many across as fit.
                 val across = if (full && tiles.size <= 2 && maxWidth < 600.dp) 1 else (maxWidth / 170.dp).toInt().coerceIn(1, tiles.size.coerceAtLeast(1))
                 val height: Dp = if (!full) 122.dp else if (across == 1) minOf(260.dp, (maxHeight - 10.dp) / 2) else 160.dp
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                val width = minOf(if (full) 420.dp else 300.dp, (maxWidth - 10.dp * (across - 1)) / across)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     for (row in tiles.chunked(across)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        for (t in row) TileView(t, inCall, Modifier.weight(1f).height(height)) { focus = t.id }
-                        repeat(across - row.size) { Spacer(Modifier.weight(1f)) }
+                        for (t in row) TileView(t, inCall, Modifier.size(width, height)) { focus = t.id }
                     }
                 }
             }

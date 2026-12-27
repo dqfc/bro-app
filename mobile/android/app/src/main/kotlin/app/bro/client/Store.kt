@@ -590,12 +590,12 @@ object Store {
         val ch = channel(channelId) ?: return
         if (from !in members(ch) || myStatus == Presence.Dnd) return
         val ring = Ringing(channelId, from, name(from))
-        setRinging(ring)
+        keepRinging(ring)
         Sounds.startRinging()
         Alerts.ring(ring)
     }
 
-    private fun setRinging(ring: Ringing) {
+    private fun keepRinging(ring: Ringing) {
         ringing = ring
         later(Alerts.RING_MS) { if (ringing === ring) stopRinging() }
     }
@@ -603,7 +603,7 @@ object Store {
     /** A call that arrived while the app was closed. The notification rings, and connecting tells us when it's over. */
     fun pushRinging(channelId: String, name: String): Ringing {
         val ring = Ringing(channelId, null, name)
-        setRinging(ring)
+        keepRinging(ring)
         Socket.wake()
         return ring
     }
