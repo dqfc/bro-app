@@ -14,6 +14,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import androidx.core.net.toUri
 
 /** Notifications the app shows itself, which works while it's running. */
@@ -25,6 +26,8 @@ object Alerts {
     private const val RINGING_CLOSED = "ringing_closed"
     private const val MESSAGE_ID = 10
     private const val RING_ID = 11
+    /** Where Android puts what you typed in a notification. */
+    const val TYPED = "typed"
     private val manager get() = App.context.getSystemService(NotificationManager::class.java)
 
     fun setUp() {
@@ -80,24 +83,57 @@ object Alerts {
         return shown.put(key, now) == null
     }
 
-    fun show(title: String, body: String, channelId: String, messageId: Long? = null) {
+    /** When each chat last had something to show, so what comes of a reply doesn't cover a newer message. */
+    private val latest = mutableMapOf<String, Long>()
+
+    /** `quote` is for busy channels, where a reply should say what it's replying to. */
+    fun show(title: String, body: String, channelId: String, messageId: Long? = null, quote: Boolean = false) {
         if (!Store.prefs.notifications || !isNew(messageId?.toString() ?: "$title\n$body")) return
-        manager.notify(
-            channelId, MESSAGE_ID,
-            NotificationCompat.Builder(App.context, MESSAGES)
-                .setSmallIcon(R.drawable.ic_message)
-                .setColor(0xFF25D366.toInt())
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setContentIntent(openIntent(App.context, channelId))
-                .setAutoCancel(true)
-                .setSilent(!Store.prefs.sounds)
-                .build(),
-        )
+        synchronized(latest) { latest[channelId] = SystemClock.elapsedRealtime() }
+        manager.notify(channelId, MESSAGE_ID, message(title, body, channelId, messageId.takeIf { quote }).build())
+    }
+
+    private fun message(title: String, body: String, channelId: String, replyTo: Long?): NotificationCompat.Builder {
+        val builder = NotificationCompat.Builder(App.context, MESSAGES)
+            .setSmallIcon(R.drawable.ic_message)
+            .setColor(0xFF25D366.toInt())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setContentIntent(openIntent(App.context, channelId))
+            .setAutoCancel(true)
+            .setSilent(!Store.prefs.sounds)
+        return if (channelId.isEmpty()) builder else builder.addAction(replyAction(title, channelId, replyTo))
+    }
+
+    private fun replyAction(title: String, channelId: String, replyTo: Long?): NotificationCompat.Action {
+        val intent = Intent(App.context, ReplyReceiver::class.java)
+            .putExtra("channelId", channelId).putExtra("title", title).putExtra("replyTo", replyTo ?: 0L)
+        // Android adds the text to it, so this one has to be changeable.
+        val changeable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val send = PendingIntent.getBroadcast(App.context, channelId.hashCode(), intent, changeable or PendingIntent.FLAG_UPDATE_CURRENT)
+        return NotificationCompat.Action.Builder(R.drawable.ic_message, "Reply", send)
+            .addRemoteInput(RemoteInput.Builder(TYPED).setLabel("Message").build())
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .build()
+    }
+
+    /** Android waits for the notification to change after a reply, and shows it as sending until then. */
+    fun replied(title: String, channelId: String, replyTo: Long?, text: String, error: String?, began: Long) {
+        if (synchronized(latest) { (latest[channelId] ?: 0) > began }) return
+        val notification = if (error == null) {
+            message(title, "You: $text", channelId, null).setSilent(true).setTimeoutAfter(4_000)
+        } else {
+            message(title, "Couldn't send \u201c$text\u201d. $error", channelId, replyTo)
+        }
+        manager.notify(channelId, MESSAGE_ID, notification.build())
     }
 
     fun clear(channelId: String) = manager.cancel(channelId, MESSAGE_ID)
+
+    /** For when you switch accounts, so nothing can be answered from the wrong one. */
+    fun clearAll() = manager.cancelAll()
 
     /** Fills the screen while the phone is locked, and drops down from the top while it's in use. */
     fun ring(ring: Ringing, fromPush: Boolean = false) {
@@ -152,7 +188,7 @@ object Alerts {
             Store.announce(Banner(m, title, body))
         } else if (forMe) {
             // The notification makes the sound.
-            show(title, body, ch.id, m.id)
+            show(title, body, ch.id, m.id, quote = ch.type != ChannelType.Dm)
         }
     }
 

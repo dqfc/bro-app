@@ -8,6 +8,8 @@ export interface PushPayload {
   /** Notifications with the same tag replace each other. */
   tag: string;
   messageId?: number;
+  /** Whether replying from the notification should quote the message, which is only useful in a busy channel. */
+  quote?: boolean;
   call?: boolean;
 }
 
@@ -168,6 +170,7 @@ export async function sendFcm(env: Env, deviceToken: string, payload: PushPayloa
                 body: payload.body,
                 channelId: payload.channelId,
                 messageId: String(payload.messageId ?? ""),
+                quote: payload.quote ? "1" : "",
                 call: payload.call ? "1" : "",
               },
               // A call isn't worth ringing for once it's over.

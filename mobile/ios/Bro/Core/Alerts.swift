@@ -18,27 +18,65 @@ enum Alerts {
         Task { _ = await ask() }
     }
 
-    static func show(title: String, body: String, channelId: String) {
+    /** `replyTo` is for busy channels, where a reply should say what it's replying to. */
+    static func show(title: String, body: String, channelId: String, replyTo: Int? = nil) {
         guard Store.shared.prefs.notifications else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.threadIdentifier = channelId
         if Sounds.shared.leftToNotifications && Store.shared.prefs.sounds { content.sound = .default }
-        content.userInfo = ["channelId": channelId]
+        content.userInfo = ["channelId": channelId, "replyTo": replyTo ?? 0]
+        if !channelId.isEmpty { content.categoryIdentifier = message }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
     static let call = "call", answer = "answer", decline = "decline"
+    static let message = "message", reply = "reply"
 
-    /** Puts Answer and Decline on notifications about calls. */
+    /** Puts Answer and Decline on notifications about calls, and a text box on ones about messages. */
     static func setUp() {
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: call, actions: [
                 UNNotificationAction(identifier: answer, title: "Answer", options: [.foreground]),
                 UNNotificationAction(identifier: decline, title: "Decline", options: [.destructive]),
             ], intentIdentifiers: []),
+            UNNotificationCategory(identifier: message, actions: [
+                UNTextInputNotificationAction(
+                    identifier: reply, title: "Reply", options: [.authenticationRequired],
+                    textInputButtonTitle: "Send", textInputPlaceholder: "Message"
+                ),
+            ], intentIdentifiers: []),
         ])
+    }
+
+    /** Sends what you typed in a notification, without opening the app. */
+    static func send(_ typed: String, channelId: String, replyTo: Int?, title: String) async {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        do {
+            try await Api.raw("POST", "channels/\(channelId)/messages", [
+                "content": text,
+                "replyTo": replyTo.map { $0 as Any } ?? NSNull(),
+                "nonce": UUID().uuidString.lowercased(),
+            ])
+            await clear(channelId)
+        } catch {
+            show(title: title, body: "Couldn't send \u{201c}\(text)\u{201d}. \(errorText(error))", channelId: channelId, replyTo: replyTo)
+        }
+    }
+
+    /** Takes away what's been shown about a chat. */
+    private static func clear(_ channelId: String) async {
+        let center = UNUserNotificationCenter.current()
+        let old = await center.deliveredNotifications().filter { $0.request.content.threadIdentifier == channelId }.map(\.request.identifier)
+        center.removeDeliveredNotifications(withIdentifiers: old)
+    }
+
+    /** For when you switch accounts, so nothing can be answered from the wrong one. */
+    static func clearAll() {
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
     }
 
     /** Shown whether or not the app is open. */
@@ -71,7 +109,7 @@ enum Alerts {
             // Anything new gets a banner while you're here. Only messages for you make a sound.
             store.announce(Banner(message: m, title: title, text: body))
         } else if forMe {
-            show(title: title, body: body, channelId: ch.id)
+            show(title: title, body: body, channelId: ch.id, replyTo: ch.type == .dm ? nil : m.id)
         }
     }
 

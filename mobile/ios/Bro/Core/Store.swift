@@ -331,6 +331,7 @@ final class Store {
         Socket.shared.stop()
         Voice.shared.leave()
         stopRinging()
+        Alerts.clearAll()
         Local.save("drafts", [String: String]?.none)
         phase = .loggedOut
         me = nil

@@ -311,6 +311,7 @@ object Store {
         Socket.stop()
         Voice.leave()
         stopRinging()
+        Alerts.clearAll()
         drafts = emptyMap()
         Local.save<Map<String, String>>("drafts", null)
         phase = Phase.LoggedOut

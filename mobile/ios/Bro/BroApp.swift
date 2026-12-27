@@ -35,6 +35,12 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let id = response.notification.request.content.userInfo["channelId"] as? String, !id.isEmpty else { return }
         let action = response.actionIdentifier
+        if let reply = response as? UNTextInputNotificationResponse {
+            // iOS keeps the app awake until this is done.
+            let content = response.notification.request.content
+            let original = content.userInfo["replyTo"] as? Int ?? 0
+            return await Alerts.send(reply.userText, channelId: id, replyTo: original > 0 ? original : nil, title: content.title)
+        }
         await MainActor.run {
             let store = Store.shared
             let ring = store.ringing?.channelId == id ? store.ringing : nil

@@ -1652,6 +1652,7 @@ export class Hub extends DurableObject<Env> {
       channelId: ch.id,
       tag: ch.id,
       messageId: id,
+      quote: !!ch.server_id,
     }));
     return message;
   }
