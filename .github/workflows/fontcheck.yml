@@ -1,0 +1,30 @@
+name: Font check
+on:
+  push:
+    paths: [".github/fontcheck/**", ".github/workflows/fontcheck.yml"]
+permissions:
+  contents: read
+jobs:
+  fonts:
+    name: Fonts on ${{ matrix.on }}
+    strategy: { fail-fast: false, matrix: { on: [macos-latest, macos-15] } }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9.]*.app | sort -V | tail -1)"
+          udid=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys,re
+          d=json.load(sys.stdin)['devices']
+          v=lambda k:[int(x) for x in re.findall(r'\d+',k.split('iOS')[1])]
+          ks=sorted([k for k in d if 'iOS' in k and any(x['name'].startswith('iPhone') for x in d[k])],key=v)
+          k=ks[-1] if '${{ matrix.on }}'=='macos-latest' else ks[0]
+          print(k,file=sys.stderr); print([x['udid'] for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot "$udid" & 
+          xcrun --sdk iphonesimulator swiftc -target "$(uname -m)-apple-ios17.0-simulator" -swift-version 5 -o "$RUNNER_TEMP/fonts" .github/fontcheck/main.swift
+          wait; xcrun simctl bootstatus "$udid" -b >/dev/null
+          mkdir -p shots; xcrun simctl spawn "$udid" "$RUNNER_TEMP/fonts" "$PWD/shared/fonts/Twemoji.ttf" "$PWD/shots" 2>&1 | grep -E "RESULT|rror" | head -40
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "fonts-${{ matrix.on }}", path: shots }
