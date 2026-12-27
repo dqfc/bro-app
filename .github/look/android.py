@@ -1,3 +1,4 @@
+# Tries the newest parts of the Android app in an emulator.
 import re, subprocess, sys, time
 import xml.etree.ElementTree as ET
 out = sys.argv[1]
