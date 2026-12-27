@@ -22,6 +22,8 @@ final class SystemCalls: NSObject {
     private var current: Call?
     /** Mutes that came from the app, so hearing about them again changes nothing. */
     private var ours: Set<UUID> = []
+    /** Rings with our own screen, if iOS can't. */
+    private var ringOurselves: (@MainActor (Bool) -> Void)?
     /** Whether iOS has the call's sound running. */
     private(set) var soundOn = false
 
@@ -62,6 +64,7 @@ final class SystemCalls: NSObject {
         stopRinging()
         let call = Call(channelId: channelId)
         ringing = call
+        ringOurselves = refused
         let once = Once()
         let finish: @MainActor (Error?, Bool) -> Void = { [weak self] error, late in
             guard let self else { return }
@@ -80,7 +83,7 @@ final class SystemCalls: NSObject {
         provider.reportNewIncomingCall(with: call.id, update: details(name)) { error in
             DispatchQueue.main.async { finish(error, false) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish(nil, true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { finish(nil, true) }
     }
 
     /** They gave up, or you answered somewhere else. */
@@ -188,12 +191,14 @@ final class SystemCalls: NSObject {
         action.fulfill()
     }
 
+    /** iOS has forgotten every call, so carry on without it. */
     private func reset() {
+        let wasRinging = ringing != nil, wasInCall = current != nil
         ringing = nil
         current = nil
         soundOn = false
-        Store.shared.stopRinging()
-        Voice.shared.leave()
+        if wasRinging { ringOurselves?(false) }
+        if wasInCall { Voice.shared.systemGone() }
     }
 
     private func sound(_ on: Bool, _ session: AVAudioSession) {

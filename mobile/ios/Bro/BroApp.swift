@@ -26,6 +26,8 @@ final class Delegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterD
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
         Alerts.setUp()
+        // Getting to know iOS takes a moment, which the first call shouldn't wait for.
+        _ = SystemCalls.shared
         UIFont.useTwemoji()
         return true
     }

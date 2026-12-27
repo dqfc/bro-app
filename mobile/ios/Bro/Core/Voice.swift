@@ -229,6 +229,12 @@ final class Voice {
         soundStarted()
     }
 
+    /** iOS dropped its side of the call. Joining does this by itself once it has waited a moment. */
+    func systemGone() {
+        soundOn = false
+        if channelId != nil { try? startSound() }
+    }
+
     func systemStartedSound() {
         guard Sounds.shared.inCall else { return }
         RTCAudioSession.sharedInstance().isAudioEnabled = true
