@@ -8,7 +8,7 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 - Calls with camera, screen sharing (up to 640p), per-person volume and push-to-talk
 - Replies (swipe a message left on a phone), reactions, pins, forwarding, mentions, search, formatting and unread counts
 - Profiles with banners, pronouns and statuses, friends with private nicknames and notes, and custom emoji that work everywhere
-- Files up to 50 MB, pictures shown from their links, and a GIF picker with favorites
+- Files up to 50 MB (the phone apps shrink larger videos to fit), pictures shown from their links, and a GIF picker with favorites
 - Bots that can chat and join calls, slash commands and webhooks, described in the [API docs](docs/API.md)
 
 ## Set it up

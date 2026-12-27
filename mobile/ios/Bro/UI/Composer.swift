@@ -13,6 +13,8 @@ struct Composer: View {
         var preview: UIImage?
         var progress = 0.0
         var preparing = true
+        /** How far it is with making a large video smaller. */
+        var shrinking: Double?
         var done: Attachment?
         var error: String?
         /** What was picked, so cropping again starts from the full picture. */
@@ -201,12 +203,12 @@ struct Composer: View {
                             } else {
                                 Image(systemName: "doc.fill").font(.bro(.title2)).foregroundStyle(Color.soft).frame(width: 84, height: 62)
                             }
-                            Text(item.error ?? (item.preparing ? "Preparing" : item.name))
+                            Text(item.error ?? (item.shrinking != nil ? "Shrinking" : item.preparing ? "Preparing" : item.name))
                                 .font(.bro(.caption2))
                                 .foregroundStyle(item.error == nil ? Color.soft : Color.dangerText)
                                 .lineLimit(item.error == nil ? 1 : 3)
                                 .padding(.horizontal, 5)
-                            if item.done == nil && item.error == nil { ProgressView(value: item.progress).padding(.horizontal, 6) }
+                            if item.done == nil && item.error == nil { ProgressView(value: item.shrinking ?? item.progress).padding(.horizontal, 6) }
                         }
                         .padding(.bottom, 6)
                         .frame(width: item.error == nil ? 84 : 130)
@@ -300,7 +302,7 @@ struct Composer: View {
         guard items.count < Limits.attachments else { return store.say("Up to \(Limits.attachments) files per message", bad: true) }
         let item = Item(name: name)
         items.append(item)
-        start(item) { try await Files.prepare(try await get()) }
+        start(item) { try await Files.prepare(try await get()) { item.shrinking = $0 } }
     }
 
     private func paste(_ copied: [NSItemProvider]) {
@@ -326,10 +328,12 @@ struct Composer: View {
                 item.name = file.name
                 item.preview = file.preview
                 item.preparing = false
+                item.shrinking = nil
                 item.done = try await Api.upload(file) { item.progress = $0 }
             } catch is CancellationError {
             } catch {
                 item.preparing = false
+                item.shrinking = nil
                 item.error = errorText(error)
             }
         }

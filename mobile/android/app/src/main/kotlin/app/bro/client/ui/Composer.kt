@@ -91,6 +91,9 @@ private class Upload {
     var preview by mutableStateOf<Bitmap?>(null)
     var progress by mutableStateOf(0f)
     var preparing by mutableStateOf(true)
+
+    /** How far it is with making a large video smaller. */
+    var shrinking by mutableStateOf<Float?>(null)
     var done by mutableStateOf<Attachment?>(null)
     var error by mutableStateOf<String?>(null)
 
@@ -121,9 +124,11 @@ fun Composer(channel: Channel) {
                 item.name = file.name
                 item.preview = file.preview
                 item.preparing = false
+                item.shrinking = null
                 item.done = Api.upload(file) { item.progress = it }
             } catch (e: Exception) {
                 item.preparing = false
+                item.shrinking = null
                 item.error = errorText(e.unlessCancelled())
             }
         }
@@ -133,7 +138,7 @@ fun Composer(channel: Channel) {
         if (uploads.size >= Limits.ATTACHMENTS) return Store.say("Up to ${Limits.ATTACHMENTS} files per message", bad = true)
         val item = Upload()
         uploads += item
-        start(item) { Files.prepare(uri) }
+        start(item) { Files.prepare(uri) { item.shrinking = it } }
     }
 
     // Survives Android closing the app to make room for the camera.
@@ -297,11 +302,11 @@ private fun UploadTile(item: Upload, crop: () -> Unit, remove: () -> Unit) = Box
             else Icon(Ico.File, null, tint = C.soft)
         }
         Text(
-            item.error ?: if (item.preparing) "Preparing" else item.name, Modifier.padding(horizontal = 6.dp),
+            item.error ?: if (item.shrinking != null) "Shrinking" else if (item.preparing) "Preparing" else item.name, Modifier.padding(horizontal = 6.dp),
             color = if (item.error == null) C.soft else C.dangerText, fontSize = 11.sp, lineHeight = 14.sp,
             maxLines = if (item.error == null) 1 else 4, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
-        if (item.done == null && item.error == null) LinearProgressIndicator({ item.progress }, Modifier.fillMaxWidth().padding(horizontal = 6.dp), color = C.go, trackColor = C.line)
+        if (item.done == null && item.error == null) LinearProgressIndicator({ item.shrinking ?: item.progress }, Modifier.fillMaxWidth().padding(horizontal = 6.dp), color = C.go, trackColor = C.line)
     }
     IconButton(Ico.Close, "Remove ${item.name}", Modifier.align(Alignment.TopEnd).padding(3.dp), Color.White, Color.Black.copy(alpha = 0.6f), 28.dp, 15.dp, run = remove)
     if (item.original?.let(Files::canCrop) == true) {

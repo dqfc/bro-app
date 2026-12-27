@@ -87,7 +87,7 @@ enum Api {
     // MARK: Uploads
 
     static func upload(_ file: PickedFile, progress: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> Attachment {
-        let size = (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int) ?? 0
+        let size = Files.size(file.url)
         if size == 0 { throw ApiError(status: 400, message: "That file is empty") }
         if size > Limits.uploadBytes { throw ApiError(status: 413, message: "Files can be up to 50 MB") }
         var query = "name=\(escaped(file.name))&type=\(escaped(file.type))"

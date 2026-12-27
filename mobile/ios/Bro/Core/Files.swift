@@ -42,14 +42,36 @@ enum Files {
         return url
     }
 
+    static func size(_ url: URL) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+    }
+
     /** iOS doesn't know some of these, and calls others something browsers don't. */
     private static let audioTypes = [
         "mp3": "audio/mpeg", "m4a": "audio/mp4", "aac": "audio/aac", "wav": "audio/wav", "flac": "audio/flac",
         "ogg": "audio/ogg", "oga": "audio/ogg", "opus": "audio/ogg", "weba": "audio/webm",
     ]
 
+    /** Shrinks a video that's too large to send. iOS stops this when the app goes to the background, so it starts over when you're back. */
+    @MainActor private static func shrink(_ source: URL, _ progress: @escaping @MainActor (Double) -> Void) async throws -> URL {
+        let app = UIApplication.shared
+        for _ in 0..<5 {
+            let left = Left()
+            let watching = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in left.happened = true }
+            defer { NotificationCenter.default.removeObserver(watching) }
+            do {
+                return try await Shrink.video(source, progress: progress)
+            } catch let error as ApiError where error.status == 0 && left.happened {
+                while app.applicationState != .active { try await Task.sleep(for: .milliseconds(500)) }
+            }
+        }
+        throw ApiError(status: 0, message: "Couldn't shrink that video. Keep Bro app open while it works.")
+    }
+
+    private final class Left: @unchecked Sendable { var happened = false }
+
     /** Gets a file ready to send, in a format everyone's device can open. */
-    static func prepare(_ source: URL) async throws -> PickedFile {
+    static func prepare(_ source: URL, shrinking: @escaping @MainActor (Double) -> Void = { _ in }) async throws -> PickedFile {
         var url = source
         var kind = UTType(filenameExtension: url.pathExtension) ?? .data
         let base = url.deletingPathExtension().lastPathComponent
@@ -62,7 +84,10 @@ enum Files {
             // iPhone recordings are large and don't play in every browser.
             let asset = AVURLAsset(url: url)
             let mp4 = try temporary("\(base).mp4")
-            if let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) {
+            // Longer ones would still be too large at this quality.
+            let seconds = (try? await asset.load(.duration).seconds) ?? 0
+            let long = seconds > 60 && size(url) > Limits.uploadBytes
+            if !long, let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPreset1280x720) {
                 export.outputURL = mp4
                 export.outputFileType = .mp4
                 export.shouldOptimizeForNetworkUse = true
@@ -72,6 +97,13 @@ enum Files {
                     kind = .mpeg4Movie
                 }
             }
+        }
+
+        if kind.conforms(to: .movie), size(url) > Limits.uploadBytes {
+            let small = try await shrink(source, shrinking)
+            for old in Set([url, source]) { try? FileManager.default.removeItem(at: old) }
+            url = small
+            kind = .mpeg4Movie
         }
 
         if ["caf", "aif", "aiff", "aifc", "amr", "qta"].contains(url.pathExtension.lowercased()) {

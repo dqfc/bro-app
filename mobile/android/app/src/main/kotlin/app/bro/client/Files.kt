@@ -70,7 +70,9 @@ object Files {
     private fun typeOf(name: String): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
-    private fun keep(uri: Uri): Pair<File, String> {
+    private class About(val name: String, val type: String, val size: Long)
+
+    private fun about(uri: Uri): About {
         val resolver = App.context.contentResolver
         var name = ""
         var size = 0L
@@ -80,19 +82,40 @@ object Files {
                 it.getColumnIndex(OpenableColumns.SIZE).let { i -> if (i >= 0) size = it.getLong(i) }
             }
         }
-        if (size > Limits.UPLOAD_BYTES) throw ApiError(413, "Files can be up to 50 MB")
         val type = resolver.getType(uri) ?: typeOf(name)
         if (!name.contains('.')) MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.let { name = "${name.ifEmpty { "file" }}.$it" }
+        return About(name, type, size)
+    }
+
+    private fun keep(uri: Uri, name: String): File {
         val file = temporary(name)
-        val input = resolver.openInputStream(uri) ?: throw IOException("No data")
+        val input = App.context.contentResolver.openInputStream(uri) ?: throw IOException("No data")
         input.use { from -> file.outputStream().use { from.copyTo(it) } }
-        return file to type
+        return file
     }
 
     /** Gets a file ready to send, in a format everyone's device can open. */
-    suspend fun prepare(uri: Uri): PickedFile = withContext(Dispatchers.IO) {
+    suspend fun prepare(uri: Uri, shrinking: (Float) -> Unit = {}): PickedFile = withContext(Dispatchers.IO) {
         try {
-            var (file, type) = keep(uri)
+            val about = about(uri)
+            var type = about.type
+            val video = type.startsWith("video/")
+            var file: File
+            if (about.size > Limits.UPLOAD_BYTES) {
+                if (!video) throw ApiError(413, "Files can be up to 50 MB")
+                // Straight from the original, since there may not be room for a copy.
+                file = Shrink.video(uri, about.name, shrinking)
+                type = "video/mp4"
+            } else {
+                file = keep(uri, about.name)
+                // Some apps don't say how large a file is.
+                if (video && file.length() > Limits.UPLOAD_BYTES) {
+                    val large = file
+                    file = Shrink.video(large.toUri(), about.name, shrinking)
+                    large.delete()
+                    type = "video/mp4"
+                }
+            }
             if (type == "image/heic" || type == "image/heif") {
                 val image = picture(file, 4096) ?: throw IOException("Unreadable picture")
                 val jpeg = temporary("${file.nameWithoutExtension}.jpg")
