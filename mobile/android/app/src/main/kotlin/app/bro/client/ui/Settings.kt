@@ -85,6 +85,7 @@ fun SettingsScreen(close: () -> Unit) {
                 Entry(Tab.Storage, Ico.Storage)
             }
         }
+        Line(Ico.People, "Switch account") { Store.sheet = Sheet.Accounts }
         Line(Ico.Leave, "Log out", danger = true) { Store.ask("Log out?", "You'll need your password to come back.", "Log out") { Store.logout() } }
         if (Updates.available) Line(Ico.Download, "Check for updates") { Updates.checkNow() }
         Soft("Bro app ${BuildConfig.VERSION_NAME}", Modifier.padding(start = 6.dp), 13)
@@ -205,6 +206,16 @@ private fun LookSettings() {
             attempt { asked = if (Alerts.ask()) "This phone can now notify you." else "Notifications are blocked. Allow them in your phone's settings, under Apps." }
         }
         if (asked.isNotEmpty()) Text(asked)
+    }
+    Section("Emoji credits") {
+        Column {
+            LinkButton("Twemoji") { links.openUri("https://github.com/jdecked/twemoji") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Soft("by Twitter and its contributors, ", size = 13)
+                LinkButton("CC BY 4.0") { links.openUri("https://creativecommons.org/licenses/by/4.0/") }
+            }
+            Soft("Made into a font.", size = 13)
+        }
     }
     Section("Sound credits", "From Freesound. Converted to MP3, with the volume adjusted.") {
         for (c in credits) Column {

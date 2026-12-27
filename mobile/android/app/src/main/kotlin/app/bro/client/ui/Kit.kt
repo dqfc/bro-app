@@ -409,9 +409,8 @@ fun Picture(id: String, name: String, url: String?, size: Dp, modifier: Modifier
 /** A group's picture, or the first other person's if it has none. */
 @Composable
 fun DmPicture(channel: Channel, size: Dp = 40.dp, presence: Boolean = false) {
-    val others = Store.others(channel)
     if (channel.iconUrl != null) Picture(channel.id, Store.title(channel), channel.iconUrl, size)
-    else Avatar(Store.users[others.firstOrNull()], size, presence = presence && others.size == 1)
+    else Avatar(Store.users[Store.others(channel).firstOrNull()], size, presence = presence && !channel.isGroup)
 }
 
 @Composable

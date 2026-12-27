@@ -36,6 +36,8 @@ sealed interface Sheet {
     data class Invite(val serverId: String) : Sheet
     data class Join(val code: String) : Sheet
     data object Settings : Sheet
+    data object Accounts : Sheet
+    data object AddAccount : Sheet
     data class Profile(val id: String) : Sheet
     data object NewDm : Sheet
     data class AddPeople(val id: String) : Sheet
@@ -63,6 +65,10 @@ object Store {
     var online by mutableStateOf(true)
     var connId = ""
     var me by mutableStateOf<User?>(null)
+
+    /** Everyone signed in on this phone. */
+    var accounts by mutableStateOf(Local.load("accounts", emptyList<Account>()))
+        private set
     var users by mutableStateOf<Map<String, User>>(emptyMap())
     var servers by mutableStateOf<List<Server>>(emptyList())
     var dms by mutableStateOf<List<Channel>>(emptyList())
@@ -207,7 +213,7 @@ object Store {
         }
 
     /** The other person in a conversation between two. */
-    fun person(ch: Channel): User? = if (ch.type == ChannelType.Dm) others(ch).singleOrNull()?.let { users[it] } else null
+    fun person(ch: Channel): User? = if (ch.type == ChannelType.Dm && !ch.isGroup) others(ch).singleOrNull()?.let { users[it] } else null
 
     fun isWatching(channelId: String): Boolean = active && this.channelId == channelId
 
@@ -266,9 +272,23 @@ object Store {
 
     // Accounts
 
+    /** Signs in, or switches to another account that's already signed in here. */
     fun login(token: String) {
+        clear()
         Session.token = token
         Socket.start()
+    }
+
+    private fun keepAccounts(list: List<Account>) {
+        accounts = list
+        Local.save("accounts", list)
+    }
+
+    /** Keeps the account in use on the list, with its latest name and picture. */
+    private fun rememberAccount() {
+        val user = me ?: return
+        val now = Account(user.id, user.username, user.displayName, user.avatarUrl, Session.token ?: return)
+        keepAccounts(if (accounts.any { it.id == now.id }) accounts.map { if (it.id == now.id) now else it } else accounts + now)
     }
 
     suspend fun logout() {
@@ -277,8 +297,15 @@ object Store {
         loggedOut()
     }
 
+    /** Carries on as another account if there is one. */
     private fun loggedOut() {
+        keepAccounts(accounts.filter { it.token != Session.token })
+        accounts.firstOrNull()?.let { return login(it.token) }
+        clear()
         Session.token = null
+    }
+
+    private fun clear() {
         Socket.stop()
         Voice.leave()
         stopRinging()
@@ -417,6 +444,13 @@ object Store {
                 val dm: Channel = event.body()
                 dms = if (dms.any { it.id == dm.id }) dms.map { if (it.id == dm.id) dm else it } else listOf(dm) + dms
             }
+            "dm_remove" -> {
+                val gone = event.body<Removed>().id
+                if (Voice.channelId == gone) Voice.leave()
+                dms = dms.filter { it.id != gone }
+                if (sheet in listOf(Sheet.EditChannel(gone), Sheet.Members(gone), Sheet.AddPeople(gone))) sheet = null
+                leaveMissingChannel()
+            }
             "emojis" -> emojis = event.body()
             "gifs" -> gifs = event.body()
             "friend_update" -> {
@@ -511,6 +545,7 @@ object Store {
         messages.keys.toList().forEach { if (it != channelId || messages[it]?.hasAfter == true) messages.remove(it) }
         online = true
         phase = Phase.Ready
+        rememberAccount()
         if (serverId != null && server(serverId) == null) selectServer(servers.firstOrNull()?.id)
         if (serverId == null && dms.isEmpty() && friends.isEmpty()) selectServer(servers.firstOrNull()?.id)
         leaveMissingChannel()

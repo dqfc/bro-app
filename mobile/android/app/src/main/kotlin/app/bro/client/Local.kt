@@ -24,6 +24,10 @@ object Local {
         prefs.edit { if (value == null) remove(key) else putString(key, json.encodeToString(value)) }
 }
 
+/** An account that's signed in on this phone. */
+@Serializable
+data class Account(val id: String, val username: String, val displayName: String, val avatarUrl: String? = null, val token: String)
+
 /** Where the app connects, and who as. */
 object Session {
     private var cached: String? = null

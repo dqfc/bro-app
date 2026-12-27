@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +59,7 @@ import app.bro.client.Favorites
 import app.bro.client.Files
 import app.bro.client.FriendState
 import app.bro.client.Invite
+import app.bro.client.Local
 import app.bro.client.Markdown
 import app.bro.client.Message
 import app.bro.client.Note
@@ -91,6 +94,8 @@ fun SheetContent(sheet: Sheet, close: () -> Unit) {
         is Sheet.Invite -> Store.server(sheet.serverId)?.let { Panel("Invite people", close) { InviteForm(it) } }
         is Sheet.Join -> Panel("Server invite", close) { JoinServer(sheet.code) }
         Sheet.Settings -> SettingsScreen(close)
+        Sheet.Accounts -> Panel("Switch account", close) { Accounts() }
+        Sheet.AddAccount -> Panel("Add an account", { Store.sheet = Sheet.Accounts }, back = true) { AddAccount() }
         is Sheet.Profile -> Store.users[sheet.id]?.let { Panel("Profile", close) { Profile(it) } }
         Sheet.NewDm -> NewDm(close)
         is Sheet.AddPeople -> Store.channel(sheet.id)?.let { NewDm(close, it) }
@@ -170,6 +175,23 @@ private fun EditGroup(channel: Channel) {
         action.run {
             Api.raw("PATCH", "channels/${channel.id}", obj("name" to name))
             Store.sheet = null
+        }
+    }
+    Section("People") {
+        Column {
+            for (user in Store.others(channel).mapNotNull { Store.users[it] }) PersonRow(user, null) {
+                SmallButton("Remove") {
+                    Store.ask("Remove ${user.displayName}?", "They won't see this group any more. Anyone in it can add them back.", "Remove") {
+                        Api.raw("DELETE", "channels/${channel.id}/members/${user.id}")
+                    }
+                }
+            }
+            Line(Ico.AddPerson, "Add people") { Store.sheet = Sheet.AddPeople(channel.id) }
+            Line(Ico.Leave, "Leave group", danger = true) {
+                Store.ask("Leave this group?", "You won't see it any more unless someone adds you back.", "Leave group") {
+                    Api.raw("DELETE", "channels/${channel.id}/members/${Store.me?.id}")
+                }
+            }
         }
     }
 }
@@ -529,6 +551,7 @@ private fun FileOptions(a: Attachment, m: Message) = Column {
 @Composable
 private fun EmojiPicker(title: String, close: () -> Unit, picked: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
+    var tone by remember { mutableStateOf(Local.load("tone", "")) }
     val recent = remember { Emoji.recent }
     fun pick(emoji: String) {
         Emoji.used(emoji)
@@ -538,9 +561,20 @@ private fun EmojiPicker(title: String, close: () -> Unit, picked: (String) -> Un
     Column {
         TopBar(title, close, close = true)
         Field(query, { query = it }, "Search emoji", Modifier.padding(14.dp, 10.dp), plain = true)
+        if (query.isBlank()) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), Arrangement.spacedBy(4.dp)) {
+            for (each in Emoji.tones) Box(
+                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(10.dp)).background(if (each == tone) C.field else Color.Transparent)
+                    .selectable(each == tone, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                        tone = each
+                        Local.save("tone", each)
+                    }
+                    .semantics { contentDescription = if (each.isEmpty()) "No skin tone" else "Skin tone $each" },
+                Alignment.Center,
+            ) { EmojiView(Emoji.inTone("👋", each), 22) }
+        }
         val groups = if (query.isBlank()) listOf("Recent" to recent) +
             Store.serversHereFirst.filter { it.emojis.isNotEmpty() }.map { s -> s.name to s.emojis.map { ":${it.name}:" } } +
-            listOf("Other servers" to Store.otherEmojis.map { ":${it.name}:" }).filter { it.second.isNotEmpty() } + Emoji.groups.map { g -> g.name to g.emoji.map { it[0] } } else listOf("" to Emoji.search(query))
+            listOf("Other servers" to Store.otherEmojis.map { ":${it.name}:" }).filter { it.second.isNotEmpty() } + remember(tone) { Emoji.grids(tone) } else listOf("" to Emoji.search(query))
         LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.height(400.dp).padding(horizontal = 10.dp)) {
             for ((name, list) in groups) {
                 if (name.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Bold(name, Modifier.padding(6.dp, 10.dp), 13, C.soft) }

@@ -53,6 +53,7 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         context = this
+        Twemoji.setUp(this)
         Alerts.setUp()
         // Reconnect as soon as there's a network, rather than at the next retry.
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {

@@ -35,11 +35,10 @@ private class Place(val id: String, val label: String, val detail: String, val u
 
 private fun places(): List<Pair<String, List<Place>>> {
     val chats = Store.dms.map { dm ->
-        val others = Store.others(dm)
-        val user = others.firstOrNull()?.let { Store.users[it] }
-        Place(dm.id, Store.title(dm), if (others.size == 1) "@${user?.username ?: ""}" else "Group", user, dm.id, dm)
+        val user = Store.person(dm)
+        Place(dm.id, Store.title(dm), if (user != null) "@${user.username}" else "Group", user, dm.id, dm)
     }
-    val direct = Store.dms.map { Store.others(it) }.filter { it.size == 1 }.flatten().toSet()
+    val direct = Store.dms.mapNotNull { Store.person(it)?.id }.toSet()
     val people = with(Store) { users.values.filter { it.id != me?.id && !it.disabled && it.id !in direct }.byName() }
         .map { Place(it.id, it.displayName, "@${it.username}", it, null) }
     val channels = Store.servers.flatMap { s -> s.channels.filter { it.type == ChannelType.Text }.map { Place(it.id, it.name, s.name, null, it.id) } }

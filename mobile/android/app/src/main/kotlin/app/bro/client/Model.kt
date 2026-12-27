@@ -99,8 +99,10 @@ data class Channel(
     val memberIds: List<String>? = null,
     /** A group's picture, if it has one. */
     val iconUrl: String? = null,
+    /** Whether it's a group chat. A group can be down to one or two people. */
+    val group: Boolean? = null,
 ) {
-    val isGroup get() = memberIds.orEmpty().size > 2
+    val isGroup get() = group ?: (memberIds.orEmpty().size > 2)
 }
 
 @Serializable

@@ -248,13 +248,11 @@ private fun OnlineFriends(people: List<User>) = Column(Modifier.padding(vertical
 
 @Composable
 private fun DmRow(channel: Channel) {
-    val others = Store.others(channel)
     val unread = Store.isUnread(channel)
-    val first = Store.users[others.firstOrNull()]
     val note = when {
         Store.voice.any { it.channelId == channel.id } -> "In a call"
-        others.size > 1 -> "${others.size + 1} people"
-        else -> first?.statusText ?: ""
+        channel.isGroup -> "${channel.memberIds.orEmpty().size} people"
+        else -> Store.person(channel)?.statusText ?: ""
     }
     Row(
         Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(9.dp)).background(if (Store.channelId == channel.id) C.field else Color.Transparent)
@@ -308,7 +306,7 @@ private fun MeBar() {
             }
             Menu(menu, { menu = false }, listOf(Presence.Online, Presence.Idle, Presence.Dnd, Presence.Bro).map { status ->
                 MenuItem(if (Store.myStatus == status) Ico.Check else null, status.label) { Store.changeStatus(status) }
-            })
+            } + MenuItem(Ico.People, "Switch account") { Store.sheet = Sheet.Accounts })
         }
         IconButton(Ico.Settings, "Settings", tint = C.soft) { Store.sheet = Sheet.Settings }
     }

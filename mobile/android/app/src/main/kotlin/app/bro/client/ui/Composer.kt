@@ -338,7 +338,7 @@ private fun suggest(channel: Channel, text: String, word: String): List<Suggesti
         word[0] == '@' -> members.filter { !it.disabled && (it.username.startsWith(typed) || it.displayName.lowercase().startsWith(typed)) }
             .map { Suggestion("@${it.username} ", it.displayName, "@${it.username}", it) } +
             if ("everyone".startsWith(typed) && (channel.serverId == null || Store.canManage(channel.serverId))) listOf(Suggestion("@everyone ", "@everyone", "Notify everybody here")) else emptyList()
-        word[0] == ':' && word.length > 2 -> Emoji.search(typed, 6).map { Suggestion("$it ", it, if (it.startsWith(":")) it else "") }
+        word[0] == ':' && word.length > 2 -> Emoji.search(typed, 6).map { Suggestion("$it ", it, Emoji.code(it)) }
         else -> emptyList()
     }.take(8)
 }
@@ -348,14 +348,45 @@ object Emoji {
     @Serializable
     class Group(val name: String, val emoji: List<List<String>>)
 
-    val groups: List<Group> by lazy { App.context.assets.open("emoji.json").bufferedReader().use { json.decodeFromString(it.readText()) } }
+    /** [emoji, its codes, words that find it]. Skin tones add the plain emoji and which tone it is. */
+    val groups: List<Group> by lazy {
+        App.context.assets.open("emoji.json").bufferedReader().use { json.decodeFromString(it.readText()) }
+    }
+    private val codes by lazy { groups.flatMap { it.emoji }.associate { it[0] to ":${it[1].substringBefore(' ')}:" } }
+
+    /** Plain emoji to its skin tones, by number. */
+    private val toned by lazy {
+        groups.flatMap { it.emoji }.filter { it.size == 5 }.groupBy { it[3] }.mapValues { (_, all) -> all.associate { it[4] to it[0] } }
+    }
+    val tones = listOf("", "1", "2", "3", "4", "5")
+
+    /** An emoji in the skin tone you picked, if it comes in any. */
+    fun inTone(emoji: String, tone: String): String = toned[emoji]?.get(tone) ?: emoji
+
+    /** What the picker shows. */
+    fun grids(tone: String): List<Pair<String, List<String>>> =
+        groups.map { group -> group.name to group.emoji.filter { it.size < 5 }.map { inTone(it[0], tone) } }
+
+    /** An emoji's main code, such as :flag_cw:. Custom emoji are already codes. */
+    fun code(emoji: String): String = codes[emoji] ?: emoji
 
     fun search(query: String, limit: Int = 60): List<String> {
-        val q = query.trim().lowercase()
-        val all = groups.flatMap { it.emoji }.filter { it.size == 2 }
-        val (starts, rest) = all.partition { (_, words) -> words.split(" ").any { it.startsWith(q) } }
-        val custom = (Store.serversHereFirst.flatMap { it.emojis } + Store.otherEmojis).map { it.name }.filter { q in it }.distinct().map { ":$it:" }
-        return (custom + (starts + rest.filter { q in it[1] }).map { it[0] }).take(limit)
+        val q = query.trim().trim(':').lowercase()
+        val tone = Local.load("tone", "")
+        // Exact codes come first, then codes and words that start with it, then anything containing it, then skin tones.
+        val found = groups.flatMap { it.emoji }.mapNotNull { item ->
+            val names = item[1].split(" ")
+            when {
+                q in names -> 0
+                item.size == 5 -> if (q in item[1]) 4 else null
+                names.any { it.startsWith(q) } -> 1
+                item[2].split(" ").any { it.startsWith(q) } -> 2
+                q in item[1] || q in item[2] -> 3
+                else -> null
+            }?.let { it to if (item.size == 5) item[0] else inTone(item[0], tone) }
+        }.sortedBy { it.first }.map { it.second }
+        val custom = (Store.serversHereFirst.flatMap { it.emojis } + Store.otherEmojis).map { it.name }.filter { q in it }.map { ":$it:" }
+        return (custom + found).distinct().take(limit)
     }
 
     val recent: List<String> get() = Local.load("emoji", listOf("👍", "❤️", "😂", "🔥")).filter { !it.startsWith(":") || Store.emoji(it) != null }

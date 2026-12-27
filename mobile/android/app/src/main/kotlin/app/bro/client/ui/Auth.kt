@@ -90,7 +90,7 @@ private fun Heading(title: String, text: String? = null) = Column(verticalArrang
     if (text != null) Soft(text, size = 16)
 }
 
-private suspend fun enter(path: String, vararg body: Pair<String, Any?>) {
+suspend fun enter(path: String, vararg body: Pair<String, Any?>) {
     val reply: TokenReply = Api.call("POST", path, obj(*body))
     Store.login(reply.token)
 }

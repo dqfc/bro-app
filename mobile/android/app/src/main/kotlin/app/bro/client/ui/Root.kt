@@ -196,7 +196,7 @@ private fun SheetHost() {
     var last by remember { mutableStateOf<Sheet?>(null) }
     if (sheet != null) last = sheet
     val full = when (last) {
-        is Sheet.Settings, is Sheet.ServerSettings, is Sheet.Search, is Sheet.Pins, is Sheet.NewDm, is Sheet.AddPeople, is Sheet.Forward -> true
+        is Sheet.Settings, is Sheet.AddAccount, is Sheet.ServerSettings, is Sheet.Search, is Sheet.Pins, is Sheet.NewDm, is Sheet.AddPeople, is Sheet.Forward -> true
         else -> false
     }
     // Added only when it opens, because the newest handler is the one that runs.
