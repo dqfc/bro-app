@@ -86,6 +86,7 @@ interface ChannelRow extends Row {
   icon_url: string | null;
   icon_file: string | null;
   is_group: number;
+  owner_id: string | null;
 }
 interface MessageRow extends Row {
   id: number;
@@ -1029,7 +1030,7 @@ export class Hub extends DurableObject<Env> {
       topic: ch.topic,
       position: ch.position,
       lastMessageId: ch.last_message_id,
-      ...(ch.type === "dm" ? { memberIds: this.audience(ch), group: !!ch.is_group, iconUrl: ch.icon_url } : {}),
+      ...(ch.type === "dm" ? { memberIds: this.audience(ch), group: !!ch.is_group, ownerId: ch.owner_id, iconUrl: ch.icon_url } : {}),
     };
   }
 
@@ -1318,7 +1319,15 @@ export class Hub extends DurableObject<Env> {
     const existing = this.one<ChannelRow>("SELECT * FROM channels WHERE dm_key = ?", key);
     if (existing) return json(this.toChannel(existing));
     const id = newId();
-    this.run("INSERT INTO channels (id, type, name, dm_key, is_group, created_at) VALUES (?, 'dm', '', ?, ?, ?)", id, key, ids.length > 2 ? 1 : 0, Date.now());
+    const group = ids.length > 2;
+    this.run(
+      "INSERT INTO channels (id, type, name, dm_key, is_group, owner_id, created_at) VALUES (?, 'dm', '', ?, ?, ?, ?)",
+      id,
+      key,
+      group ? 1 : 0,
+      group ? c.user.id : null,
+      Date.now(),
+    );
     for (const userId of ids) this.run("INSERT INTO dm_members VALUES (?, ?)", id, userId);
     this.pushDm(id);
     return json(this.toChannel(this.one<ChannelRow>("SELECT * FROM channels WHERE id = ?", id)!));
@@ -1362,6 +1371,9 @@ export class Hub extends DurableObject<Env> {
     this.broadcast([gone], { t: "dm_remove", d: { id: ch.id } });
     const left = before.filter((id) => id !== gone);
     if (left.length) {
+      if (ch.owner_id === gone) {
+        this.run("UPDATE channels SET owner_id = (SELECT user_id FROM dm_members WHERE channel_id = ?1 ORDER BY rowid LIMIT 1) WHERE id = ?1", ch.id);
+      }
       this.rekey(ch.id, left);
       this.pushDm(ch.id);
       const text = gone === user.id ? "left the group" : `removed ${this.getUser(gone).display_name} from the group`;

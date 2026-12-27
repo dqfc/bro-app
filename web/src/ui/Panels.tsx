@@ -1,19 +1,26 @@
-import { X } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { Message, User } from "../../../shared/protocol";
+import { Crown, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import type { Channel, Message, User } from "../../../shared/protocol";
 import { api, errorText } from "../api";
 import { plain } from "../markdown";
-import { channelTitle, findChannel, openModal, selectChannel, set, useStore } from "../store";
+import { channelTitle, findChannel, isGroup, openModal, selectChannel, set, useStore } from "../store";
 import { Avatar, IconButton } from "./kit";
 import { EmojiText } from "./Emoji";
 import { Author, AuthorPicture, When } from "./MessageRow";
 
+/** Marks who made a group. */
+export const GroupCrown = ({ channel, userId }: { channel: Channel | null; userId: string }) =>
+  channel?.ownerId === userId ? <Crown className="crown" role="img" aria-label="Group owner" /> : null;
+
+/** Everyone in the server or group chat that's open. */
 export function MemberList() {
   const server = useStore((s) => s.servers.find((x) => x.id === s.serverId));
+  const chat = useStore((s) => (s.serverId === null && s.channelId ? findChannel(s.channelId, s) : null));
   const users = useStore((s) => s.users);
   const presence = useStore((s) => s.presence);
-  if (!server) return null;
-  const people = server.members
+  const members = server?.members ?? (chat && isGroup(chat) ? (chat.memberIds ?? []).map((userId) => ({ userId, role: "member" })) : null);
+  if (!members) return null;
+  const people = members
     .flatMap((m) => (users[m.userId] ? [{ user: users[m.userId]!, role: m.role }] : []))
     .sort((a, b) => a.user.displayName.localeCompare(b.user.displayName));
   const group = (label: string, list: typeof people) =>
@@ -23,7 +30,7 @@ export function MemberList() {
           {label} ({list.length})
         </h3>
         {list.map(({ user, role }) => (
-          <Person key={user.id} user={user} note={role === "owner" ? "Owner" : role === "admin" ? "Admin" : ""} dim={!presence[user.id]} />
+          <Person key={user.id} user={user} note={role === "owner" ? "Owner" : role === "admin" ? "Admin" : ""} dim={!presence[user.id]} mark={<GroupCrown channel={chat} userId={user.id} />} />
         ))}
       </section>
     );
@@ -35,13 +42,13 @@ export function MemberList() {
   );
 }
 
-function Person({ user, note, dim }: { user: User; note: string; dim: boolean }) {
+function Person({ user, note, dim, mark }: { user: User; note: string; dim: boolean; mark: ReactNode }) {
   return (
     <button type="button" className={dim ? "person dim" : "person"} onClick={() => openModal({ kind: "profile", userId: user.id })}>
       <Avatar user={user} size={34} presence />
       <span className="dm-text">
         <span>
-          {user.displayName} {user.isBot ? <span className="tag">Bot</span> : note && <span className="tag soft">{note}</span>}
+          {user.displayName} {mark} {user.isBot ? <span className="tag">Bot</span> : note && <span className="tag soft">{note}</span>}
         </span>
         <small><EmojiText text={user.statusText} /></small>
       </span>

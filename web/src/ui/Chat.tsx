@@ -101,7 +101,7 @@ function ChannelView({ channel }: { channel: Channel }) {
           <IconButton label="Search messages" aria-pressed={sidePanel === "search"} onClick={() => panel("search")}>
             <Search />
           </IconButton>
-          {channel.serverId && !isTouch && (
+          {(channel.serverId || isGroup(channel)) && !isTouch && (
             <IconButton
               label="People"
               aria-pressed={showMembers && !sidePanel}

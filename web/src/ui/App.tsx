@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, errorText, getToken } from "../api";
-import { openModal, selectChannel, set, toast, totalMentions, useStore } from "../store";
+import { findChannel, isGroup, openModal, selectChannel, set, toast, totalMentions, useStore } from "../store";
 import { useVoice, voice } from "../voice";
 import { isAndroid, isTouch, load, save } from "../platform";
 import { preloadSounds, startRinging, stopRinging } from "../sounds";
@@ -100,7 +100,11 @@ function Shell() {
   const online = useStore((s) => s.online);
   const mentions = useStore((s) => totalMentions(s));
   const ringing = useStore((s) => s.ringing);
-  const inServer = useStore((s) => s.serverId !== null);
+  const hasMembers = useStore((s) => {
+    if (s.serverId !== null) return true;
+    const chat = s.channelId ? findChannel(s.channelId, s) : null;
+    return !!chat && isGroup(chat);
+  });
 
   useEffect(() => {
     document.title = mentions ? `(${mentions}) Bro app` : "Bro app";
@@ -147,7 +151,7 @@ function Shell() {
         )}
         <Chat />
       </main>
-      {sidePanel ? <SidePanel kind={sidePanel} /> : showMembers && inServer && !isTouch && <MemberList />}
+      {sidePanel ? <SidePanel kind={sidePanel} /> : showMembers && hasMembers && !isTouch && <MemberList />}
       <Modals />
       <IncomingCall />
       <AudioOutput />

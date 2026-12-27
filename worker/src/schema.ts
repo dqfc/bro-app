@@ -120,4 +120,13 @@ export const MIGRATIONS: string[][] = [
   ],
   // The notice about the call that's going on in a chat, so it can say how long it lasted.
   [`ALTER TABLE channels ADD COLUMN call_message INTEGER`],
+  [
+    // Who made a group. Nobody wrote that down before, so the first to say something is the best guess.
+    `ALTER TABLE channels ADD COLUMN owner_id TEXT`,
+    `UPDATE channels SET owner_id = COALESCE(
+      (SELECT m.author_id FROM messages m JOIN dm_members d ON d.channel_id = m.channel_id AND d.user_id = m.author_id
+        WHERE m.channel_id = channels.id ORDER BY m.id LIMIT 1),
+      (SELECT user_id FROM dm_members WHERE channel_id = channels.id ORDER BY rowid LIMIT 1)
+    ) WHERE is_group = 1`,
+  ],
 ];

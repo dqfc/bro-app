@@ -320,7 +320,7 @@ Each one looks like `{"t": "message_create", "d": {…}}`.
 | `user_update` | Someone joined or changed their profile | A user |
 | `server_upsert` | A server the bot is in was added or changed | The whole server |
 | `server_remove` | The bot left, or the server was deleted | `id` |
-| `dm_upsert` | A direct message was opened, or a group chat changed | A channel. `group` is `true` for group chats. |
+| `dm_upsert` | A direct message was opened, or a group chat changed | A channel. `group` is `true` for group chats, and `ownerId` is who made it. |
 | `dm_remove` | The bot was removed from a group chat | `id` |
 | `voice_state` | Someone joined a call or changed their mic, camera or screen | `connId`, `userId`, `channelId`, `muted`, `deafened`, `camera`, `screen` |
 | `voice_leave` | Someone left a call | `connId`, `userId`, `channelId` |

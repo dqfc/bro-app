@@ -16,6 +16,7 @@ import { IconButton, Avatar, Button, copy, Dialog, DmPicture, ErrorText, Field, 
 import { EmojiText } from "./Emoji";
 import { GifVideo } from "./GifVideo";
 import { ImagePicker } from "./ImagePicker";
+import { GroupCrown } from "./Panels";
 import { ServerSettings } from "./ServerSettings";
 import { Settings } from "./Settings";
 
@@ -227,7 +228,9 @@ function GroupPeople({ channel }: { channel: Channel }) {
           return (
             <li key={id}>
               <Avatar user={users[id]} size={34} />
-              <span className="grow-1">{name}</span>
+              <span className="grow-1">
+                {name} <GroupCrown channel={channel} userId={id} />
+              </span>
               <Button
                 onClick={() =>
                   openModal({

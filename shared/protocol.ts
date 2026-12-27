@@ -83,6 +83,8 @@ export interface Channel {
   memberIds?: string[];
   /** Whether it's a group chat rather than two people. DMs only. */
   group?: boolean;
+  /** Who made the group, or whoever has been in it longest since they left. Null when it's two people. DMs only. */
+  ownerId?: string | null;
   /** A group's picture, if it has one. DMs only. */
   iconUrl?: string | null;
 }

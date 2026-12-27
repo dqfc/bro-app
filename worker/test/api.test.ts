@@ -712,9 +712,9 @@ describe("groups", () => {
     const token = (await call("POST", "auth/register", { invite: code, username: "cat", displayName: "Cat", password: "password123" })).data.token as string;
     const cat = await new Client(token).open();
     const group = (await call("POST", "dms", { userIds: [id(samWs), id(cat)] }, owner)).data as Channel;
-    expect(group.group).toBe(true);
+    expect(group).toMatchObject({ group: true, ownerId: id(ownerWs) });
     const pair = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
-    expect(pair.group).toBe(false);
+    expect(pair).toMatchObject({ group: false, ownerId: null });
     expect((await call("DELETE", `channels/${pair.id}/members/${id(samWs)}`, undefined, owner)).status).toBe(400);
 
     expect((await call("DELETE", `channels/${group.id}/members/${id(cat)}`, undefined, sam)).status).toBe(200);
@@ -734,6 +734,9 @@ describe("groups", () => {
     ]);
     for (const t of [sam, owner]) {
       const who = t === sam ? samWs : ownerWs;
+      // Someone always owns it, whoever leaves.
+      const { ownerId } = (await call("GET", `channels/${group.id}`, undefined, t)).data as Channel;
+      expect([id(samWs), id(ownerWs)]).toContain(ownerId);
       expect((await call("DELETE", `channels/${group.id}/members/${id(who)}`, undefined, t)).status).toBe(200);
     }
     expect((await call("GET", `channels/${group.id}`, undefined, owner)).status).toBe(404);
