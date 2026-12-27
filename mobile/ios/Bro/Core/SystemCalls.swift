@@ -1,0 +1,222 @@
+import AVFoundation
+import CallKit
+import UIKit
+import WebRTC
+
+/**
+ Hands calls to iOS, so they ring, show on the lock screen and can be muted or
+ ended like any phone call. iOS then decides when their sound starts and stops.
+ It can refuse, such as when a copy of the app runs inside another app. Callers
+ then get false and do it themselves.
+ */
+@MainActor
+final class SystemCalls: NSObject {
+    static let shared = SystemCalls()
+
+    private struct Call { var id = UUID(); var channelId: String; var connected = false }
+    private final class Once { var done = false }
+
+    private let provider: CXProvider
+    private let controller = CXCallController()
+    private var ringing: Call?
+    private var current: Call?
+    /** Mutes that came from the app, so hearing about them again changes nothing. */
+    private var ours: Set<UUID> = []
+    /** Whether iOS has the call's sound running. */
+    private(set) var soundOn = false
+
+    private override init() {
+        provider = CXProvider(configuration: Self.configuration())
+        super.init()
+        provider.setDelegate(self, queue: nil)
+    }
+
+    private static func configuration() -> CXProviderConfiguration {
+        let config = CXProviderConfiguration()
+        config.supportsVideo = false
+        config.maximumCallGroups = 1
+        config.maximumCallsPerCallGroup = 1
+        config.supportedHandleTypes = [.generic]
+        config.includesCallsInRecents = false
+        config.ringtoneSound = Store.shared.prefs.sounds ? "Ringtone.wav" : "Silence.wav"
+        config.iconTemplateImageData = UIImage(systemName: "bubble.left.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 34))?.pngData()
+        return config
+    }
+
+    private func details(_ name: String) -> CXCallUpdate {
+        let update = CXCallUpdate()
+        update.remoteHandle = CXHandle(type: .generic, value: name)
+        update.localizedCallerName = name
+        update.hasVideo = false
+        update.supportsDTMF = false
+        update.supportsHolding = false
+        update.supportsGrouping = false
+        update.supportsUngrouping = false
+        return update
+    }
+
+    // MARK: Someone calling you
+
+    /** `refused` gets true if a Focus is why, so nothing should make a sound. */
+    func ring(_ channelId: String, name: String, refused: @escaping @MainActor (Bool) -> Void) {
+        stopRinging()
+        let call = Call(channelId: channelId)
+        ringing = call
+        let once = Once()
+        let finish: @MainActor (Error?, Bool) -> Void = { [weak self] error, late in
+            guard let self else { return }
+            // It was over before iOS had even shown it, or iOS took so long that we rang ourselves.
+            if error == nil, !late, self.ringing?.id != call.id, self.current?.id != call.id {
+                self.provider.reportCall(with: call.id, endedAt: nil, reason: .remoteEnded)
+            }
+            guard !once.done else { return }
+            once.done = true
+            guard error != nil || late, self.ringing?.id == call.id else { return }
+            self.ringing = nil
+            let code = (error as? CXErrorCodeIncomingCallError)?.code
+            refused(code == .filteredByDoNotDisturb || code == .filteredByBlockList)
+        }
+        provider.configuration = Self.configuration()
+        provider.reportNewIncomingCall(with: call.id, update: details(name)) { error in
+            DispatchQueue.main.async { finish(error, false) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish(nil, true) }
+    }
+
+    /** They gave up, or you answered somewhere else. */
+    func stopRinging() {
+        guard let call = ringing else { return }
+        ringing = nil
+        provider.reportCall(with: call.id, endedAt: nil, reason: .remoteEnded)
+    }
+
+    // MARK: Being in a call
+
+    /** Tells iOS you're joining a call. True means it will start the sound. */
+    func start(_ channelId: String, name: String) async -> Bool {
+        if current?.channelId == channelId { return true }
+        let call = Call(channelId: channelId)
+        current = call
+        let action = CXStartCallAction(call: call.id, handle: CXHandle(type: .generic, value: name))
+        let taken = await request(action)
+        guard current?.id == call.id else {
+            if taken { provider.reportCall(with: call.id, endedAt: nil, reason: .remoteEnded) }
+            return false
+        }
+        guard taken else {
+            current = nil
+            return false
+        }
+        provider.reportCall(with: call.id, updated: details(name))
+        provider.reportOutgoingCall(with: call.id, startedConnectingAt: nil)
+        return true
+    }
+
+    /** Starts the timer iOS shows. */
+    func connected() {
+        guard let call = current, !call.connected else { return }
+        current?.connected = true
+        provider.reportOutgoingCall(with: call.id, connectedAt: nil)
+    }
+
+    /** Ends the call for iOS as well, unless it's the one you're moving to. */
+    func ended(unless next: String? = nil) {
+        guard let call = current, call.channelId != next else { return }
+        current = nil
+        provider.reportCall(with: call.id, endedAt: nil, reason: .remoteEnded)
+    }
+
+    func muted(_ muted: Bool) {
+        guard let call = current else { return }
+        let action = CXSetMutedCallAction(call: call.id, muted: muted)
+        ours.insert(action.uuid)
+        Task { if !(await request(action)) { ours.remove(action.uuid) } }
+    }
+
+    /** iOS answers straight away. If it doesn't, joining shouldn't wait for it. */
+    private func request(_ action: CXAction) async -> Bool {
+        let once = Once()
+        return await withCheckedContinuation { done in
+            let finish: @MainActor (Bool) -> Void = { ok in
+                guard !once.done else { return }
+                once.done = true
+                done.resume(returning: ok)
+            }
+            controller.request(CXTransaction(action: action)) { error in
+                if let error { print("iOS didn't take the call:", error) }
+                DispatchQueue.main.async { finish(error == nil) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { finish(false) }
+        }
+    }
+
+    // MARK: What people do on Apple's call screen
+
+    private func answered(_ action: CXAnswerCallAction) {
+        guard let call = ringing, call.id == action.callUUID else { return action.fail() }
+        ringing = nil
+        current = call
+        current?.connected = true
+        let voice = Voice.shared
+        // Anything else has ended by now, or was still being joined.
+        voice.leave(sound: false, next: call.channelId)
+        voice.prepareForSystem()
+        Store.shared.answer(call.channelId)
+        action.fulfill()
+    }
+
+    private func hungUp(_ action: CXEndCallAction) {
+        if ringing?.id == action.callUUID {
+            ringing = nil
+            Store.shared.stopRinging()
+        } else if current?.id == action.callUUID {
+            current = nil
+            Voice.shared.leave()
+        }
+        action.fulfill()
+    }
+
+    private func started(_ action: CXStartCallAction) {
+        guard current?.id == action.callUUID else { return action.fail() }
+        Voice.shared.prepareForSystem()
+        action.fulfill()
+    }
+
+    private func mutedThere(_ action: CXSetMutedCallAction) {
+        let voice = Voice.shared
+        if ours.remove(action.uuid) == nil, current?.id == action.callUUID, action.isMuted != (voice.muted || voice.deafened) { voice.toggleMute() }
+        action.fulfill()
+    }
+
+    private func reset() {
+        ringing = nil
+        current = nil
+        soundOn = false
+        Store.shared.stopRinging()
+        Voice.shared.leave()
+    }
+
+    private func sound(_ on: Bool, _ session: AVAudioSession) {
+        soundOn = on
+        let audio = RTCAudioSession.sharedInstance()
+        if on {
+            audio.audioSessionDidActivate(session)
+            Voice.shared.systemStartedSound()
+        } else {
+            audio.audioSessionDidDeactivate(session)
+            audio.isAudioEnabled = false
+            Voice.shared.systemStoppedSound()
+        }
+    }
+}
+
+/** iOS calls these on the main queue, because that's what the provider was given. */
+extension SystemCalls: CXProviderDelegate {
+    nonisolated func providerDidReset(_ provider: CXProvider) { MainActor.assumeIsolated { reset() } }
+    nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) { MainActor.assumeIsolated { started(action) } }
+    nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) { MainActor.assumeIsolated { answered(action) } }
+    nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) { MainActor.assumeIsolated { hungUp(action) } }
+    nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) { MainActor.assumeIsolated { mutedThere(action) } }
+    nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) { MainActor.assumeIsolated { sound(true, audioSession) } }
+    nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) { MainActor.assumeIsolated { sound(false, audioSession) } }
+}

@@ -16,7 +16,8 @@ struct BroApp: App {
         }
         .onChange(of: phase, initial: true) { _, now in
             Socket.shared.appChanged(active: now == .active)
-            if now == .active { Sounds.shared.useAppSession() }
+            if now == .active || store.keepRunning { Sounds.shared.useAppSession() }
+            Sounds.shared.keepAwake()
         }
     }
 }

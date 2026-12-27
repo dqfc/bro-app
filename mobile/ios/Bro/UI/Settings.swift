@@ -189,6 +189,11 @@ private struct LookSettings: View {
                 Text("These work while Bro app is running, such as during a call. iPhones don't let sideloaded apps get them once they're closed.")
             }
             Section {
+                Toggle("Keep running for calls", isOn: $store.keepRunning)
+            } footer: {
+                Text("Calls can ring, and messages can notify you, while you use other apps or your screen is locked. This uses more battery. It stops if you swipe Bro app away or restart, until you open the app again.")
+            }
+            Section {
                 ForEach(credits) { c in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(c.use).font(.bro(.footnote)).foregroundStyle(Color.soft)

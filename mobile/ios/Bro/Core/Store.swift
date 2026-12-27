@@ -107,6 +107,8 @@ final class Store {
     var editing: Message?
 
     var ringing: Ringing?
+    /** Whether iOS shows that call itself, so our own screen stays out of the way. */
+    var systemRings = false
     var sheet: Sheet?
     var toast: ToastMessage?
     var banner: Banner?
@@ -115,6 +117,13 @@ final class Store {
 
     var prefs: Prefs = Local.load("prefs", Prefs()) {
         didSet { Local.save("prefs", prefs) }
+    }
+    /** Stay running in the background, so calls can ring. */
+    var keepRunning: Bool = Local.load("keepRunning", false) {
+        didSet {
+            Local.save("keepRunning", keepRunning)
+            Sounds.shared.keepAwake()
+        }
     }
 
     private var loading: Set<String> = []
@@ -318,6 +327,7 @@ final class Store {
     private func clear() {
         Socket.shared.stop()
         Voice.shared.leave()
+        stopRinging()
         Local.save("drafts", [String: String]?.none)
         phase = .loggedOut
         me = nil
@@ -530,6 +540,7 @@ final class Store {
             }
         }
         Voice.shared.reconnected()
+        Sounds.shared.keepAwake()
         Alerts.askOnce()
         if let ringing, !voice.contains(where: { $0.channelId == ringing.channelId }) { stopRinging() }
     }
@@ -563,10 +574,21 @@ final class Store {
 
     private func startRinging(_ channelId: String, from userId: String) {
         guard let ch = channel(channelId), members(ch).contains(userId), myStatus != .dnd else { return }
+        if ringing != nil { stopRinging() }
         let ring = Ringing(channelId: channelId, fromUserId: userId)
+        systemRings = active || prefs.notifications
         withAnimation { ringing = ring }
-        Sounds.shared.startRinging()
-        Alerts.ring(from: name(userId), channelId: channelId)
+        let ringOurselves = { [self] (quiet: Bool) in
+            guard ringing == ring else { return }
+            withAnimation { systemRings = false }
+            if !quiet { Sounds.shared.startRinging() }
+            Alerts.ring(from: name(userId), channelId: channelId)
+        }
+        if systemRings {
+            SystemCalls.shared.ring(channelId, name: ch.isGroup ? "\(name(userId)) in \(title(ch))" : name(userId), refused: ringOurselves)
+        } else {
+            ringOurselves(false)
+        }
         Task {
             try? await Task.sleep(for: .seconds(45))
             if ringing == ring { stopRinging() }
@@ -576,12 +598,15 @@ final class Store {
     func stopRinging() {
         withAnimation { ringing = nil }
         Sounds.shared.stopRinging()
+        SystemCalls.shared.stopRinging()
         Alerts.stopRing()
     }
 
-    func answer(_ ring: Ringing) {
-        open(ring.channelId)
-        Voice.shared.join(ring.channelId)
+    func answer(_ ring: Ringing) { answer(ring.channelId) }
+
+    func answer(_ channelId: String) {
+        open(channelId)
+        Voice.shared.join(channelId)
         stopRinging()
     }
 

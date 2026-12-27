@@ -50,14 +50,14 @@ private struct TakesTouches: ViewModifier {
 
 private struct TopLayer: View {
     /** An incoming call takes the whole screen, unless you're in another call. */
-    static var fills: Bool { Store.shared.ringing != nil && Voice.shared.channelId == nil && !Voice.shared.joining }
+    static var fills: Bool { Store.shared.ringing != nil && !Store.shared.systemRings && Voice.shared.channelId == nil && !Voice.shared.joining }
     @State private var store = Store.shared
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Color.clear
             .overlay(alignment: .top) {
-                if store.ringing != nil && !Self.fills {
+                if store.ringing != nil && !store.systemRings && !Self.fills {
                     IncomingCall().modifier(TakesTouches()).transition(.move(edge: .top).combined(with: .opacity))
                 } else if let banner = store.banner {
                     BannerView(banner: banner).modifier(TakesTouches()).id(banner.message.id).transition(.move(edge: .top).combined(with: .opacity))

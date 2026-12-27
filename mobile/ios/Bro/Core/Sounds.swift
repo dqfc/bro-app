@@ -8,6 +8,8 @@ final class Sounds {
     static let shared = Sounds()
     private var players: [Sound: AVAudioPlayer] = [:]
     private var silence: AVAudioPlayer?
+    private var callIsQuiet = false
+    private var watch: Task<Void, Never>?
     /** A call owns the audio session, and our sounds then play through it. */
     var inCall = false
 
@@ -28,11 +30,18 @@ final class Sounds {
         }
     }
 
+    /** Whether the app should keep going in the background outside calls. */
+    private var stays: Bool { Store.shared.keepRunning && Session.token != nil }
+
+    /** In the background without a call, our own sounds can't follow silent mode. Notifications can. */
+    var leftToNotifications: Bool { !Store.shared.active && !inCall && !Store.shared.prefs.soundsWhenSilent }
+
     /** Outside calls, mix with music and follow the silent mode setting. */
     func useAppSession() {
         guard !inCall else { return }
         let session = AVAudioSession.sharedInstance()
-        let loud = Store.shared.prefs.soundsWhenSilent
+        // Only this kind of sound keeps an app running in the background.
+        let loud = Store.shared.prefs.soundsWhenSilent || (stays && !Store.shared.active)
         do {
             try session.setCategory(loud ? .playback : .ambient, mode: .default, options: [.mixWithOthers])
             try session.setActive(true)
@@ -66,15 +75,37 @@ final class Sounds {
      somebody else joins a call there's no sound, so play a quiet nothing.
      */
     func holdCallOpen(_ on: Bool) {
-        guard on else {
+        callIsQuiet = on
+        keepAwake()
+    }
+
+    /** Plays or stops that nothing, both for a quiet call and for the setting that keeps the app running. */
+    func keepAwake() {
+        if callIsQuiet || (stays && !inCall) {
+            if silence == nil {
+                silence = try? AVAudioPlayer(data: Self.silentWav())
+                silence?.numberOfLoops = -1
+            }
+            if silence?.isPlaying == false { useAppSession() }
+            silence?.play()
+        } else {
             silence?.stop()
             silence = nil
+        }
+        guard stays else {
+            watch?.cancel()
+            watch = nil
             return
         }
-        guard silence == nil else { return }
-        silence = try? AVAudioPlayer(data: Self.silentWav())
-        silence?.numberOfLoops = -1
-        silence?.play()
+        // Phone calls, alarms and other apps can stop it.
+        if watch == nil {
+            watch = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(4))
+                    if !Task.isCancelled { self?.keepAwake() }
+                }
+            }
+        }
     }
 
     private static func silentWav() -> Data {

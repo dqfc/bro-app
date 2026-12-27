@@ -59,6 +59,7 @@ Calls go directly between people, and through the relay only when that isn't pos
 ## Phone apps
 
 - **Android** checks each release's `release.txt` when it opens. If there's a newer version, it downloads the APK and asks to install it. The first time, Android asks you to allow installs from Bro app.
+- **iPhone** calls use Apple's call screen. Without a paid Apple developer account they only ring while the app is running, which the "Keep running for calls" setting takes care of.
 - **iPhone** screen sharing runs in an app extension. When you sideload the IPA, keep its app extensions, or the share button won't work.
 
 ## Work on it

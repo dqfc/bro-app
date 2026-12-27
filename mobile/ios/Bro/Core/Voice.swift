@@ -49,6 +49,11 @@ final class Voice {
     @ObservationIgnored private var receiver: ScreenReceiver?
     @ObservationIgnored private var ice: [RTCIceServer] = []
     @ObservationIgnored private var session = 0
+    /** Whether iOS is running this call, and with it the sound. */
+    @ObservationIgnored private var bySystem = false
+    @ObservationIgnored private var soundOn = false
+    @ObservationIgnored private var sayLeft = false
+    @ObservationIgnored private var saidJoined = false
     @ObservationIgnored private var meter: Task<Void, Never>?
     @ObservationIgnored private var lastLoud: [String: Date] = [:]
 
@@ -67,10 +72,12 @@ final class Voice {
 
     func join(_ id: String) {
         guard channelId != id, !joining else { return }
-        leave(sound: false)
+        leave(sound: false, next: id)
         session += 1
         let mine = session
         joining = true
+        saidJoined = false
+        sayLeft = false
         if store.ringing?.channelId == id { store.stopRinging() }
         Task {
             do {
@@ -80,7 +87,9 @@ final class Voice {
                 let got: IceReply = try await Api.get("ice")
                 guard mine == session else { return }
                 ice = got.iceServers.map { RTCIceServer(urlStrings: $0.urls, username: $0.username, credential: $0.credential) }
-                try startAudio()
+                let taken = await SystemCalls.shared.start(id, name: store.channel(id).map { store.title($0) } ?? "Bro app")
+                guard mine == session else { return }
+                try startAudio(bySystem: taken)
                 micStream = UUID().uuidString
                 let prefs = store.prefs
                 let source = factory.audioSource(with: RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: [
@@ -95,7 +104,8 @@ final class Voice {
                 applyMute()
                 announceJoin()
                 for v in store.voice where v.channelId == id { connect(v.connId) }
-                Sounds.shared.play(.join)
+                sayJoined()
+                if store.channel(id)?.type != .dm { SystemCalls.shared.connected() }
                 startMeter()
                 waitForScreen()
                 holdOpen()
@@ -103,6 +113,7 @@ final class Voice {
                 guard mine == session else { return }
                 joining = false
                 stopAudio()
+                SystemCalls.shared.ended()
                 if !(error is CancellationError) { store.say(errorText(error), bad: true) }
             }
         }
@@ -110,10 +121,14 @@ final class Voice {
 
     private struct IceReply: Decodable { var iceServers: [IceServer] }
 
-    func leave(tellServer: Bool = true, sound: Bool = true) {
+    /** `next` is the channel you're moving to, if any. iOS may already have started that call. */
+    func leave(tellServer: Bool = true, sound: Bool = true, next: String? = nil) {
         session += 1
         joining = false
-        guard channelId != nil else { return }
+        guard channelId != nil else {
+            if next == nil { stopAudio() }
+            return SystemCalls.shared.ended(unless: next)
+        }
         if tellServer { Socket.shared.send(["op": "voice_leave"]) }
         stopCamera(announce: false)
         receiver?.close()
@@ -127,8 +142,12 @@ final class Voice {
         channelId = nil
         speaking = []
         holdOpen()
+        let waits = bySystem
         stopAudio()
-        if sound { Sounds.shared.play(.leave) }
+        SystemCalls.shared.ended(unless: next)
+        guard sound else { return }
+        // iOS is still letting go of the sound, which would cut this off.
+        if waits { sayLeft = true } else { Sounds.shared.play(.leave) }
     }
 
     private func closePeers() {
@@ -163,33 +182,109 @@ final class Voice {
     // MARK: The phone's audio
 
     /** The speaker unless something better is plugged in or paired. */
-    private func startAudio() throws {
-        Sounds.shared.inCall = true
+    private func configuration(shared: Bool) -> RTCAudioSessionConfiguration {
         let config = RTCAudioSessionConfiguration.webRTC()
         config.category = AVAudioSession.Category.playAndRecord.rawValue
         config.mode = AVAudioSession.Mode.videoChat.rawValue
-        config.categoryOptions = [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers]
+        config.categoryOptions = [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP]
+        if shared { config.categoryOptions.insert(.mixWithOthers) }
         // WebRTC applies this itself whenever it starts sound, so it can't undo ours.
         RTCAudioSessionConfiguration.setWebRTC(config)
+        return config
+    }
+
+    private func startAudio(bySystem: Bool) throws {
+        guard bySystem else { return try startSound() }
+        prepareForSystem()
+        if SystemCalls.shared.soundOn { return systemStartedSound() }
+        // iOS sometimes forgets to say when, so don't leave anyone in silence.
+        let mine = session
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if mine == session, !soundOn { try? startSound() }
+        }
+    }
+
+    /** Has to be ready before iOS starts the call, because it's iOS that turns the sound on. */
+    func prepareForSystem() {
+        Sounds.shared.inCall = true
+        bySystem = true
         let audio = RTCAudioSession.sharedInstance()
+        audio.useManualAudio = true
         audio.lockForConfiguration()
         defer { audio.unlockForConfiguration() }
-        try audio.setConfiguration(config, active: true)
+        do { try audio.setConfiguration(configuration(shared: false)) } catch { print("Couldn't set up the call's sound:", error) }
+    }
+
+    /** Without iOS running the call, turns the sound on right away. */
+    private func startSound() throws {
+        Sounds.shared.inCall = true
+        bySystem = false
+        let audio = RTCAudioSession.sharedInstance()
+        audio.useManualAudio = true
+        audio.lockForConfiguration()
+        defer { audio.unlockForConfiguration() }
+        try audio.setConfiguration(configuration(shared: true), active: true)
+        audio.isAudioEnabled = true
+        soundStarted()
+    }
+
+    func systemStartedSound() {
+        guard Sounds.shared.inCall else { return }
+        RTCAudioSession.sharedInstance().isAudioEnabled = true
+        soundStarted()
+    }
+
+    private func soundStarted() {
+        guard !soundOn else { return }
+        soundOn = true
+        sayJoined()
+        holdOpen()
+    }
+
+    /** Once per call, as soon as you're in and can hear it. */
+    private func sayJoined() {
+        guard soundOn, channelId != nil, !saidJoined else { return }
+        saidJoined = true
+        Sounds.shared.play(.join)
+    }
+
+    /** The end of a call, or something more important such as a phone call. */
+    func systemStoppedSound() {
+        soundOn = false
+        guard !Sounds.shared.inCall else { return }
+        Sounds.shared.useAppSession()
+        Sounds.shared.keepAwake()
+        guard sayLeft else { return }
+        sayLeft = false
+        Sounds.shared.play(.leave)
     }
 
     private func stopAudio() {
         guard Sounds.shared.inCall else { return }
         let audio = RTCAudioSession.sharedInstance()
+        audio.isAudioEnabled = false
+        Sounds.shared.inCall = false
+        soundOn = false
+        if bySystem {
+            bySystem = false
+            // It says when it's done. If it doesn't, carry on anyway.
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                if !Sounds.shared.inCall { systemStoppedSound() }
+            }
+            return
+        }
         audio.lockForConfiguration()
         // Fails if WebRTC is still letting go of it, which is harmless.
         try? audio.setActive(false)
         audio.unlockForConfiguration()
-        Sounds.shared.inCall = false
         Sounds.shared.useAppSession()
+        Sounds.shared.keepAwake()
     }
 
     private func holdOpen() {
-        Sounds.shared.holdCallOpen(channelId != nil && peers.isEmpty)
+        Sounds.shared.holdCallOpen(channelId != nil && peers.isEmpty && soundOn)
         UIApplication.shared.isIdleTimerDisabled = channelId != nil && (cameraOn || remote.values.contains { $0.camera != nil || $0.screen != nil })
     }
 
@@ -239,6 +334,7 @@ final class Voice {
     fileprivate func stateChanged(_ id: String, connected isConnected: Bool) {
         guard peers[id] != nil else { return }
         connected[id] = isConnected
+        if isConnected { SystemCalls.shared.connected() }
     }
 
     /** Which stream carries what, so the other side can label them. */
@@ -274,6 +370,7 @@ final class Voice {
 
     private func applyMute() {
         mic?.isEnabled = !muted && !deafened
+        if channelId != nil { SystemCalls.shared.muted(muted || deafened) }
         applyOutput()
     }
 
