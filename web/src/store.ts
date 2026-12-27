@@ -38,6 +38,8 @@ export type Modal =
   | { kind: "edit-channel"; channelId: string }
   | { kind: "invite"; serverId: string }
   | { kind: "join"; code: string }
+  | { kind: "accounts" }
+  | { kind: "add-account" }
   | { kind: "settings"; tab?: string }
   | { kind: "profile"; userId: string }
   | { kind: "new-dm" }
@@ -321,7 +323,7 @@ export function dmName(ch: Channel, s: State = get()): string {
   return others.map((id) => s.users[id]?.displayName ?? "Unknown").join(", ") || "Just you";
 }
 
-export const isGroup = (ch: Channel) => (ch.memberIds?.length ?? 0) > 2;
+export const isGroup = (ch: Channel) => ch.group ?? (ch.memberIds?.length ?? 0) > 2;
 
 export function channelTitle(ch: Channel, s: State = get()): string {
   return ch.type === "dm" ? dmName(ch, s) : ch.name;

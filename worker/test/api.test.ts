@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Channel, Message, ReadyPayload, Server, ServerEvent, User } from "../../shared/protocol";
+import { withEmoji } from "../src/emoji";
 import { secureUrl } from "../src/util";
 
 const BASE = "http://127.0.0.1:8799";
@@ -314,6 +315,31 @@ describe("calls", () => {
     phone.close();
     await ownerWs.next("voice_leave", (e) => e.d.connId === phone.ready.connId);
     ownerWs.send({ op: "voice_leave" });
+  });
+
+  it("lets bots join several calls, and works out what their streams are", async () => {
+    const { bot, token } = (await call("POST", "bots", { username: "dj_bot" }, owner)).data;
+    expect((await call("GET", "ice", undefined, token)).status).toBe(200);
+    await call("POST", `servers/${server.id}/bots`, { botId: bot.id }, owner);
+    const dm = (await call("POST", "dms", { userIds: [id(ownerWs)] }, token)).data as Channel;
+    const one = await new Client(token).open();
+    const two = await new Client(token).open();
+    ownerWs.send({ op: "voice_join", channelId: lounge.id, muted: false, deafened: false });
+    one.send({ op: "voice_join", channelId: lounge.id, muted: false, deafened: false });
+    two.send({ op: "voice_join", channelId: dm.id, muted: false, deafened: false });
+    await ownerWs.next("voice_state", (e) => e.d.connId === one.ready.connId && e.d.channelId === lounge.id);
+    await ownerWs.next("voice_state", (e) => e.d.connId === two.ready.connId && e.d.channelId === dm.id);
+    expect(one.events.some((e) => e.t === "voice_kicked")).toBe(false);
+
+    const sdp = "v=0\r\nm=audio 9 X 96\r\na=msid:voice t1\r\nm=video 9 X 97\r\na=msid:film t2\r\nm=audio 9 X 96\r\na=msid:- t3\r\n";
+    one.send({ op: "signal", to: ownerWs.ready.connId, data: { description: { type: "offer", sdp } } });
+    expect((await ownerWs.next("signal")).d.data.streams).toEqual({ voice: "mic", film: "camera" });
+    one.close();
+    two.close();
+    ownerWs.send({ op: "voice_leave" });
+    await call("DELETE", `bots/${bot.id}`, undefined, owner);
+    ownerWs.events = [];
+    samWs.events = [];
   });
 
   it("rings the other person in a direct call", async () => {
@@ -646,6 +672,39 @@ describe("groups", () => {
     ann.close();
     ben.close();
   });
+
+  it("lets anyone in a group remove people or leave, and says so", async () => {
+    const { code } = (await call("POST", `servers/${server.id}/invites`, {}, owner)).data;
+    const token = (await call("POST", "auth/register", { invite: code, username: "cat", displayName: "Cat", password: "password123" })).data.token as string;
+    const cat = await new Client(token).open();
+    const group = (await call("POST", "dms", { userIds: [id(samWs), id(cat)] }, owner)).data as Channel;
+    expect(group.group).toBe(true);
+    const pair = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    expect(pair.group).toBe(false);
+    expect((await call("DELETE", `channels/${pair.id}/members/${id(samWs)}`, undefined, owner)).status).toBe(400);
+
+    expect((await call("DELETE", `channels/${group.id}/members/${id(cat)}`, undefined, sam)).status).toBe(200);
+    expect((await cat.next("dm_remove")).d.id).toBe(group.id);
+    expect((await call("GET", `channels/${group.id}/messages`, undefined, token)).status).toBe(404);
+    expect((await call("DELETE", `channels/${group.id}/members/${id(cat)}`, undefined, sam)).status).toBe(404);
+    // With two left it's still a group, and their own chat is still separate.
+    expect((await call("GET", `channels/${group.id}`, undefined, owner)).data).toMatchObject({ group: true, memberIds: expect.arrayContaining([id(samWs), id(ownerWs)]) });
+    expect((await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data.id).toBe(pair.id);
+    expect((await call("POST", `channels/${group.id}/members`, { userIds: [id(cat)] }, sam)).status).toBe(200);
+    expect((await call("DELETE", `channels/${group.id}/members/${id(cat)}`, undefined, token)).status).toBe(200);
+    const { messages } = (await call("GET", `channels/${group.id}/messages`, undefined, owner)).data as { messages: Message[] };
+    expect(messages.map((m) => [m.authorId, m.system, m.content])).toEqual([
+      [id(samWs), "remove", "removed Cat from the group"],
+      [id(samWs), "add", "added Cat to the group"],
+      [id(cat), "remove", "left the group"],
+    ]);
+    for (const t of [sam, owner]) {
+      const who = t === sam ? samWs : ownerWs;
+      expect((await call("DELETE", `channels/${group.id}/members/${id(who)}`, undefined, t)).status).toBe(200);
+    }
+    expect((await call("GET", `channels/${group.id}`, undefined, owner)).status).toBe(404);
+    cat.close();
+  });
 });
 
 describe("removing people", () => {
@@ -657,6 +716,30 @@ describe("removing people", () => {
     await call("PATCH", `admin/users/${id(samWs)}`, { disabled: true }, owner);
     expect((await call("GET", "ice", undefined, sam)).status).toBe(401);
     expect((await call("POST", "auth/login", { username: "sam", password: "a whole new one" })).status).toBe(403);
+  });
+});
+
+describe("more accounts", () => {
+  it("lets people who are already here make another without an invite", async () => {
+    const body = { username: "olive_alt", displayName: "Olive again", password: "password123" };
+    expect((await call("POST", "auth/register", body)).status).toBe(403);
+    expect((await call("POST", "auth/register", body, "not-a-token")).status).toBe(403);
+    const { status, data } = await call("POST", "auth/register", body, owner);
+    expect(status).toBe(200);
+    const alt = await new Client(data.token as string).open();
+    expect(alt.ready.me).toMatchObject({ username: "olive_alt", isAppOwner: false });
+    expect(alt.ready.servers).toEqual([]);
+    alt.close();
+  });
+});
+
+describe("emoji codes", () => {
+  it("turns them into emoji", async () => {
+    expect((await say(owner, "off to :flag_cw: :FIRE::+1: `:joy:` :nope:")).content).toBe("off to 🇨🇼 🔥👍 `:joy:` :nope:");
+    const mine = (code: string) => code === "fire";
+    expect(withEmoji(":fire: :joy:", mine)).toBe(":fire: 😂");
+    expect(withEmoji("10:100:20 :100: https://a.example/:joy:/x", mine)).toBe("10:100:20 💯 https://a.example/:joy:/x");
+    expect(withEmoji("```\n:joy:\n``` hi:joy:there :joy", mine)).toBe("```\n:joy:\n``` hi😂there :joy");
   });
 });
 

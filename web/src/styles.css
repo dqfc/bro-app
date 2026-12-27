@@ -1,5 +1,8 @@
+/* Emoji drawn by Twemoji, © Twitter, Inc and other contributors, CC BY 4.0. */
+@font-face { font-family: "Twemoji"; src: url("./assets/twemoji.woff2") format("woff2"); font-display: swap; }
+
 :root {
-  --font: "Figtree Variable", system-ui, sans-serif;
+  --font: "Figtree Variable", "Twemoji", system-ui, sans-serif;
   --display: "Bricolage Grotesque Variable", var(--font);
   --mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, "Liberation Mono", monospace;
   --go: #25d366;
@@ -461,6 +464,11 @@ a.mention:hover { text-decoration: underline; }
 .gif:hover .favorite, .media-wrap:hover .favorite, .favorite:focus-visible, .gif .favorite[aria-pressed="true"] { opacity: 1; }
 .emoji-scroll { height: 270px; margin-top: 8px; overflow-y: auto; }
 .emoji-scroll h4 { padding: 8px 4px 4px; font-size: 13px; font-weight: 600; color: var(--soft); }
+.emoji-scroll section { content-visibility: auto; contain-intrinsic-size: auto 800px; }
+.emoji-tones { display: flex; gap: 2px; margin-top: 8px; }
+.emoji-tones button { display: grid; place-items: center; flex: 1; height: 32px; border-radius: 8px; font-size: 18px; line-height: 1; }
+.emoji-tones button:hover { background: var(--on); }
+.emoji-tones [aria-pressed="true"] { background: var(--on); box-shadow: inset 0 0 0 2px var(--go); }
 .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); }
 .emoji-grid button { aspect-ratio: 1; border-radius: 8px; font-size: 23px; line-height: 1; text-align: center; }
 .emoji-grid button:hover { background: var(--on); }
@@ -573,6 +581,7 @@ a.mention:hover { text-decoration: underline; }
 .forward-preview { padding: 8px 12px; border-left: 3px solid var(--line); color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 .image-picker.stacked { flex-direction: column; align-items: stretch; gap: 10px; }
 .image-picker > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.group-people { display: grid; gap: 10px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .rows .grow-1 { min-width: 110px; }
 .danger-zone { display: grid; gap: 8px; justify-items: start; padding-top: 18px; border-top: 1px solid var(--line); }
 .dialog.profile-dialog .dialog-body { padding-top: 0; }

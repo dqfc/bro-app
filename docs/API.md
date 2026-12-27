@@ -10,6 +10,7 @@ Replace `https://YOUR-BRO-APP` in the examples with the address you open Bro app
 |---|---|
 | Send messages from another service, such as build results or alerts | A [webhook](#webhooks) |
 | Read messages, answer commands, or react | A [bot](#bots) |
+| Listen or play audio in calls | A [bot in a call](#calls) |
 
 ## Webhooks
 
@@ -233,11 +234,13 @@ The server runs on a free plan with 100,000 requests a day for everyone, so list
 
 Message IDs are numbers that go up over time. Every other ID is a string. Times are in milliseconds. When a webhook wrote the message, `webhook` holds the `name` and `avatarUrl` it used.
 
-When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. Adding people to a group chat adds one with `system` set to `"add"`, from whoever added them. Changing a group's name or picture adds one with `system` set to `"name"` or `"icon"`. `system` is `null` on every other message.
+When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. Adding people to a group chat adds one with `system` set to `"add"`, from whoever added them. Changing a group's name or picture adds one with `system` set to `"name"` or `"icon"`. Removing someone or leaving adds one with `system` set to `"remove"`. `system` is `null` on every other message.
 
 A forwarded message has `forwarded` set to the `authorId` and `name` of whoever first wrote it. `authorId` is `null` if that was a webhook.
 
 Every server's own emoji are in the `emojis` list of the [ready event](#gateway), and anyone can use them anywhere. Write one as `:name:` in a message, or use that as the emoji in a reaction.
+
+Ordinary emoji can be written as codes too, with the same names Discord uses, such as `:joy:`, `:flag_cw:` or `:wave_tone3:`. They turn into the emoji itself when the message is sent.
 
 | Request | What it does |
 |---|---|
@@ -282,6 +285,7 @@ An attachment's `url` is either a full address, or a path starting with `/api/fi
 | `POST servers/:id/channels` | Create one. Takes `name`, `type` (`text` or `voice`) and `topic`. Needs an admin. |
 | `PATCH channels/:id` | Change `name` or `topic`. Needs an admin. In a group chat, anyone in it can change `name` or `iconFileId` (an uploaded image's ID). |
 | `POST channels/:id/members` | Add people to a group chat. Takes `userIds`, a list. A group can have up to 10 people. |
+| `DELETE channels/:id/members/:userId` | Remove someone from a group chat, or leave it with your own ID |
 | `DELETE channels/:id` | Delete it and everything in it. Needs an admin. |
 | `POST dms` | Open a direct message. Takes `userIds`, a list. Returns the channel. |
 | `POST channels/:id/webhooks` | Create a webhook. Takes `name` and `avatarUrl`. Needs an admin. |
@@ -316,9 +320,13 @@ Each one looks like `{"t": "message_create", "d": {…}}`.
 | `user_update` | Someone joined or changed their profile | A user |
 | `server_upsert` | A server the bot is in was added or changed | The whole server |
 | `server_remove` | The bot left, or the server was deleted | `id` |
-| `dm_upsert` | A direct message was opened | A channel |
+| `dm_upsert` | A direct message was opened, or a group chat changed | A channel. `group` is `true` for group chats. |
+| `dm_remove` | The bot was removed from a group chat | `id` |
 | `voice_state` | Someone joined a call or changed their mic, camera or screen | `connId`, `userId`, `channelId`, `muted`, `deafened`, `camera`, `screen` |
 | `voice_leave` | Someone left a call | `connId`, `userId`, `channelId` |
+| `voice_kicked` | The bot was taken out of a call | `reason` |
+| `call_ring` | Someone started a call in a direct message or group | `channelId`, `fromUserId` |
+| `signal` | Someone in the same call is setting up their connection. See [calls](#calls). | `from`, `data` |
 
 More kinds may be added, so ignore any your bot doesn't know.
 
@@ -328,6 +336,132 @@ More kinds may be added, so ignore any your bot doesn't know.
 |---|---|
 | `{"op": "typing", "channelId": "…"}` | Show the bot as typing for a few seconds |
 | `{"op": "status", "status": "idle"}` | Set its status to `online`, `idle`, `dnd` or `bro` |
+| `voice_join`, `voice_update`, `voice_leave`, `signal` | Join and take part in [calls](#calls) |
+
+## Calls
+
+Bots can join calls to listen, talk and play audio. The sound doesn't go through the gateway. Your bot makes a [WebRTC](https://developer.mozilla.org/en-US/docs/Web/API/WebRTC_API) connection to each person in the call, and the gateway only passes the messages that set those up. Any WebRTC library works, such as `werift` for Node.js, `aiortc` for Python or `pion` for Go.
+
+1. Get the relay servers from `GET /api/ice`, and give the `iceServers` in the reply to your library.
+2. Send `{"op": "voice_join", "channelId": "…", "muted": false, "deafened": false}` with a voice channel, direct message or group chat's ID. Joining an empty call in a direct message or group rings everyone in it.
+3. Connect to each person already there, who are in `voice` in the `ready` event, and to each `connId` you get a new `voice_state` for.
+4. Send `{"op": "voice_leave"}` to leave.
+
+Setup messages go to one person at a time as `{"op": "signal", "to": "their connId", "data": {…}}`, and theirs arrive as a `signal` event with `from` and `data`. `data` has one of these:
+
+| Field | What it is |
+|---|---|
+| `description` | An offer or answer: `{"type": "offer", "sdp": "…"}` |
+| `candidate` | A network route, as your library gives it |
+| `streams` | Optional, next to `description`. Says what each stream ID carries: `mic`, `camera` or `screen`. Without it, streams with sound are the bot's voice and the rest are its camera. |
+
+- Compare your own `connId`, from `ready`, with the other person's. The one that sorts last sends the first offer, and the other waits for it.
+- Handle each person's signals one at a time, in the order they arrive. They send a new offer when they turn on a camera or share their screen, and the bot has to answer it.
+- Audio is Opus at 48 kHz.
+- Send `{"op": "voice_update", "muted": true, "deafened": false, "camera": false, "screen": false}` when any of those change, so the app shows it.
+- A bot can be in several calls at once, with one gateway connection for each.
+- Everyone sees the bot in the call. If it records, tell people first.
+
+### A bot that plays and records
+
+This one joins a call, plays a file and records each person to their own `.webm` file. It needs Node.js 22 or newer, [ffmpeg](https://ffmpeg.org), and `npm install werift`. Save it as `call.mjs`.
+
+```js
+import { spawn } from "node:child_process";
+import { createSocket } from "node:dgram";
+import { MediaStreamTrack, RTCPeerConnection } from "werift";
+import { MediaRecorder } from "werift/nonstandard";
+
+const BASE = "https://YOUR-BRO-APP";
+const TOKEN = process.env.BRO_TOKEN;
+const CHANNEL = process.env.CHANNEL; // A voice channel or direct message's ID
+const SONG = process.argv[2];
+
+const { iceServers } = await (await fetch(`${BASE}/api/ice`, { headers: { Authorization: `Bot ${TOKEN}` } })).json();
+const ws = new WebSocket(`${BASE.replace("http", "ws")}/api/ws`);
+const send = (message) => ws.send(JSON.stringify(message));
+const peers = new Map(); // One connection to each person in the call
+let me;
+
+function connect(connId) {
+  if (connId === me || peers.has(connId)) return peers.get(connId);
+  const pc = new RTCPeerConnection({ iceServers });
+  const track = new MediaStreamTrack({ kind: "audio" });
+  const peer = { pc, track, queue: Promise.resolve() };
+  peers.set(connId, peer);
+  pc.addTransceiver(track, { direction: "sendrecv" });
+  const signal = (data) => send({ op: "signal", to: connId, data });
+  pc.onIceCandidate.subscribe((c) => c && signal({ candidate: c.toJSON() }));
+
+  // Listening: record everyone to their own file.
+  pc.onTrack.subscribe((theirs) => {
+    if (theirs.kind === "audio") peer.recorder ??= new MediaRecorder({ path: `${connId}.webm`, numOfTracks: 1, tracks: [theirs] });
+  });
+
+  peer.receive = async ({ description, candidate }) => {
+    if (candidate) return pc.addIceCandidate(candidate);
+    if (!description) return;
+    await pc.setRemoteDescription(description);
+    if (description.type !== "offer") return;
+    await pc.setLocalDescription(await pc.createAnswer());
+    signal({ description: { type: "answer", sdp: pc.localDescription.sdp } });
+  };
+  // Of any two, the one whose connId sorts last makes the offer.
+  if (me > connId) {
+    peer.queue = (async () => {
+      await pc.setLocalDescription(await pc.createOffer());
+      signal({ description: { type: "offer", sdp: pc.localDescription.sdp } });
+    })();
+  }
+  return peer;
+}
+
+async function leave(connId) {
+  const peer = peers.get(connId);
+  peers.delete(connId);
+  await peer?.recorder?.stop();
+  await peer?.pc.close();
+}
+
+// Playing: ffmpeg turns any audio into Opus, and everyone gets a copy.
+function play(file) {
+  const udp = createSocket("udp4");
+  udp.on("message", (packet) => peers.forEach(({ track }) => track.writeRtp(packet)));
+  udp.bind(0, "127.0.0.1", () => {
+    const to = `rtp://127.0.0.1:${udp.address().port}`;
+    const args = ["-re", "-i", file, "-vn", "-ac", "2", "-ar", "48000", "-c:a", "libopus", "-b:a", "64k", "-f", "rtp", to];
+    spawn("ffmpeg", args, { stdio: "ignore" }).on("exit", () => udp.close());
+  });
+}
+
+ws.onopen = () => {
+  send({ op: "identify", token: TOKEN });
+  setInterval(() => ws.send("ping"), 30_000);
+};
+
+ws.onmessage = (event) => {
+  if (event.data === "pong") return;
+  const { t, d } = JSON.parse(event.data);
+  if (t === "ready") {
+    me = d.connId;
+    send({ op: "voice_join", channelId: CHANNEL, muted: false, deafened: false });
+    for (const v of d.voice) if (v.channelId === CHANNEL) connect(v.connId);
+    if (SONG) play(SONG);
+  }
+  if (t === "voice_state" && d.channelId === CHANNEL) connect(d.connId);
+  if (t === "voice_leave") leave(d.connId);
+  if (t === "signal") {
+    const peer = connect(d.from);
+    peer.queue = peer.queue.then(() => peer.receive(d.data)).catch(console.error);
+  }
+};
+```
+
+Start it with the bot's token and the ID of the channel:
+
+```bash
+BRO_TOKEN=… CHANNEL=… node call.mjs song.mp3
+```
 
 ## Formatting
 

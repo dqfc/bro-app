@@ -26,6 +26,7 @@ import {
   dmName,
   findChannel,
   friendRequests,
+  isGroup,
   isUnread,
   mentionsIn,
   myRole,
@@ -280,8 +281,8 @@ function DmPane() {
                 <small>
                   {inCall
                     ? "In a call"
-                    : others.length > 1
-                      ? `${others.length + 1} people`
+                    : isGroup(c)
+                      ? `${others.length + 1} ${others.length ? "people" : "person"}`
                       : <EmojiText text={state.users[others[0] ?? ""]?.statusText ?? ""} />}
                 </small>
               </span>
@@ -335,9 +336,12 @@ function MeBar() {
               <StatusDot status={x} /> {STATUS_LABEL[x]}
             </button>
           ))}
+          <button type="button" role="menuitem" onClick={() => (setMenu(false), openModal({ kind: "accounts" }))}>
+            <Users aria-hidden /> Switch account
+          </button>
         </div>
       )}
-      <button type="button" className="me-btn" aria-haspopup="menu" aria-expanded={menu} title="Set your status" onClick={() => setMenu(!menu)}>
+      <button type="button" className="me-btn" aria-haspopup="menu" aria-expanded={menu} title="Status and accounts" onClick={() => setMenu(!menu)}>
         <span className="avatar-wrap">
           <Avatar user={me ?? undefined} size={34} />
           <StatusDot status={status} />

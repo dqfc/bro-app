@@ -81,6 +81,8 @@ export interface Channel {
   lastMessageId: number;
   /** DMs only */
   memberIds?: string[];
+  /** Whether it's a group chat rather than two people. DMs only. */
+  group?: boolean;
   /** A group's picture, if it has one. DMs only. */
   iconUrl?: string | null;
 }
@@ -152,7 +154,7 @@ export interface Message {
   /** Set when a webhook posted this. authorId is then the webhook's id. */
   webhook: { name: string; avatarUrl: string | null } | null;
   /** Set when Bro app posted this about authorId. "join" means they joined the server. */
-  system: "join" | "pin" | "add" | "name" | "icon" | null;
+  system: "join" | "pin" | "add" | "name" | "icon" | "remove" | null;
   /** Set when this was forwarded. authorId is null when a webhook first wrote it. */
   forwarded: { authorId: string | null; name: string } | null;
   /** Echoed back so the sender can match an optimistic message. */
@@ -278,6 +280,7 @@ export type ServerEvent =
   | { t: "server_upsert"; d: Server }
   | { t: "server_remove"; d: { id: string } }
   | { t: "dm_upsert"; d: Channel }
+  | { t: "dm_remove"; d: { id: string } }
   | { t: "friend_update"; d: Friend }
   | { t: "friend_remove"; d: { userId: string } }
   | { t: "read"; d: ReadState }

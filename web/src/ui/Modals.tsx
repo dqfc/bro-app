@@ -8,6 +8,7 @@ import { mediaUrl } from "../media";
 import { apiBase } from "../platform";
 import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
 import { canManage, channelTitle, findChannel, isGroup, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
+import { Accounts, AddAccount } from "./Accounts";
 import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
 import { IconButton, Avatar, Button, copy, Dialog, DmPicture, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
@@ -42,6 +43,10 @@ function Current({ modal }: { modal: Modal }) {
       return server ? <InvitePeople server={server} /> : null;
     case "join":
       return <JoinServer code={modal.code} />;
+    case "accounts":
+      return <Accounts />;
+    case "add-account":
+      return <AddAccount />;
     case "settings":
       return <Settings tab={modal.tab} onClose={close} />;
     case "profile":
@@ -201,7 +206,60 @@ function EditGroup({ channel }: { channel: Channel }) {
           </Button>
         </footer>
       </form>
+      <GroupPeople channel={channel} />
     </Dialog>
+  );
+}
+
+function GroupPeople({ channel }: { channel: Channel }) {
+  const me = useStore((s) => s.me?.id);
+  const users = useStore((s) => s.users);
+  const title = useStore((s) => channelTitle(channel, s));
+  const others = (channel.memberIds ?? []).filter((id) => id !== me);
+  const remove = (id: string) => api("DELETE", `channels/${channel.id}/members/${id}`);
+  return (
+    <section className="group-people">
+      <h3>People</h3>
+      <ul className="rows">
+        {others.map((id) => {
+          const name = users[id]?.displayName ?? "Unknown";
+          return (
+            <li key={id}>
+              <Avatar user={users[id]} size={34} />
+              <span className="grow-1">{name}</span>
+              <Button
+                onClick={() =>
+                  openModal({
+                    kind: "confirm",
+                    title: `Remove ${name}?`,
+                    body: "They won't see this group any more. Anyone in it can add them again.",
+                    action: "Remove",
+                    run: () => remove(id),
+                  })
+                }
+              >
+                Remove
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <Button onClick={() => openModal({ kind: "add-people", channelId: channel.id })}>Add people</Button>
+      <Button
+        look="danger"
+        onClick={() =>
+          openModal({
+            kind: "confirm",
+            title: `Leave ${title}?`,
+            body: others.length ? "Someone in it will have to add you again." : "You're the last one here, so its messages will be gone for good.",
+            action: "Leave group",
+            run: () => remove(me!),
+          })
+        }
+      >
+        Leave group
+      </Button>
+    </section>
   );
 }
 
@@ -557,11 +615,11 @@ function Profile({ user }: { user: Person }) {
 
 /** Everywhere you could send something: conversations, then people, then channels. */
 function destinations(s: State): { key: string; label: string; detail: string; userId?: string; channelId?: string; dm?: Channel }[] {
-  const direct = new Set(s.dms.flatMap((d) => (d.memberIds?.length === 2 ? d.memberIds : [])));
+  const direct = new Set(s.dms.flatMap((d) => (isGroup(d) ? [] : (d.memberIds ?? []))));
   return [
     ...s.dms.map((d) => {
       const others = d.memberIds?.filter((id) => id !== s.me?.id) ?? [];
-      return { key: d.id, channelId: d.id, dm: d, label: channelTitle(d, s), detail: others.length === 1 ? `@${s.users[others[0]!]?.username ?? ""}` : "Group", userId: others[0] };
+      return { key: d.id, channelId: d.id, dm: d, label: channelTitle(d, s), detail: !isGroup(d) ? `@${s.users[others[0]!]?.username ?? ""}` : "Group", userId: others[0] };
     }),
     ...Object.values(s.users)
       .filter((u) => u.id !== s.me?.id && !u.disabled && !direct.has(u.id))

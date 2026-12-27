@@ -34,7 +34,7 @@ export function Chat() {
 function ChannelView({ channel }: { channel: Channel }) {
   const title = useStore((s) => channelTitle(channel, s));
   const person = useStore((s) => {
-    const others = channel.type === "dm" ? (channel.memberIds ?? []).filter((id) => id !== s.me?.id) : [];
+    const others = channel.type === "dm" && !isGroup(channel) ? (channel.memberIds ?? []).filter((id) => id !== s.me?.id) : [];
     return others.length === 1 ? s.users[others[0]!] : undefined;
   });
   const voicePeople = useStore((s) => s.voice.filter((v) => v.channelId === channel.id).length);
@@ -68,7 +68,7 @@ function ChannelView({ channel }: { channel: Channel }) {
             <DmPicture channel={channel} size={34} />
             <span className="dm-text">
               <h1>{title}</h1>
-              <small>{channel.memberIds!.length} people</small>
+              <small>{channel.memberIds!.length === 1 ? "1 person" : `${channel.memberIds!.length} people`}</small>
             </span>
           </button>
         ) : (

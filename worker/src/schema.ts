@@ -113,4 +113,9 @@ export const MIGRATIONS: string[][] = [
   ],
   [`ALTER TABLE favorite_gifs ADD COLUMN video_url TEXT`],
   [`ALTER TABLE channels ADD COLUMN icon_url TEXT`, `ALTER TABLE channels ADD COLUMN icon_file TEXT`],
+  [
+    // A group stays one however many people leave it.
+    `ALTER TABLE channels ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0`,
+    `UPDATE channels SET is_group = 1 WHERE type = 'dm' AND (SELECT COUNT(*) FROM dm_members WHERE channel_id = channels.id) > 2`,
+  ],
 ];

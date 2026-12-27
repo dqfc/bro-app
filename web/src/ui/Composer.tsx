@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type Channel, type FavoriteGif } from "../../../shared/protocol";
 import { ApiError, errorText, uploadFile, type Upload } from "../api";
 import { canCrop, type Box } from "../crop";
-import { searchEmoji } from "../emoji";
+import { emojiCode, searchEmoji } from "../emoji";
 import { sizes } from "../images";
 import { formatBytes } from "../media";
 import { isTouch } from "../platform";
@@ -171,11 +171,11 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
       }
       return { word: `@${mention[1]}`, suggestions: list.slice(0, 8) };
     }
-    const colon = /(?:^|\s):(\w{2,})$/.exec(before);
+    const colon = /(?:^|\s):([\w+-]{2,})$/.exec(before);
     if (colon) {
       return {
         word: `:${colon[1]}`,
-        suggestions: searchEmoji(colon[1]!, 6).map((e) => ({ insert: `${e} `, label: e, detail: "", icon: e })),
+        suggestions: searchEmoji(colon[1]!, 6).map((e) => ({ insert: `${e} `, label: emojiCode(e), detail: "", icon: e })),
       };
     }
     return none;

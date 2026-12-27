@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Rea
 import type { Channel, PresenceStatus, Server, User } from "../../../shared/protocol";
 import { errorText } from "../api";
 import { mediaUrl } from "../media";
-import { dmName, toast, useStore } from "../store";
+import { dmName, isGroup, toast, useStore } from "../store";
 
 const HUES = [32, 352, 268, 214, 176, 142, 20, 300];
 function hue(id: string) {
@@ -47,7 +47,7 @@ export function DmPicture({ channel, size = 40, presence = false }: { channel: C
   const others = (channel.memberIds ?? []).filter((id) => id !== useStore.getState().me?.id);
   const first = useStore((s) => s.users[others[0] ?? ""]);
   const name = useStore((s) => dmName(channel, s));
-  if (!channel.iconUrl) return <Avatar user={first} size={size} presence={presence && others.length === 1} />;
+  if (!channel.iconUrl) return <Avatar user={first} size={size} presence={presence && !isGroup(channel)} />;
   return (
     <span className="avatar" style={{ "--size": `${size}px` } as React.CSSProperties}>
       <Picture id={channel.id} name={name} url={channel.iconUrl} />

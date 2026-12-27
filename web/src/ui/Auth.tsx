@@ -77,7 +77,7 @@ export function Auth({ link, onDone }: { link: AuthLink | null; onDone: () => vo
   return <Login onDone={link?.kind === "invite" ? login : done} onRegister={() => setMode("register")} onForgot={() => setMode("forgot")} />;
 }
 
-function useForm(submit: (data: Record<string, string>) => Promise<unknown>) {
+export function useForm(submit: (data: Record<string, string>) => Promise<unknown>) {
   const action = useAction();
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -87,7 +87,7 @@ function useForm(submit: (data: Record<string, string>) => Promise<unknown>) {
   return { ...action, onSubmit };
 }
 
-const Password = ({ label = "Password", name = "password", fresh = false }) => (
+export const Password = ({ label = "Password", name = "password", fresh = false }) => (
   <Field label={label} hint={fresh ? "At least 8 characters" : undefined}>
     <input
       className="input"
@@ -100,12 +100,12 @@ const Password = ({ label = "Password", name = "password", fresh = false }) => (
     />
   </Field>
 );
-const Username = () => (
+export const Username = () => (
   <Field label="Username">
     <input className="input" name="username" required maxLength={24} autoComplete="username" autoCapitalize="none" spellCheck={false} />
   </Field>
 );
-const DisplayName = () => (
+export const DisplayName = () => (
   <Field label="Display name" hint="What everyone sees. You can change it later.">
     <input className="input" name="displayName" maxLength={32} autoComplete="nickname" />
   </Field>

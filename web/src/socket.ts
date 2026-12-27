@@ -1,4 +1,5 @@
 import type { ClientOp, Friend, Message, ServerEvent } from "../../shared/protocol";
+import { accounts, forgetAccount, rememberAccount } from "./accounts";
 import { api, getToken, setToken } from "./api";
 import { apiBase, save } from "./platform";
 import {
@@ -13,6 +14,7 @@ import {
   type MessageList,
   type State,
   withNicknames,
+  openFriends,
 } from "./store";
 import { enablePush, isWatching, onFriend, onIncoming, onRing } from "./notifications";
 import { voice } from "./voice";
@@ -83,7 +85,9 @@ window.addEventListener("focus", wake);
 window.addEventListener("blur", wake);
 window.addEventListener("online", wake);
 
+/** Signs in, or switches to another account that's already signed in here. */
 export function login(token: string) {
+  clear();
   setToken(token);
   retries = 0;
   connect();
@@ -95,8 +99,16 @@ export async function logout() {
   loggedOut();
 }
 
+/** Carries on as another account if there is one. */
 function loggedOut() {
+  forgetAccount(getToken());
+  const next = accounts()[0];
+  if (next) return login(next.token);
+  clear();
   setToken(null);
+}
+
+function clear() {
   disconnect();
   void voice.leave();
   save("drafts", null);
@@ -148,6 +160,7 @@ function handle(e: ServerEvent) {
     case "ready":
       retries = 0;
       applyReady(e.d);
+      rememberAccount(e.d.me);
       void voice.onReconnect();
       void enablePush(false).catch((err) => console.warn("Push isn't available", err));
       return;
@@ -243,6 +256,10 @@ function handle(e: ServerEvent) {
       return;
     case "dm_upsert":
       return set({ dms: replace(s.dms, e.d, (x) => x.id === e.d.id) });
+    case "dm_remove":
+      set({ dms: s.dms.filter((x) => x.id !== e.d.id) });
+      if (s.channelId === e.d.id) openFriends();
+      return;
     case "friend_update": {
       const known = s.friends.find((f) => f.userId === e.d.userId)?.state;
       const friends = replace(s.friends, e.d, (f) => f.userId === e.d.userId);

@@ -147,7 +147,10 @@ function Account() {
         </Button>
       </form>
       <h3>This device</h3>
-      <Button onClick={() => void logout()}>Log out</Button>
+      <div className="two">
+        <Button onClick={() => openModal({ kind: "accounts" })}>Switch account</Button>
+        <Button onClick={() => void logout()}>Log out</Button>
+      </div>
     </>
   );
 }
@@ -266,6 +269,17 @@ function SoundCredits() {
         ))}
       </ul>
       <p className="muted">From Freesound. Converted to MP3, with the volume adjusted.</p>
+      <h3>Emoji credits</h3>
+      <p className="muted">
+        <a href="https://github.com/jdecked/twemoji" target="_blank" rel="noopener noreferrer">
+          Twemoji
+        </a>{" "}
+        by Twitter and its contributors,{" "}
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">
+          CC BY 4.0
+        </a>
+        . Made into a font.
+      </p>
     </section>
   );
 }

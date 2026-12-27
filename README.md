@@ -9,7 +9,7 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 - Replies (swipe a message left on a phone), reactions, pins, forwarding, mentions, search, formatting and unread counts
 - Profiles with banners, pronouns and statuses, friends with private nicknames and notes, and custom emoji that work everywhere
 - Files up to 50 MB, pictures shown from their links, and a GIF picker with favorites
-- Bots, slash commands and webhooks, described in the [API docs](docs/API.md)
+- Bots that can chat and join calls, slash commands and webhooks, described in the [API docs](docs/API.md)
 
 ## Set it up
 
@@ -91,3 +91,7 @@ The sounds in `web/src/assets/sounds` come from Freesound. They were converted t
 | `mute.mp3`, and `unshare.mp3` pitched up | [UI Notify New Friend V01](https://freesound.org/people/zenosounds/sounds/885450/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `unmute.mp3`, and `share.mp3` pitched up | [UI Notify New Friend V02](https://freesound.org/people/zenosounds/sounds/885451/) by zenosounds | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `ring.mp3` | [ringtone2.wav](https://freesound.org/people/lunarrrs/sounds/650311/) by lunarrrs | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) |
+
+## Emoji credits
+
+The emoji are [Twemoji](https://github.com/jdecked/twemoji) by Twitter and its contributors, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). They were made into fonts for the website and apps.

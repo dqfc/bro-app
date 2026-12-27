@@ -32,6 +32,7 @@ import {
   type VoiceState,
   type Webhook,
 } from "../../shared/protocol";
+import { withEmoji } from "./emoji";
 import { parseCommands, parseEmbeds, webImage, webLink } from "./embeds";
 import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
@@ -83,6 +84,7 @@ interface ChannelRow extends Row {
   last_message_id: number;
   icon_url: string | null;
   icon_file: string | null;
+  is_group: number;
 }
 interface MessageRow extends Row {
   id: number;
@@ -232,6 +234,10 @@ export class Hub extends DurableObject<Env> {
     }
   }
 
+  private sessionOf(req: Request) {
+    return this.findSession((req.headers.get("authorization") ?? "").replace(/^(Bearer|Bot) /, ""));
+  }
+
   private setMetaOnce(key: string, value: string) {
     if (this.getMeta(key) === null) this.setMeta(key, value);
   }
@@ -248,8 +254,7 @@ export class Hub extends DurableObject<Env> {
     if (p[0] === "webhooks" && p.length >= 3) return this.webhookRoute(req, p, body);
 
     // Everything else needs a session
-    const token = (req.headers.get("authorization") ?? "").replace(/^(Bearer|Bot) /, "");
-    const session = await this.findSession(token);
+    const session = await this.sessionOf(req);
     if (!session) throw new HttpError(401, "Please log in again", "unauthorized");
     if (session.user.is_bot && !BOT_ROUTES.has(p[0] ?? "")) throw new HttpError(403, "Bots can't do that");
     const c: Ctx = { req, url, body, user: session.user, sessionHash: session.hash, p };
@@ -363,6 +368,14 @@ export class Hub extends DurableObject<Env> {
 
     if (action === "POST register") {
       this.limit(`register:${ip}`, 20, 15 * 60_000);
+      if (body.invite === undefined) {
+        // People who are already here can make themselves more accounts.
+        const session = await this.sessionOf(req);
+        if (!session || session.user.is_bot) throw new HttpError(403, "You need an invite to join");
+        const user = await this.createUser(body, false);
+        this.broadcastAll({ t: "user_update", d: toUser(user!) });
+        return json({ token: await this.createSession(user!.id) });
+      }
       const code = str(body.invite, "Invite", 1, 100);
       this.validInvite(code);
       const user = await this.createUser(body, false);
@@ -575,10 +588,10 @@ export class Hub extends DurableObject<Env> {
       this.run("UPDATE users SET display_name = ? WHERE id = ?", cleanName(body.displayName, "Display name", 32), user.id);
     }
     if (body.bio !== undefined) {
-      this.run("UPDATE users SET bio = ? WHERE id = ?", str(body.bio, "About me", 0, 300).trim(), user.id);
+      this.run("UPDATE users SET bio = ? WHERE id = ?", this.tidy(str(body.bio, "About me", 0, 300)), user.id);
     }
     if (body.statusText !== undefined) {
-      this.run("UPDATE users SET status_text = ? WHERE id = ?", str(body.statusText, "Status", 0, 100).trim(), user.id);
+      this.run("UPDATE users SET status_text = ? WHERE id = ?", this.tidy(str(body.statusText, "Status", 0, 100)), user.id);
     }
     if (body.avatarFileId !== undefined) {
       const file = this.claimProfileImage(body.avatarFileId, uploaderId, user.avatar_file);
@@ -594,6 +607,11 @@ export class Hub extends DurableObject<Env> {
     const updated = toUser(this.getUser(user.id));
     this.broadcastAll({ t: "user_update", d: updated });
     return json(updated);
+  }
+
+  /** What people write, ready to keep. Codes such as :flag_cw: become emoji, unless a server has its own by that name. */
+  private tidy(text: string): string {
+    return withEmoji(dropTickets(text.trim()), (code) => !!this.one("SELECT 1 AS x FROM emojis WHERE name = ? LIMIT 1", code));
   }
 
   private allEmojis(): CustomEmoji[] {
@@ -861,7 +879,7 @@ export class Hub extends DurableObject<Env> {
           id,
           body.type,
           channelName(body.name, body.type),
-          body.topic === undefined ? "" : str(body.topic, "Topic", 0, 300).trim(),
+          body.topic === undefined ? "" : this.tidy(str(body.topic, "Topic", 0, 300)),
           Number(next!.n),
           Date.now(),
         );
@@ -1009,7 +1027,7 @@ export class Hub extends DurableObject<Env> {
       topic: ch.topic,
       position: ch.position,
       lastMessageId: ch.last_message_id,
-      ...(ch.type === "dm" ? { memberIds: this.audience(ch), iconUrl: ch.icon_url } : {}),
+      ...(ch.type === "dm" ? { memberIds: this.audience(ch), group: !!ch.is_group, iconUrl: ch.icon_url } : {}),
     };
   }
 
@@ -1044,7 +1062,7 @@ export class Hub extends DurableObject<Env> {
     switch (action) {
       case "PATCH ": {
         if (ch.type === "dm") {
-          if (this.audience(ch).length <= 2) throw new HttpError(400, "You can only change group chats");
+          if (!ch.is_group) throw new HttpError(400, "You can only change group chats");
           const name = body.name === undefined ? ch.name : str(body.name, "Name", 0, 50).trim();
           this.run("UPDATE channels SET name = ? WHERE id = ?", name, ch.id);
           if (body.iconFileId !== undefined) {
@@ -1062,7 +1080,7 @@ export class Hub extends DurableObject<Env> {
           this.run("UPDATE channels SET name = ? WHERE id = ?", channelName(body.name, ch.type), ch.id);
         }
         if (body.topic !== undefined) {
-          this.run("UPDATE channels SET topic = ? WHERE id = ?", str(body.topic, "Topic", 0, 300).trim(), ch.id);
+          this.run("UPDATE channels SET topic = ? WHERE id = ?", this.tidy(str(body.topic, "Topic", 0, 300)), ch.id);
         }
         this.pushServer(ch.server_id!);
         return json({ ok: true });
@@ -1077,6 +1095,8 @@ export class Hub extends DurableObject<Env> {
         return json(this.toChannel(ch));
       case "POST members":
         return this.addToGroup(c, ch);
+      case "DELETE members":
+        return this.removeFromGroup(c, ch);
       case "POST webhooks":
         return this.createWebhook(c, ch);
       case "GET messages":
@@ -1107,7 +1127,7 @@ export class Hub extends DurableObject<Env> {
       case "PATCH ": {
         if (!isAuthor || msg.system) throw new HttpError(403, "You can only edit your own messages");
         if (msg.forward_name !== null) throw new HttpError(403, "Forwarded messages can't be edited");
-        const content = dropTickets(str(body.content, "Message", 0, MAX_MESSAGE_LENGTH).trim());
+        const content = this.tidy(str(body.content, "Message", 0, MAX_MESSAGE_LENGTH));
         this.editMessage(msg, content, user.is_bot ? body.embeds : undefined);
         return this.pushMessage(ch, msg.id);
       }
@@ -1296,7 +1316,7 @@ export class Hub extends DurableObject<Env> {
     const existing = this.one<ChannelRow>("SELECT * FROM channels WHERE dm_key = ?", key);
     if (existing) return json(this.toChannel(existing));
     const id = newId();
-    this.run("INSERT INTO channels (id, type, name, dm_key, created_at) VALUES (?, 'dm', '', ?, ?)", id, key, Date.now());
+    this.run("INSERT INTO channels (id, type, name, dm_key, is_group, created_at) VALUES (?, 'dm', '', ?, ?, ?)", id, key, ids.length > 2 ? 1 : 0, Date.now());
     for (const userId of ids) this.run("INSERT INTO dm_members VALUES (?, ?)", id, userId);
     this.pushDm(id);
     return json(this.toChannel(this.one<ChannelRow>("SELECT * FROM channels WHERE id = ?", id)!));
@@ -1304,7 +1324,7 @@ export class Hub extends DurableObject<Env> {
 
   private addToGroup({ user, body }: Ctx, ch: ChannelRow): Response {
     const before = this.audience(ch);
-    if (ch.type !== "dm" || before.length <= 2) throw new HttpError(400, "You can only add people to group chats");
+    if (!ch.is_group) throw new HttpError(400, "You can only add people to group chats");
     const raw = Array.isArray(body.userIds) ? body.userIds : [];
     const ids = [...new Set(raw.filter((x): x is string => typeof x === "string" && !before.includes(x)))];
     if (!ids.length) throw new HttpError(400, "Pick someone who isn't in the group yet");
@@ -1316,10 +1336,7 @@ export class Hub extends DurableObject<Env> {
       this.run("INSERT INTO dm_members VALUES (?, ?)", ch.id, id);
       this.setRead(id, ch.id, ch.last_message_id);
     }
-    // The key finds a chat by who's in it. If these people already have one, that one keeps it.
-    const key = [...before, ...ids].sort().join(",");
-    const taken = this.one("SELECT 1 AS x FROM channels WHERE dm_key = ?", key);
-    this.run("UPDATE channels SET dm_key = ? WHERE id = ?", taken ? null : key, ch.id);
+    this.rekey(ch.id, [...before, ...ids]);
     this.pushDm(ch.id);
     // Lets them see a call that's already going.
     for (const { conn } of this.conns()) {
@@ -1328,6 +1345,38 @@ export class Hub extends DurableObject<Env> {
     const names = new Intl.ListFormat("en").format(added.map((u) => u.display_name));
     this.announce(ch, user.id, "add", `added ${names} to the group`);
     return json({ ok: true });
+  }
+
+  /** Takes someone out of a group chat, or leaves it if that's you. */
+  private removeFromGroup({ user, p }: Ctx, ch: ChannelRow): Response {
+    if (!ch.is_group) throw new HttpError(400, "You can only remove people from group chats");
+    const gone = p[3] ?? "";
+    const before = this.audience(ch);
+    if (!before.includes(gone)) throw new HttpError(404, "They aren't in this group");
+    for (const { ws, conn } of this.conns()) {
+      if (conn.userId === gone && conn.voice?.channelId === ch.id) this.leaveVoice(ws, conn, "You're no longer in that group");
+    }
+    this.run("DELETE FROM dm_members WHERE channel_id = ? AND user_id = ?", ch.id, gone);
+    this.broadcast([gone], { t: "dm_remove", d: { id: ch.id } });
+    const left = before.filter((id) => id !== gone);
+    if (left.length) {
+      this.rekey(ch.id, left);
+      this.pushDm(ch.id);
+      const text = gone === user.id ? "left the group" : `removed ${this.getUser(gone).display_name} from the group`;
+      this.announce(ch, user.id, "remove", text);
+    } else {
+      this.destroyChannel(ch.id);
+      if (ch.icon_file) this.deleteFiles("id = ?", ch.icon_file);
+    }
+    for (const table of ["reads", "mentions"]) this.run(`DELETE FROM ${table} WHERE user_id = ? AND channel_id = ?`, gone, ch.id);
+    return json({ ok: true });
+  }
+
+  /** The key finds a chat by who's in it. If these people already have one, that one keeps it. Two people always get their own chat, not a group. */
+  private rekey(id: string, people: string[]) {
+    const key = [...people].sort().join(",");
+    const taken = people.length <= 2 || this.one("SELECT 1 AS x FROM channels WHERE dm_key = ? AND id != ?", key, id);
+    this.run("UPDATE channels SET dm_key = ? WHERE id = ?", taken ? null : key, id);
   }
 
   private pushDm(id: string) {
@@ -1469,7 +1518,7 @@ export class Hub extends DurableObject<Env> {
     const message = this.publish(ch, {
       authorId: user.id,
       authorName: user.display_name,
-      content: dropTickets(str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH).trim()),
+      content: this.tidy(str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH)),
       embeds: user.is_bot ? parseEmbeds(body.embeds) : [],
       canMentionEveryone: !ch.server_id || this.isModerator(ch, user.id),
       fileIds,
@@ -2220,7 +2269,9 @@ export class Hub extends DurableObject<Env> {
         // Only people in the same call can reach each other.
         const target = this.conns().find(({ conn: other }) => other.id === msg.to);
         if (!conn.voice || target?.conn.voice?.channelId !== conn.voice.channelId) return;
-        this.send(target.ws, { t: "signal", d: { from: conn.id, data: msg.data } });
+        const data = { ...msg.data };
+        if (data.description?.sdp && !data.streams) data.streams = guessStreams(String(data.description.sdp));
+        this.send(target.ws, { t: "signal", d: { from: conn.id, data } });
         return;
       }
     }
@@ -2317,9 +2368,10 @@ export class Hub extends DurableObject<Env> {
     const ch = this.tryChannel(msg.channelId, conn.userId!);
     if (!ch || ch.type === "text") return;
     if (conn.voice) this.leaveVoice(ws, conn);
-    // One call per person: joining here hangs up on your other devices.
+    // One call per person: joining here hangs up on your other devices. Bots can be in several, one for each connection.
+    const isBot = !!this.getUser(conn.userId!).is_bot;
     for (const other of this.conns()) {
-      if (other.conn.userId === conn.userId && other.conn.voice) {
+      if (other.conn.userId === conn.userId && other.conn.voice && (!isBot || other.conn.voice.channelId === ch.id)) {
         this.leaveVoice(other.ws, other.conn, "You joined from another device");
       }
     }
@@ -2510,6 +2562,18 @@ function toUser(u: UserRow): User {
 }
 
 /** A copied file link can carry the ticket of whoever copied it, which nobody else should get. */
+/** What each stream carries when a bot hasn't said. Sound is its voice, and a picture without any is its camera. */
+function guessStreams(sdp: string): Record<string, "mic" | "camera"> | undefined {
+  const streams: Record<string, "mic" | "camera"> = {};
+  for (const part of sdp.split(/^m=/m).slice(1)) {
+    const id = /^a=(?:ssrc:\d+ )?msid:([^\s]+)/m.exec(part)?.[1];
+    if (!id || id === "-") continue;
+    if (part.startsWith("audio")) streams[id] = "mic";
+    else if (part.startsWith("video")) streams[id] ??= "camera";
+  }
+  return Object.keys(streams).length ? streams : undefined;
+}
+
 function dropTickets(text: string): string {
   return text.replace(/(\/api\/files\/[\w-]+\/[^\s?<>()]*)\?t=[^\s<>()]*/g, "$1");
 }
