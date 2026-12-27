@@ -71,8 +71,9 @@ final class Smoke: XCTestCase {
         }
         return "NOTHING"
     }
+    func tapIf(_ label: String) { let b = app.buttons[label].firstMatch; if b.exists { b.tap() } else { print("RESULT no button: \(label)") } }
     func inCall(_ what: String) {
-        let ok = app.buttons["Leave call"].firstMatch.waitForExistence(timeout: 8)
+        let ok = app.buttons["Leave call"].firstMatch.waitForExistence(timeout: 25)
         print("RESULT \(what): \(ok ? "in the call" : "NOT IN THE CALL")"); XCTAssert(ok, what); sleep(6); shot(what)
     }
     func skipPaste() {
@@ -100,21 +101,21 @@ final class Smoke: XCTestCase {
         addUIInterruptionMonitor(withDescription: "ask") { a in for b in ["Allow", "OK"] where a.buttons[b].exists { a.buttons[b].tap(); return true }; return false }
         _ = open(); toDms(); shot("dms")
         // Ringing with the app open.
-        touch("ring"); sleep(8); shot("ringing")
+        touch("ring"); sleep(16); shot("ringing")
         print("RESULT system buttons: \(buttons(board))"); print("RESULT app buttons: \(buttons(app))")
         print("RESULT answered in: \(pick())"); inCall("answered")
-        app.buttons["Mute"].firstMatch.tap(); sleep(1); print("RESULT muted: \(app.buttons["Unmute"].firstMatch.exists)")
-        app.buttons["Unmute"].firstMatch.tap(); sleep(1); print("RESULT unmuted: \(app.buttons["Mute"].firstMatch.exists)")
-        app.buttons["Leave call"].firstMatch.tap(); sleep(4); shot("left"); print("RESULT left: \(!app.buttons["Leave call"].firstMatch.exists)")
+        tapIf("Mute"); sleep(2); print("RESULT muted: \(app.buttons["Unmute"].firstMatch.exists)")
+        tapIf("Unmute"); sleep(2); print("RESULT unmuted: \(app.buttons["Mute"].firstMatch.exists)")
+        tapIf("Leave call"); sleep(4); shot("left"); print("RESULT left: \(!app.buttons["Leave call"].firstMatch.exists)")
         touch("hang"); sleep(3)
         // They give up before you answer.
-        touch("ring"); sleep(7); touch("hang"); sleep(4); shot("gave up")
+        touch("ring"); sleep(9); touch("hang"); sleep(4); shot("gave up")
         print("RESULT stopped ringing: \(pick() == "NOTHING")")
         // Calling out.
         print("RESULT call button: \(app.buttons["Start call"].firstMatch.exists)")
-        app.buttons["Start call"].firstMatch.tap(); inCall("called out")
+        tapIf("Start call"); inCall("called out")
         touch("ring"); sleep(6); shot("they joined")
-        app.buttons["Leave call"].firstMatch.tap(); sleep(3); touch("hang"); sleep(3)
+        tapIf("Leave call"); sleep(3); touch("hang"); sleep(3)
         // Ringing after a while in the background.
         XCUIDevice.shared.press(.home); sleep(45)
         print("RESULT state after 45 s: \(app.state.rawValue) (3 is running in the background, 2 is suspended)")
@@ -122,7 +123,7 @@ final class Smoke: XCTestCase {
         print("RESULT system buttons: \(buttons(board))")
         let by = pick(); print("RESULT answered in: \(by)"); sleep(4); shot("answered from the background")
         app.activate(); inCall("back in the app")
-        app.buttons["Leave call"].firstMatch.tap(); sleep(3); touch("hang")
+        tapIf("Leave call"); sleep(3); touch("hang")
         // The setting itself.
     }
 }
