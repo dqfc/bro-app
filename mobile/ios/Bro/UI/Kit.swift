@@ -316,6 +316,27 @@ struct Avatar: View {
     }
 }
 
+/** Headphones, crossed out when you're deafened. iOS 17 has no symbol for that, so this draws the line itself. */
+struct Headphones: View {
+    var off = false
+
+    var body: some View {
+        Image(systemName: "headphones")
+            .overlay { if off { line(5).blendMode(.destinationOut) } }
+            .compositingGroup()
+            .overlay { if off { line(2) } }
+    }
+
+    private func line(_ width: CGFloat) -> some View {
+        GeometryReader { space in
+            Capsule()
+                .frame(width: width * space.size.height / 18, height: space.size.height * 1.3)
+                .rotationEffect(.degrees(-45))
+                .position(x: space.size.width / 2, y: space.size.height / 2)
+        }
+    }
+}
+
 struct StatusDot: View {
     var status: Presence
     var size: CGFloat = 11

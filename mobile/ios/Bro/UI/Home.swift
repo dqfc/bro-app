@@ -214,7 +214,7 @@ struct VoiceIcons: View {
             if v.screen { Image(systemName: "rectangle.on.rectangle").accessibilityLabel("Sharing their screen") }
             if v.camera { Image(systemName: "video.fill").accessibilityLabel("Camera on") }
             if v.deafened {
-                Image(systemName: "speaker.slash.fill").accessibilityLabel("Deafened")
+                Headphones(off: true).accessibilityElement(children: .ignore).accessibilityLabel("Deafened")
             } else if v.muted {
                 Image(systemName: "mic.slash.fill").accessibilityLabel("Muted")
             }

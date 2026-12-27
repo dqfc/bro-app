@@ -87,13 +87,12 @@ struct CallView: View {
         let user = store.users[v.userId]
         let isMe = v.connId == store.connId
         let waiting = live && !isMe && voice.connected[v.connId] != true
-        let silent = v.deafened ? "speaker.slash.fill" : v.muted ? "mic.slash.fill" : nil
         return Picture(id: user?.id ?? "?", name: user?.displayName ?? "?", url: user?.avatarUrl, size: size, round: true)
             .opacity(waiting ? 0.45 : 1)
             .overlay { Circle().inset(by: -5).stroke(Color.go, lineWidth: voice.speaking.contains(v.connId) ? 4 : 0) }
             .overlay(alignment: .bottomTrailing) {
-                if let silent {
-                    Image(systemName: silent)
+                if v.deafened || v.muted {
+                    Group { if v.deafened { Headphones(off: true) } else { Image(systemName: "mic.slash.fill") } }
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
@@ -125,7 +124,7 @@ struct CallView: View {
             }
             .overlay(alignment: .bottomLeading) {
                 HStack(spacing: 5) {
-                    if t.v.deafened { Image(systemName: "speaker.slash.fill") } else if t.v.muted && !t.screen { Image(systemName: "mic.slash.fill") }
+                    if t.v.deafened { Headphones(off: true) } else if t.v.muted && !t.screen { Image(systemName: "mic.slash.fill") }
                     Text(t.screen ? "\(name): screen" : name).lineLimit(1)
                     if live && !connected { Text("connecting").italic() }
                 }
@@ -147,7 +146,7 @@ struct CallView: View {
         let silent = voice.muted || voice.deafened
         return HStack(spacing: voice.cameraOn ? 5 : 9) {
             control(silent ? "mic.slash.fill" : "mic.fill", silent ? "Unmute" : "Mute", lit: silent) { voice.toggleMute() }
-            control(voice.deafened ? "speaker.slash.fill" : "headphones", voice.deafened ? "Undeafen" : "Deafen", lit: voice.deafened) { voice.toggleDeafen() }
+            control(voice.deafened ? nil : "headphones", voice.deafened ? "Undeafen" : "Deafen", lit: voice.deafened) { voice.toggleDeafen() }
             control(voice.cameraOn ? "video.fill" : "video.slash.fill", voice.cameraOn ? "Turn camera off" : "Turn camera on", lit: voice.cameraOn) { voice.toggleCamera() }
             if voice.cameraOn { control("arrow.triangle.2.circlepath.camera.fill", "Switch camera", lit: false) { voice.flipCamera() } }
             screenControl
@@ -177,9 +176,10 @@ struct CallView: View {
         }
     }
 
-    private func control(_ icon: String, _ label: String, lit: Bool, run: @escaping () -> Void) -> some View {
+    /** No icon means crossed-out headphones. */
+    private func control(_ icon: String?, _ label: String, lit: Bool, run: @escaping () -> Void) -> some View {
         Button(action: run) {
-            Image(systemName: icon)
+            Group { if let icon { Image(systemName: icon) } else { Headphones(off: true) } }
                 .foregroundStyle(lit ? Color.goInk : Color.ink)
                 .frame(width: 48, height: 48)
                 .background(lit ? Color.go : Color.field, in: Circle())
