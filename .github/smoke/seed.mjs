@@ -10,6 +10,8 @@ const p = (await call("POST", "auth/register", { invite: code, username: "priya"
 await call("POST", `servers/${s.id}/channels`, { name: "Kitchen", type: "voice" }, o);
 s = await call("GET", `servers/${s.id}`, 0, o);
 const id = s.channels.find((c) => c.type === "text").id;
+const join = async (n) => (await call("POST", "auth/register", { invite: code, username: n.toLowerCase(), displayName: n, password })).token;
+const kim = await join("Kim"), lee = await join("Lee"), mia = await join("Mia");
 const sam = (await call("POST", "auth/register", { invite: code, username: "sam", displayName: "Sam", password })).token;
 for (let i = 1; i <= 70; i++) await call("POST", `channels/${id}/messages`, { content: `Message number ${i}` }, i % 3 ? p : o).catch(async () => new Promise((r) => setTimeout(r, 1500)));
 const m = await call("POST", `channels/${id}/messages`, { content: "# Packing list\n- **Sleeping bags**\n- ||the *good* coffee||\n> bring `cards`, @olive\nhttps://example.com" }, p);
@@ -45,5 +47,5 @@ const short = await call("POST", "dms", { userIds: [who("sam")] }, o);
 const long = await call("POST", "dms", { userIds: [who("priya")] }, o);
 await call("PATCH", `channels/${group.id}`, { name: "Campers of the far northern lakes, 2026", iconFileId: (await up(p, "us.avif", "image/avif", png)).id }, p);
 await call("POST", "friends", { username: "olive" }, p);
-writeFileSync("/tmp/say.json", JSON.stringify({ token: p, channel: id }));
+writeFileSync("/tmp/say.json", JSON.stringify({ kim, lee, mia, sam, olive: who("olive") }));
 console.log(o);

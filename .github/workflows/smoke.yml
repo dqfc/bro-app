@@ -7,7 +7,7 @@ permissions:
 jobs:
   ios:
     name: Swipe on ${{ matrix.on }} ${{ matrix.player }}
-    strategy: { fail-fast: false, matrix: { on: [macos-latest, macos-15], player: [title] } }
+    strategy: { fail-fast: false, matrix: { on: [macos-latest], player: [opening] } }
     runs-on: ${{ matrix.on }}
     timeout-minutes: 50
     steps:

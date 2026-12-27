@@ -22,19 +22,71 @@ final class Smoke: XCTestCase {
         return plain
     }
 
-    func testTitles() {
+    // MARK: Opening a chat from its notification
+
+    func post(_ path: String, _ token: String, _ body: [String: Any]) -> [String: Any] {
+        var req = URLRequest(url: URL(string: "http://localhost:8787/api/" + path)!)
+        req.httpMethod = "POST"; req.httpBody = try! JSONSerialization.data(withJSONObject: body)
+        req.setValue("application/json", forHTTPHeaderField: "content-type"); req.setValue("Bearer " + token, forHTTPHeaderField: "authorization")
+        var out: [String: Any] = [:]; let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { d, _, e in
+            if let e { print("RESULT request failed \(e)") }
+            out = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]; done.signal()
+        }.resume()
+        done.wait(); return out
+    }
+    lazy var who = try! JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: "/tmp/say.json"))) as! [String: String]
+    func dm(_ from: String, _ text: String) {
+        let ch = post("dms", who[from]!, ["userIds": [who["olive"]!]])["id"] as! String
+        _ = post("channels/\(ch)/messages", who[from]!, ["content": text])
+    }
+    func has(_ text: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+    func title(_ name: String) -> XCUIElement { app.navigationBars.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch }
+    func check(_ what: String, _ name: String) {
+        let ok = title(name).waitForExistence(timeout: 3) && !app.navigationBars["Edit group"].exists
+        print("RESULT \(what): \(ok ? "opens" : "NOTHING")"); XCTAssert(ok, what); shot(what)
+    }
+    func banner(_ text: String) -> XCUIElement {
+        let b = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+        print("RESULT banner \(text): \(b.waitForExistence(timeout: 4)) \(b.frame) hittable \(b.exists && b.isHittable)"); return b
+    }
+    func tapAt(_ b: XCUIElement) { at(b.frame.midX, b.frame.midY).tap() }
+    func toDms() { app.navigationBars.buttons["Back"].firstMatch.tap(); sleep(1) }
+    func row(_ name: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch }
+
+    func testOpening() {
         continueAfterFailure = true
-        _ = open()
-        app.buttons["Back"].firstMatch.tap(); sleep(1)
-        find("Direct messages").tap(); sleep(1); shot("dms")
-        for (what, name) in [("person", "Priya with"), ("short", "Sam"), ("group", "Campers")] {
-            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch.tap(); sleep(2); shot(what)
-            let bar = app.navigationBars.firstMatch
-            let title = bar.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.frame
-            let back = bar.buttons["Back"].firstMatch.frame, call = bar.buttons["Start call"].firstMatch.frame
-            let ok = title.width > 0 && title.minX >= back.maxX && title.maxX <= call.minX
-            print("RESULT \(what): \(ok ? "fits" : "OVERLAPS") back \(back) title \(title) call \(call) screen \(app.frame.width)"); XCTAssert(ok, what)
-            bar.buttons["Back"].firstMatch.tap(); sleep(1)
-        }
+        _ = open(); toDms()
+        find("Direct messages").tap(); sleep(1); row("Campers").tap(); sleep(1)
+        title("Campers").tap(); sleep(1)
+        let field = app.collectionViews.textFields.firstMatch
+        field.tap(); sleep(1)
+        if app.buttons["Continue"].exists { app.buttons["Continue"].tap(); sleep(1) }
+        field.typeText(" 2"); app.buttons["Save"].firstMatch.tap(); sleep(2)
+        print("RESULT renamed: \(title("2026 2").exists)"); shot("renamed")
+
+        // Changes the picture, then opens a message from someone new while the group is still being edited.
+        title("Campers").tap(); sleep(1); has("Change picture").tap(); sleep(4); shot("picker")
+        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'")).firstMatch
+        print("RESULT photo: \(photo.waitForExistence(timeout: 10))"); if photo.exists { photo.tap() }
+        let done = app.navigationBars["Crop picture"].buttons["Done"]
+        print("RESULT crop: \(done.waitForExistence(timeout: 10))"); shot("crop"); if done.exists { done.tap() }
+        sleep(3); shot("cropped")
+        dm("kim", "hello from kim"); tapAt(banner("hello from kim")); check("over the edit screen", "Kim")
+
+        // With the edit screen closed again.
+        toDms(); row("Campers").tap(); sleep(1); title("Campers").tap(); sleep(1); app.buttons["Close"].firstMatch.tap(); sleep(1)
+        dm("lee", "hello from lee"); tapAt(banner("hello from lee")); check("after closing it", "Lee")
+
+        // From the list, while the notification shows and once it's gone.
+        toDms(); dm("mia", "hello from mia"); _ = banner("hello from mia"); row("Mia").tap(); check("row under a banner", "Mia")
+        toDms(); dm("kim", "again from kim"); sleep(7); row("Kim").tap(); check("row later", "Kim")
+        toDms(); row("Lee").tap(); check("row straight after", "Lee")
+
+        // A finger that moves a little.
+        dm("mia", "wobbly mia"); let b = banner("wobbly mia")
+        at(b.frame.midX, b.frame.midY).press(forDuration: 0.05, thenDragTo: at(b.frame.midX + 5, b.frame.midY + 11)); check("wobbly tap", "Mia")
+        dm("kim", "held kim"); let h = banner("held kim")
+        at(h.frame.midX, h.frame.midY).press(forDuration: 0.6); check("long tap", "Kim")
     }
 }
