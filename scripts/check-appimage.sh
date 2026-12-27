@@ -8,9 +8,9 @@ chmod +x "$APP"
 export APPIMAGE_EXTRACT_AND_RUN=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 LIBGL_ALWAYS_SOFTWARE=1
 xvfb-run -a -s '-screen 0 1280x860x24' dbus-run-session -- sh -c '
   "$APP" >"$OUT/appimage.log" 2>&1 &
-  for i in $(seq 90); do
-    sleep 1
-    [ "$i" -gt 8 ] || xwd -root -silent | convert xwd:- "$OUT/launcher-$i.png"
+  for i in $(seq 180); do
+    sleep 0.3
+    [ "$i" -gt 24 ] || xwd -root -silent | convert xwd:- "$OUT/launcher-$i.png"
     # The app itself is 1200 wide. The small window is 300.
     if xwininfo -root -tree | grep -E "\"Bro app\".* 1200x[0-9]+"; then
       sleep 8

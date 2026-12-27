@@ -2,8 +2,16 @@
 //! and installs it. The updater only accepts files signed with the key that
 //! belongs to the public one in tauri.conf.json.
 
-use std::{fs, path::PathBuf, time::Duration};
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, async_runtime};
+use std::{
+    fs,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use tauri::{
+    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    async_runtime::{self, Sender},
+    webview::PageLoadEvent,
+};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::time::{sleep, timeout};
 
@@ -11,6 +19,8 @@ use tokio::time::{sleep, timeout};
 const CHECK: Duration = Duration::from_secs(8);
 /// How long a download may go without getting anywhere.
 const STALLED: Duration = Duration::from_secs(20);
+/// The small window stays at least this long. Any less is just a flash.
+const SHOWN: Duration = Duration::from_millis(1200);
 
 /// Whether this copy can replace itself. On Linux only the AppImage can.
 /// Installed packages belong to the system, which updates them.
@@ -37,20 +47,25 @@ pub async fn restart_to_update(app: AppHandle) {
 
 /// Shows the small window, updates if there's something newer, and then opens the app.
 pub fn launch(app: &AppHandle) -> tauri::Result<()> {
-    let launcher =
+    let (loaded, mut wait) = async_runtime::channel(1);
+    let builder =
         WebviewWindowBuilder::new(app, "launcher", WebviewUrl::App("launcher.html".into()))
             .title("Bro app")
             .inner_size(300.0, 340.0)
             .resizable(false)
             .maximizable(false)
             .decorations(false)
-            .center()
-            .build()?;
+            .center();
+    let launcher = hidden(builder, loaded).build()?;
     let app = app.clone();
     async_runtime::spawn(async move {
+        let _ = timeout(Duration::from_secs(3), wait.recv()).await;
+        let _ = launcher.show();
+        let shown = Instant::now();
         if let Err(error) = update(&app, &launcher).await {
             eprintln!("Couldn't update: {error}");
         }
+        sleep(SHOWN.saturating_sub(shown.elapsed())).await;
         if let Err(error) = open(&app, &launcher).await {
             eprintln!("Couldn't open the window: {error}");
             app.exit(1);
@@ -59,14 +74,19 @@ pub fn launch(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Keeps a window out of sight, and says when its page has loaded.
+fn hidden(builder: crate::Builder<'_>, loaded: Sender<()>) -> crate::Builder<'_> {
+    builder.visible(false).on_page_load(move |_, page| {
+        if matches!(page.event(), PageLoadEvent::Finished) {
+            let _ = loaded.try_send(());
+        }
+    })
+}
+
 /// Swaps the small window for the app once there's something to see in it.
 async fn open(app: &AppHandle, launcher: &WebviewWindow) -> tauri::Result<()> {
     let (loaded, mut wait) = async_runtime::channel(1);
-    let window = crate::open_window(app, move |builder| {
-        builder.visible(false).on_page_load(move |_, _| {
-            let _ = loaded.try_send(());
-        })
-    })?;
+    let window = crate::open_window(app, move |builder| hidden(builder, loaded))?;
     let _ = timeout(Duration::from_secs(5), wait.recv()).await;
     window.show()?;
     let _ = window.set_focus();
