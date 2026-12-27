@@ -3,7 +3,7 @@ name: Desktop
 on:
   push:
     branches: ["**"]
-    paths: ["desktop/**", "scripts/native-dist.mjs", "scripts/check-deb.sh", "scripts/check-appimage.sh", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "scripts/native-dist.mjs", "scripts/check-deb.sh", "scripts/check-appimage.sh", "scripts/check-update-key.mjs", ".github/workflows/desktop.yml"]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -88,6 +88,10 @@ jobs:
           # Signed updates need the key. Test builds can do without it, but a release can't.
           args=()
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            # Pasting often adds a line break, which the builder can't read.
+            TAURI_SIGNING_PRIVATE_KEY=$(printf %s "$TAURI_SIGNING_PRIVATE_KEY" | tr -d '\r' | head -n 1)
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(printf %s "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" | tr -d '\r')
+            node ../scripts/check-update-key.mjs
             args=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
           elif [ -n "$VERSION" ]; then
             echo "::error::TAURI_SIGNING_PRIVATE_KEY is needed to sign updates"
