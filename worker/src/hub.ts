@@ -39,7 +39,7 @@ import { MIGRATIONS } from "./schema";
 import { hasEmail, sendLinkEmail } from "./smtp";
 import { sendFcm, sendWebPush, type PushPayload, type WebSubscription } from "./push";
 import { e2Delete, e2Get, hasE2, IMAGE_HOST, ImageHostError, imageHostPut } from "./storage";
-import { HttpError, hashPassword, hmac, json, newId, randomToken, safeEqual, sha256 } from "./util";
+import { lasted, HttpError, hashPassword, hmac, json, newId, randomToken, safeEqual, sha256 } from "./util";
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
@@ -78,6 +78,7 @@ interface ChannelRow extends Row {
   id: string;
   server_id: string | null;
   type: "text" | "voice" | "dm";
+  call_message: number | null;
   name: string;
   topic: string;
   position: number;
@@ -99,7 +100,7 @@ interface MessageRow extends Row {
   embeds: string | null;
   webhook_name: string | null;
   webhook_avatar: string | null;
-  system: "join" | "pin" | null;
+  system: Message["system"];
   forward_author: string | null;
   forward_name: string | null;
 }
@@ -723,6 +724,7 @@ export class Hub extends DurableObject<Env> {
     this.run("UPDATE channels SET last_message_id = ? WHERE id = ?", id, ch.id);
     this.setRead(userId, ch.id, id);
     this.broadcast(this.audience(ch), { t: "message_create", d: this.loadMessage(id) });
+    return id;
   }
 
   private loadServer(id: string): Server | null {
@@ -2367,12 +2369,12 @@ export class Hub extends DurableObject<Env> {
   private joinVoice(ws: WebSocket, conn: Conn, msg: Extract<ClientOp, { op: "voice_join" }>) {
     const ch = this.tryChannel(msg.channelId, conn.userId!);
     if (!ch || ch.type === "text") return;
-    if (conn.voice) this.leaveVoice(ws, conn);
+    if (conn.voice) this.leaveVoice(ws, conn, undefined, ch.id);
     // One call per person: joining here hangs up on your other devices. Bots can be in several, one for each connection.
     const isBot = !!this.getUser(conn.userId!).is_bot;
     for (const other of this.conns()) {
       if (other.conn.userId === conn.userId && other.conn.voice && (!isBot || other.conn.voice.channelId === ch.id)) {
-        this.leaveVoice(other.ws, other.conn, "You joined from another device");
+        this.leaveVoice(other.ws, other.conn, "You joined from another device", ch.id);
       }
     }
     const alone = !this.conns().some(({ conn: x }) => x.voice?.channelId === ch.id);
@@ -2381,6 +2383,10 @@ export class Hub extends DurableObject<Env> {
     this.pushVoice(conn);
 
     if (ch.type === "dm" && alone) {
+      // There's still one if they only switched devices, or everyone is coming back after losing connection.
+      if (ch.call_message === null) {
+        this.run("UPDATE channels SET call_message = ? WHERE id = ?", this.announce(ch, conn.userId!, "call", "started a call"), ch.id);
+      }
       const others = this.audience(ch).filter((id) => id !== conn.userId);
       this.broadcast(others, { t: "call_ring", d: { channelId: ch.id, fromUserId: conn.userId! } });
       const caller = this.getUser(conn.userId!);
@@ -2399,7 +2405,8 @@ export class Hub extends DurableObject<Env> {
     if (ch) this.broadcast(this.audience(ch), { t: "voice_state", d: toVoice(conn) });
   }
 
-  private leaveVoice(ws: WebSocket, conn: Conn, kickReason?: string) {
+  /** `next` is the channel they're about to join, if any. Going back into the same one doesn't end its call. */
+  private leaveVoice(ws: WebSocket, conn: Conn, kickReason?: string, next?: string) {
     if (!conn.voice) return;
     const { channelId } = conn.voice;
     conn.voice = null;
@@ -2408,7 +2415,18 @@ export class Hub extends DurableObject<Env> {
     const ch = this.one<ChannelRow>("SELECT * FROM channels WHERE id = ?", channelId);
     if (ch) {
       this.broadcast(this.audience(ch), { t: "voice_leave", d: { connId: conn.id, userId: conn.userId!, channelId } });
+      if (channelId !== next) this.endCall(ch);
     }
+  }
+
+  /** Once everyone has left, changes the notice about a call to say how long it lasted. */
+  private endCall(ch: ChannelRow) {
+    if (ch.call_message === null || this.conns().some(({ conn }) => conn.voice?.channelId === ch.id)) return;
+    this.run("UPDATE channels SET call_message = NULL WHERE id = ?", ch.id);
+    const notice = this.one<MessageRow>("SELECT * FROM messages WHERE id = ?", ch.call_message);
+    if (!notice) return;
+    this.run("UPDATE messages SET content = ? WHERE id = ?", `started a call that lasted ${lasted(Date.now() - notice.created_at)}`, notice.id);
+    this.pushMessage(ch, notice.id);
   }
 
   private closeSocket(ws: WebSocket, code: number, reason: string) {
@@ -2459,6 +2477,8 @@ export class Hub extends DurableObject<Env> {
       const seen = Math.max(lastPing, this.conn(ws)?.connectedAt ?? 0);
       if (now - seen > STALE_MS) this.closeSocket(ws, 4000, "Timed out");
     }
+    // An update to the backend drops everyone without a goodbye, so calls nobody came back to end here.
+    for (const ch of this.all<ChannelRow>("SELECT * FROM channels WHERE call_message IS NOT NULL")) this.endCall(ch);
     if (now >= Number(this.getMeta("next_daily") ?? 0)) {
       this.setMeta("next_daily", String(now + DAY));
       this.dailyCleanup(now);

@@ -118,4 +118,6 @@ export const MIGRATIONS: string[][] = [
     `ALTER TABLE channels ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0`,
     `UPDATE channels SET is_group = 1 WHERE type = 'dm' AND (SELECT COUNT(*) FROM dm_members WHERE channel_id = channels.id) > 2`,
   ],
+  // The notice about the call that's going on in a chat, so it can say how long it lasted.
+  [`ALTER TABLE channels ADD COLUMN call_message INTEGER`],
 ];

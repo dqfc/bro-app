@@ -234,7 +234,7 @@ The server runs on a free plan with 100,000 requests a day for everyone, so list
 
 Message IDs are numbers that go up over time. Every other ID is a string. Times are in milliseconds. When a webhook wrote the message, `webhook` holds the `name` and `avatarUrl` it used.
 
-When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. Adding people to a group chat adds one with `system` set to `"add"`, from whoever added them. Changing a group's name or picture adds one with `system` set to `"name"` or `"icon"`. Removing someone or leaving adds one with `system` set to `"remove"`. `system` is `null` on every other message.
+When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. Adding people to a group chat adds one with `system` set to `"add"`, from whoever added them. Changing a group's name or picture adds one with `system` set to `"name"` or `"icon"`. Removing someone or leaving adds one with `system` set to `"remove"`. Starting a call in a direct message or group adds one with `system` set to `"call"`, and when the call ends a `message_update` changes its text to say how long it lasted. `system` is `null` on every other message.
 
 A forwarded message has `forwarded` set to the `authorId` and `name` of whoever first wrote it. `authorId` is `null` if that was a webhook.
 

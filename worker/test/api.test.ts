@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Channel, Message, ReadyPayload, Server, ServerEvent, User } from "../../shared/protocol";
 import { withEmoji } from "../src/emoji";
-import { secureUrl } from "../src/util";
+import { lasted, secureUrl } from "../src/util";
 
 const BASE = "http://127.0.0.1:8799";
 
@@ -347,6 +347,40 @@ describe("calls", () => {
     ownerWs.send({ op: "voice_join", channelId: dm.id, muted: false, deafened: false });
     expect((await samWs.next("call_ring")).d).toEqual({ channelId: dm.id, fromUserId: id(ownerWs) });
     ownerWs.send({ op: "voice_leave" });
+    await samWs.next("message_update", (e) => e.d.system === "call");
+  });
+
+  it("says in the chat when a call starts, and how long it lasted", async () => {
+    const dm = (await call("POST", "dms", { userIds: [id(samWs)] }, owner)).data as Channel;
+    const join = (ws: typeof ownerWs) => ws.send({ op: "voice_join", channelId: dm.id, muted: false, deafened: false });
+    const notices = async () =>
+      ((await call("GET", `channels/${dm.id}/messages`, undefined, sam)).data.messages as Message[]).filter((m) => m.system === "call");
+    const before = (await notices()).length;
+    samWs.events = [];
+    join(ownerWs);
+    const started = (await samWs.next("message_create", (e) => e.d.system === "call")).d;
+    expect(started).toMatchObject({ channelId: dm.id, authorId: id(ownerWs), content: "started a call" });
+    // Joining, switching devices and one person leaving are all still the same call.
+    join(samWs);
+    const phone = await new Client(owner).open();
+    join(phone);
+    await ownerWs.next("voice_kicked");
+    samWs.send({ op: "voice_leave" });
+    await phone.next("voice_leave", (e) => e.d.userId === id(samWs));
+    join(phone);
+    expect((await notices()).slice(before).map((m) => m.content)).toEqual(["started a call"]);
+    // Losing connection ends it too.
+    phone.close();
+    const ended = (await samWs.next("message_update", (e) => e.d.id === started.id)).d;
+    expect(ended).toMatchObject({ content: "started a call that lasted less than a minute", editedAt: null });
+    expect(await notices()).toHaveLength(before + 1);
+  });
+
+  it("puts how long a call lasted into words", () => {
+    const min = 60_000;
+    expect([59_999, min, 12.4 * min, 59.6 * min, 65 * min, 122 * min].map(lasted)).toEqual([
+      "less than a minute", "1 minute", "12 minutes", "1 hour", "1 hour 5 minutes", "2 hours 2 minutes",
+    ]);
   });
 
   it("falls back to STUN when no relay is set up", async () => {

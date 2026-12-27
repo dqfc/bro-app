@@ -1,4 +1,4 @@
-import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Pin, SmilePlus, UserMinus, UserPlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, SmilePlus, UserMinus, UserPlus } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
@@ -18,7 +18,7 @@ import { useSwipe } from "./swipe";
 import { VideoPlayer } from "./VideoPlayer";
 import { attempt, Avatar, copy, IconButton, Picture, useDismiss } from "./kit";
 
-const EVENTS = { join: LogIn, pin: Pin, add: UserPlus, name: Pencil, icon: ImageIcon, remove: UserMinus };
+const EVENTS = { join: LogIn, pin: Pin, add: UserPlus, name: Pencil, icon: ImageIcon, remove: UserMinus, call: Phone };
 
 const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const FULL = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });

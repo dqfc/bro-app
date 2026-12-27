@@ -339,6 +339,7 @@ private fun eventIcon(system: String?) = when (system) {
     "name" -> Ico.Edit
     "icon" -> Ico.Image
     "remove" -> Ico.RemovePerson
+    "call" -> Ico.Phone
     else -> Ico.Enter
 }
 

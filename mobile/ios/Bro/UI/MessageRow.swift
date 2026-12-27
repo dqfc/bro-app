@@ -207,7 +207,7 @@ struct MessageRow: View {
         if message.system != nil { event } else { row }
     }
 
-    private static let icons = ["pin": "pin.fill", "add": "person.badge.plus", "name": "pencil", "icon": "photo", "remove": "person.badge.minus"]
+    private static let icons = ["pin": "pin.fill", "add": "person.badge.plus", "name": "pencil", "icon": "photo", "remove": "person.badge.minus", "call": "phone.fill"]
 
     /** Something that happened, such as someone joining. */
     private var event: some View {

@@ -151,6 +151,8 @@ function Messages({ channel, title }: { channel: Channel; title: string }) {
   const atBottom = useRef(true);
   /** First and last ids plus height from the last render, to hold position. */
   const before = useRef<{ first?: number; last?: number; height: number }>({ height: 0 });
+  /** The size when the position was last settled. */
+  const size = useRef({ view: 0, all: 0 });
   const [away, setAway] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   // Where you'd read up to when you opened the channel. The marker stays put.
@@ -206,6 +208,7 @@ function Messages({ channel, title }: { channel: Channel; title: string }) {
     const stick = new ResizeObserver(() => {
       if (atBottom.current) el.scrollTop = el.scrollHeight;
       before.current.height = el.scrollHeight;
+      size.current = { view: el.clientHeight, all: el.scrollHeight };
     });
     stick.observe(el);
     if (el.firstElementChild) stick.observe(el.firstElementChild);
@@ -218,6 +221,8 @@ function Messages({ channel, title }: { channel: Channel; title: string }) {
 
   const onScroll = () => {
     const el = box.current!;
+    // Something opened or grew, such as a call. That isn't you scrolling up, and the observer above is about to catch up.
+    if (atBottom.current && (el.clientHeight !== size.current.view || el.scrollHeight !== size.current.all)) return;
     const fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     atBottom.current = fromBottom < 60 && !list?.hasAfter;
     setAway(fromBottom > 600 || !!list?.hasAfter);

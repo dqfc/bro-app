@@ -83,3 +83,12 @@ export function secureUrl(address: string): string | null {
   url.protocol = "https:";
   return url.href;
 }
+
+/** Such as "less than a minute", "12 minutes" or "1 hour 5 minutes". */
+export function lasted(ms: number): string {
+  const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+  if (ms < 60_000) return "less than a minute";
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return count(minutes, "minute");
+  return [count(Math.floor(minutes / 60), "hour"), minutes % 60 ? count(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
+}
