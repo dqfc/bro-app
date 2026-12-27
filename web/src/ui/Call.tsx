@@ -72,7 +72,9 @@ export function CallView({ channel, full }: { channel: Channel; full: boolean })
     ...(v.screen ? [{ key: `${v.connId}-screen`, v, kind: "screen" as const }] : []),
     { key: v.connId, v, kind: "person" as const },
   ]);
-  const focused = inCall && tiles.find((t) => t.key === focus);
+  // Just pictures of everyone, until there's something to watch.
+  const faces = !people.some((v) => v.screen || v.camera);
+  const focused = inCall && !faces && tiles.find((t) => t.key === focus);
   const tile = (t: (typeof tiles)[number], big = false) => (
     <Tile key={t.key} v={t.v} kind={t.kind} live={inCall} big={big} onClick={() => setFocus(focus === t.key ? null : t.key)} />
   );
@@ -87,7 +89,14 @@ export function CallView({ channel, full }: { channel: Channel; full: boolean })
         </div>
       )}
       {focused && <div className="stage">{tile(focused, true)}</div>}
-      {people.length > 0 && <div className="tiles">{tiles.filter((t) => t !== focused).map((t) => tile(t))}</div>}
+      {people.length > 0 && faces && (
+        <div className="faces">
+          {people.map((v) => (
+            <Face key={v.connId} v={v} live={inCall} size={full ? 120 : 92} />
+          ))}
+        </div>
+      )}
+      {people.length > 0 && !faces && <div className="tiles">{tiles.filter((t) => t !== focused).map((t) => tile(t))}</div>}
       {inCall ? (
         <Controls />
       ) : (
@@ -98,6 +107,21 @@ export function CallView({ channel, full }: { channel: Channel; full: boolean })
         </div>
       )}
     </section>
+  );
+}
+
+/** Someone without a camera on. The ring means they're talking, and they're faded until they've connected. */
+function Face({ v, live, size }: { v: VoiceState; live: boolean; size: number }) {
+  const user = useStore((s) => s.users[v.userId]);
+  const isMe = useStore((s) => s.connId === v.connId);
+  const waiting = useVoice((s) => live && !isMe && !s.connected[v.connId]);
+  const speaking = useVoice((s) => !!s.speaking[v.connId]);
+  const label = [`${user?.displayName ?? "Unknown"}${isMe ? " (you)" : ""}`, waiting && "connecting", v.deafened ? "deafened" : v.muted && "muted"].filter(Boolean).join(", ");
+  return (
+    <div className={`face ${speaking ? "speaking" : ""} ${waiting ? "waiting" : ""}`} role="img" aria-label={label} title={label}>
+      <Avatar user={user} size={size} />
+      {(v.deafened || v.muted) && <span className="face-badge">{v.deafened ? <HeadphoneOff /> : <MicOff />}</span>}
+    </div>
   );
 }
 

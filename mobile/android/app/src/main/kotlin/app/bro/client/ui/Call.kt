@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,10 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -79,7 +83,9 @@ fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
     var focus by remember { mutableStateOf<String?>(null) }
     val inCall = Voice.channelId == channel.id
     val tiles = Store.voice.filter { it.channelId == channel.id }.flatMap { listOfNotNull(if (it.screen) Tile(it, true) else null, Tile(it, false)) }
-    val focused = if (inCall) tiles.find { it.id == focus } else null
+    // Just pictures of everyone, until there's something to watch.
+    val faces = tiles.none { it.screen || it.v.camera }
+    val focused = if (inCall && !faces) tiles.find { it.id == focus } else null
 
     if (inCall && tiles.any { it.screen || it.v.camera }) {
         val view = LocalView.current
@@ -102,6 +108,10 @@ fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
                     for (t in rest) TileView(t, true, Modifier.size(130.dp, 90.dp)) { focus = t.id }
                 }
             }
+            faces -> FlowRow(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
+                Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
+            ) { for (t in tiles) Face(t.v, inCall, if (full) 120.dp else 92.dp) }
             else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 // As many across as fit.
                 val across = if (full && tiles.size <= 2 && maxWidth < 600.dp) 1 else (maxWidth / 170.dp).toInt().coerceIn(1, tiles.size.coerceAtLeast(1))
@@ -116,6 +126,23 @@ fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
         }
         if (inCall) Controls()
         else BigButton(if (Voice.joining) "Joining" else "Join call", Modifier.widthIn(max = 280.dp), busy = Voice.joining) { Voice.join(channel.id) }
+    }
+}
+
+/** Someone without a camera on. The ring means they're talking, and they're faded until they've connected. */
+@Composable
+private fun Face(v: VoiceState, live: Boolean, size: Dp) {
+    val user = Store.users[v.userId]
+    val isMe = v.connId == Store.connId
+    val waiting = live && !isMe && Voice.connected[v.connId] != true
+    val state = listOfNotNull(user?.displayName ?: "Unknown", "you".takeIf { isMe }, "connecting".takeIf { waiting }, if (v.deafened) "deafened" else "muted".takeIf { v.muted })
+    Box(Modifier.semantics(mergeDescendants = true) { contentDescription = state.joinToString(", ") }) {
+        Box(Modifier.border(4.dp, if (v.connId in Voice.speaking) C.go else Color.Transparent, CircleShape).padding(7.dp).alpha(if (waiting) 0.45f else 1f)) {
+            Picture(user?.id ?: "?", user?.displayName ?: "?", user?.avatarUrl, size, round = true)
+        }
+        if (v.deafened || v.muted) Box(Modifier.align(Alignment.BottomEnd).size(34.dp).background(C.rail, CircleShape).padding(3.dp).background(C.danger, CircleShape), Alignment.Center) {
+            Icon(if (v.deafened) Ico.HeadphonesOff else Ico.MicOff, null, Modifier.size(16.dp), tint = Color.White)
+        }
     }
 }
 

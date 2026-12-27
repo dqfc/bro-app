@@ -20,7 +20,9 @@ struct CallView: View {
         let tiles = store.voice.filter { $0.channelId == channel.id }.flatMap { v in
             (v.screen ? [Tile(v: v, screen: true)] : []) + [Tile(v: v, screen: false)]
         }
-        let focused = inCall ? tiles.first { $0.id == focus } : nil
+        // Just pictures of everyone, until there's something to watch.
+        let faces = !tiles.contains { $0.screen || $0.v.camera }
+        let focused = inCall && !faces ? tiles.first { $0.id == focus } : nil
 
         VStack(spacing: 10) {
             if tiles.isEmpty {
@@ -43,17 +45,26 @@ struct CallView: View {
                 GeometryReader { space in
                     // As many across as fit, with everyone in the middle.
                     let narrowest: CGFloat = full && tiles.count <= 2 ? 260 : 150
-                    let across = min(max(1, Int((space.size.width + 10) / (narrowest + 10))), tiles.count)
-                    let width = min(full ? 420 : 300, max(0, space.size.width - CGFloat(across - 1) * 10) / CGFloat(across))
+                    let face: CGFloat = full ? 120 : 92
+                    let gap: CGFloat = faces ? 22 : 10
+                    let across = min(max(1, Int((space.size.width + gap) / ((faces ? face : narrowest) + gap))), tiles.count)
+                    let width = min(full ? 420 : 300, max(0, space.size.width - CGFloat(across - 1) * gap) / CGFloat(across))
                     let rows = stride(from: 0, to: tiles.count, by: across).map { Array(tiles[$0..<min($0 + across, tiles.count)]) }
                     ScrollView {
-                        VStack(spacing: 10) {
+                        VStack(spacing: gap) {
                             ForEach(rows, id: \.first?.id) { row in
-                                HStack(spacing: 10) {
-                                    ForEach(row) { tile($0, live: inCall, big: false).frame(width: width, height: full ? (tiles.count <= 2 ? 220 : 150) : 118) }
+                                HStack(spacing: gap) {
+                                    ForEach(row) { t in
+                                        if faces {
+                                            person(t.v, live: inCall, size: face)
+                                        } else {
+                                            tile(t, live: inCall, big: false).frame(width: width, height: full ? (tiles.count <= 2 ? 220 : 150) : 118)
+                                        }
+                                    }
                                 }
                             }
                         }
+                        .padding(.vertical, faces ? 8 : 0)
                         .frame(maxWidth: .infinity, minHeight: space.size.height)
                     }
                 }
@@ -69,6 +80,29 @@ struct CallView: View {
         .frame(height: full ? nil : focused == nil ? 230 : 380)
         .frame(maxHeight: full ? .infinity : nil)
         .background(Color.rail)
+    }
+
+    /** Someone without a camera on. The ring means they're talking, and they're faded until they've connected. */
+    private func person(_ v: VoiceState, live: Bool, size: CGFloat) -> some View {
+        let user = store.users[v.userId]
+        let isMe = v.connId == store.connId
+        let waiting = live && !isMe && voice.connected[v.connId] != true
+        let silent = v.deafened ? "speaker.slash.fill" : v.muted ? "mic.slash.fill" : nil
+        return Picture(id: user?.id ?? "?", name: user?.displayName ?? "?", url: user?.avatarUrl, size: size, round: true)
+            .opacity(waiting ? 0.45 : 1)
+            .overlay { Circle().inset(by: -5).stroke(Color.go, lineWidth: voice.speaking.contains(v.connId) ? 4 : 0) }
+            .overlay(alignment: .bottomTrailing) {
+                if let silent {
+                    Image(systemName: silent)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .background(Color.danger, in: Circle())
+                        .overlay(Circle().stroke(Color.rail, lineWidth: 3))
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([user?.displayName ?? "Unknown", isMe ? "you" : nil, waiting ? "connecting" : nil, v.deafened ? "deafened" : v.muted ? "muted" : nil].compactMap { $0 }.joined(separator: ", "))
     }
 
     private func tile(_ t: Tile, live: Bool, big: Bool) -> some View {

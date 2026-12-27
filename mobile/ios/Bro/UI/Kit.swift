@@ -259,6 +259,7 @@ struct Picture: View {
     var name: String
     var url: String?
     var size: CGFloat
+    var round = false
 
     private var hue: Double {
         let hues: [Double] = [32, 352, 268, 214, 176, 142, 20, 300]
@@ -279,7 +280,7 @@ struct Picture: View {
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: size * 0.36, style: .continuous))
+        .clipShape(round ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: size * 0.36, style: .continuous)))
     }
 }
 
