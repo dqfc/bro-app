@@ -75,6 +75,25 @@ final class Smoke: XCTestCase {
         let ok = app.buttons["Leave call"].firstMatch.waitForExistence(timeout: 8)
         print("RESULT \(what): \(ok ? "in the call" : "NOT IN THE CALL")"); XCTAssert(ok, what); sleep(6); shot(what)
     }
+    func testPaste() {
+        continueAfterFailure = true
+        _ = open()
+        let box = app.textViews.firstMatch; print("RESULT box: \(box.waitForExistence(timeout: 5)) \(box.frame) \(box.label)")
+        box.tap(); sleep(2); box.typeText("Look at this"); sleep(1); shot("typed")
+        UIPasteboard.general.image = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { c in UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 300, height: 200)) }
+        box.press(forDuration: 1.2); sleep(2)
+        let paste = app.menuItems["Paste"].firstMatch.exists ? app.menuItems["Paste"].firstMatch : app.buttons["Paste"].firstMatch
+        print("RESULT paste offered for a picture: \(paste.exists)"); XCTAssert(paste.exists); shot("menu")
+        if paste.exists { paste.tap() }; sleep(3)
+        if board.buttons["Allow Paste"].exists { print("RESULT asked"); board.buttons["Allow Paste"].tap(); sleep(3) }
+        shot("pasted"); let there = has("Remove ").exists; print("RESULT picture attached: \(there)"); XCTAssert(there)
+        app.buttons["Send"].firstMatch.tap(); sleep(4); shot("sent"); print("RESULT sent: \(!has("Remove ").exists) box now '\(box.value ?? "")'")
+        UIPasteboard.general.string = "copied words"
+        box.tap(); sleep(1); box.tap(); sleep(2); shot("text menu")
+        let words = app.menuItems["Paste"].firstMatch; print("RESULT paste offered for text: \(words.exists)"); if words.exists { words.tap(); sleep(2) }
+        if board.buttons["Allow Paste"].exists { board.buttons["Allow Paste"].tap(); sleep(1) }
+        box.typeText("\nline two\nline three"); sleep(1); print("RESULT text: \(box.value ?? "") height \(box.frame.height)"); shot("lines")
+    }
     func testCalls() {
         continueAfterFailure = true
         for f in ["ring", "hang"] { try? FileManager.default.removeItem(atPath: "/tmp/" + f) }
