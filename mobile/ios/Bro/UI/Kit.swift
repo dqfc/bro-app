@@ -289,14 +289,18 @@ struct Picture: View {
     var size: CGFloat
     var round = false
 
-    private var hue: Double {
+    private var hue: Double { Self.hue(id) }
+
+    static func hue(_ id: String) -> Double {
         let hues: [Double] = [32, 352, 268, 214, 176, 142, 20, 300]
         var h: UInt32 = 0
         for c in id.utf16 { h = h &* 31 &+ UInt32(c) }
         return hues[Int(h % 8)]
     }
 
-    private var initials: String {
+    private var initials: String { Self.initials(name) }
+
+    static func initials(_ name: String) -> String {
         name.split(separator: " ").prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
     }
 

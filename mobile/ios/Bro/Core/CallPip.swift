@@ -110,6 +110,7 @@ final class CallPip: NSObject, AVPictureInPictureControllerDelegate {
 private final class PipPicture: UIView {
     private let video = SampleView()
     private let face = UIImageView()
+    private let initials = UILabel()
     private let name = UILabel()
     private var track: RTCVideoTrack?
     private var person: String?
@@ -120,6 +121,9 @@ private final class PipPicture: UIView {
         face.contentMode = .scaleAspectFill
         face.clipsToBounds = true
         face.backgroundColor = UIColor(white: 0.25, alpha: 1)
+        initials.textColor = .white
+        initials.textAlignment = .center
+        face.addSubview(initials)
         name.textColor = .white
         name.textAlignment = .center
         name.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -134,6 +138,8 @@ private final class PipPicture: UIView {
         let size = min(bounds.width, bounds.height) * 0.45
         face.frame = CGRect(x: bounds.midX - size / 2, y: bounds.midY - size / 2 - 10, width: size, height: size)
         face.layer.cornerRadius = size / 2
+        initials.frame = face.bounds
+        initials.font = .systemFont(ofSize: max(1, size * 0.38), weight: .bold)
         name.frame = CGRect(x: 8, y: face.frame.maxY + 6, width: max(0, bounds.width - 16), height: 20)
     }
 
@@ -149,10 +155,16 @@ private final class PipPicture: UIView {
         guard person != user?.id else { return }
         person = user?.id
         face.image = nil
+        face.backgroundColor = UIColor(hue: Picture.hue(user?.id ?? "?") / 360, saturation: 0.55, brightness: 0.62, alpha: 1)
+        initials.text = Picture.initials(user?.displayName ?? "?")
+        initials.isHidden = false
         guard let url = Store.shared.media(user?.avatarUrl) else { return }
         Task { [weak self] in
             let image = await ImageLoader.shared.load(url)
-            if let self, self.person == user?.id { self.face.image = image }
+            if let self, let image, self.person == user?.id {
+                self.face.image = image
+                self.initials.isHidden = true
+            }
         }
     }
 }
