@@ -1,6 +1,7 @@
 package app.bro.client.ui
 
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -121,7 +122,7 @@ fun Popout() = BoxWithConstraints(Modifier.fillMaxSize()) {
         return DpOffset(at.x.coerceIn(x, maxOf(x, space.width - x)), at.y.coerceIn(y, maxOf(y, space.height - y)))
     }
     val size = sizeFor(CallWindow.scale, shape, space)
-    val spot = inside(CallWindow.spot ?: DpOffset(maxWidth, size.height / 2 + 64.dp), size, space)
+    val spot = inside(CallWindow.spot ?: DpOffset(maxWidth, size.height / 2 + 244.dp), size, space)
     // Gestures outlive the layout they started in, so they look these up as they go.
     val nowSpot by rememberUpdatedState(spot)
     val nowSpace by rememberUpdatedState(space)
@@ -202,6 +203,7 @@ private fun People() {
 }
 
 /** The call on the whole screen: everyone, or just the one that was picked. */
+@Suppress("DEPRECATION") // The bar's colour still matters on older phones with buttons at the bottom.
 @Composable
 fun FullCall() {
     val activity = LocalActivity.current
@@ -219,6 +221,29 @@ fun FullCall() {
         bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (bare) bars?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose { bars?.show(WindowInsetsCompat.Type.systemBars()) }
+    }
+    // The clock and buttons are white over the black.
+    val black = tile != null
+    val dark = isDark()
+    DisposableEffect(black, dark) {
+        val window = activity?.window
+        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        val scrim = Build.VERSION.SDK_INT >= 29 && window?.isNavigationBarContrastEnforced == true
+        val color = window?.navigationBarColor
+        if (black) {
+            bars?.isAppearanceLightStatusBars = false
+            bars?.isAppearanceLightNavigationBars = false
+            if (Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = false
+            window?.navigationBarColor = android.graphics.Color.TRANSPARENT
+        }
+        onDispose {
+            if (black) {
+                bars?.isAppearanceLightStatusBars = !dark
+                bars?.isAppearanceLightNavigationBars = !dark
+                if (Build.VERSION.SDK_INT >= 29) window?.isNavigationBarContrastEnforced = scrim
+                if (color != null) window.navigationBarColor = color
+            }
+        }
     }
     // Works even with the phone's rotation lock on.
     DisposableEffect(turned && tile != null) {

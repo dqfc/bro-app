@@ -85,7 +85,7 @@ struct Popout: View {
             let tile = window.stage
             let shape = window.shape(of: tile)
             let size = size(window.scale, shape, in: space)
-            let spot = inside(window.spot ?? CGPoint(x: space.width, y: size.height / 2 + 60), size, space)
+            let spot = inside(window.spot ?? CGPoint(x: space.width, y: size.height / 2 + 230), size, space)
 
             ZStack {
                 Color.black

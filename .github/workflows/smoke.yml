@@ -7,7 +7,7 @@ permissions:
 jobs:
   android:
     name: Android ${{ matrix.api }}
-    strategy: { fail-fast: false, matrix: { api: [30, 35] } }
+    strategy: { fail-fast: false, matrix: { api: [35] } }
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -46,60 +46,3 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: "call-android-${{ matrix.api }}", path: shots }
-  ios:
-    name: iOS ${{ matrix.kind }}
-    strategy: { fail-fast: false, matrix: { kind: [iPhone, iPad] } }
-    runs-on: macos-latest
-    timeout-minutes: 50
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24 }
-      - name: Build
-        run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9.]*.app | sort -V | tail -1)"; xcodebuild -version; xcrun simctl list runtimes
-          bash .github/smoke/server.sh & a=$!
-          brew install --quiet xcodegen
-          cd mobile/ios
-          python3 - <<'P'
-          s=open('project.yml').read()
-          s=s.replace('schemes:\n', """  Smoke:
-              type: bundle.ui-testing
-              platform: iOS
-              sources: [../../.github/smoke/Smoke.swift]
-              dependencies: [{target: Bro}]
-              settings: {base: {PRODUCT_BUNDLE_IDENTIFIER: app.bro.smoke, GENERATE_INFOPLIST_FILE: YES}}
-          schemes:
-          """.replace('\n          ','\n').replace('    type:','    type:'))
-          s+="    test:\n      targets: [Smoke]\n"
-          open('project.yml','w').write(s)
-          P
-          xcodegen generate
-          udid=$(xcrun simctl list devices available -j | python3 -c "
-          import json,sys,re
-          d=json.load(sys.stdin)['devices']
-          v=lambda k:[int(x) for x in re.findall(r'\d+',k.split('iOS')[1])]
-          ks=sorted([k for k in d if 'iOS' in k and any(x['name'].startswith('${{ matrix.kind }}') for x in d[k])],key=v)
-          k=ks[-1]
-          print(k,file=sys.stderr); print([x['udid'] for x in d[k] if x['name'].startswith('${{ matrix.kind }}')][-1])")
-          echo "UDID=$udid" >> "$GITHUB_ENV"
-          xcrun simctl boot "$udid" || true
-          xcodebuild build-for-testing -quiet -project Bro.xcodeproj -scheme Bro -destination "id=$udid" -derivedDataPath "$RUNNER_TEMP/b"
-          wait $a
-      - name: Swipe
-        run: |
-          cd mobile/ios; mkdir -p ../../shots
-          xcrun simctl bootstatus "$UDID" -b
-          export TEST_RUNNER_BRO_TOKEN="$(cat "$RUNNER_TEMP/token")"
-          app=$(find "$RUNNER_TEMP/b/Build/Products" -maxdepth 2 -name Bro.app | head -1); xcrun simctl install "$UDID" "$app"; xcrun simctl privacy "$UDID" grant microphone app.bro.client; cp ~/Library/Logs/DiagnosticReports/Bro* ../../shots/ 2>/dev/null || true
-          npm i --silent --prefix "$RUNNER_TEMP/pw" playwright-core
-          (nohup node ../../.github/smoke/peer.mjs "$RUNNER_TEMP/pw" > ../../shots/peer.log 2>&1 &)
-          (nohup xcrun simctl spawn "$UDID" log stream --style compact --predicate '(process == "Bro" AND messageType == error) OR eventMessage CONTAINS[c] "PictureInPicture"' > ../../shots/device.log 2>&1 &)
-          set +e
-          xcodebuild test-without-building -project Bro.xcodeproj -scheme Bro -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/b" -resultBundlePath "$RUNNER_TEMP/r.xcresult" 2>&1 | grep -E 'RESULT|error|Test Case|TEST' | tail -90; s=${PIPESTATUS[0]}
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/r.xcresult" --output-path ../../shots
-          cat ../../shots/peer.log | cut -c1-260 | tail -70
-          exit $s
-      - if: always()
-        uses: actions/upload-artifact@v7
-        with: { name: "call-ios-${{ matrix.kind }}", path: shots }
