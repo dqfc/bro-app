@@ -21,7 +21,8 @@ import kotlinx.coroutines.CompletableDeferred
 class CallService : Service() {
     companion object {
         private const val ID = 1
-        private const val LEAVE = "leave"
+        const val LEAVE = "leave"
+        const val MUTE = "mute"
         private var started: CompletableDeferred<Boolean>? = null
 
         /** Android only allows screen sharing once this is running with `screen` set. */
@@ -40,6 +41,10 @@ class CallService : Service() {
             return waiting.await()
         }
 
+        /** For buttons outside the app. */
+        fun intent(context: Context, action: String): PendingIntent =
+            PendingIntent.getService(context, 1, Intent(context, CallService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
+
         fun stop() {
             App.context.stopService(Intent(App.context, CallService::class.java))
         }
@@ -55,13 +60,16 @@ class CallService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == MUTE) {
+            if (Voice.channelId != null) Voice.toggleMute() else stopSelf()
+            return START_NOT_STICKY
+        }
         val channelId = intent?.getStringExtra("channelId") ?: ""
         var type = 0
         if (Build.VERSION.SDK_INT >= 30) type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (Build.VERSION.SDK_INT >= 29 && intent?.getBooleanExtra("screen", false) == true) {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         }
-        val leave = PendingIntent.getService(this, 1, Intent(this, CallService::class.java).setAction(LEAVE), PendingIntent.FLAG_IMMUTABLE)
         val title = Store.channel(channelId)?.let { Store.title(it) } ?: "Bro app"
         val notification = NotificationCompat.Builder(this, Alerts.CALLS)
             .setSmallIcon(R.drawable.ic_call)
@@ -71,7 +79,7 @@ class CallService : Service() {
             .setContentIntent(Alerts.openIntent(this, channelId))
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setOngoing(true)
-            .addAction(0, "Leave call", leave)
+            .addAction(0, "Leave call", intent(this, LEAVE))
             .build()
         val ok = try {
             ServiceCompat.startForeground(this, ID, notification, type)

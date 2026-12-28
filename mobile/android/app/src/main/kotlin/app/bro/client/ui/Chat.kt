@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +65,10 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(channel.id) { Store.markRead(channel.id) }
 
-    Column(Modifier.fillMaxSize().background(C.page)) {
+    var room by remember { mutableStateOf(700.dp) }
+    val density = LocalDensity.current
+
+    Column(Modifier.fillMaxSize().onSizeChanged { room = with(density) { it.height.toDp() } }.background(C.page)) {
         TopBar(Store.title(channel), back, person = Store.person(channel), group = channel.takeIf { it.isGroup }) {
             if (channel.type == ChannelType.Dm && !inCall) {
                 IconButton(Ico.Phone, if (busy) "Join call" else "Start call", tint = if (busy) C.accentText else C.ink) { Voice.join(channel.id) }
@@ -91,7 +96,7 @@ fun ChannelScreen(channel: Channel, back: (() -> Unit)?) {
         if (channel.type == ChannelType.Voice) {
             CallScreen(channel, full = true, Modifier.weight(1f))
         } else {
-            if (channel.type == ChannelType.Dm && (inCall || busy)) CallScreen(channel, full = false)
+            if (channel.type == ChannelType.Dm && (inCall || busy)) CallScreen(channel, full = false, room = room)
             Messages(channel, Modifier.weight(1f))
             Composer(channel)
         }

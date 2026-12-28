@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.bro.client.Api
+import app.bro.client.CallWindow
 import app.bro.client.Channel
 import app.bro.client.ChannelType
 import app.bro.client.FriendState
@@ -280,6 +281,7 @@ fun VoiceBar() {
             if (channel != null) Soft(Store.title(channel), size = 13, lines = 1)
         }
         IconButton(if (silent) Ico.MicOff else Ico.Mic, if (silent) "Unmute" else "Mute", tint = if (silent) C.dangerText else C.ink) { Voice.toggleMute() }
+        if (Voice.channelId != null && CallWindow.place == CallWindow.Place.Chat) IconButton(Ico.PopOut, "Pop out", tint = C.ink) { CallWindow.popOut() }
         IconButton(Ico.HangUp, "Leave call", tint = Color.White, back = C.danger, size = 42.dp, iconSize = 20.dp) { Voice.leave() }
     }
 }

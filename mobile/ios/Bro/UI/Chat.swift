@@ -5,6 +5,7 @@ struct ChannelScreen: View {
     @State private var store = Store.shared
     @State private var voice = Voice.shared
     @State private var width: CGFloat = 375
+    @State private var height: CGFloat = 700
 
     var body: some View {
         if let channel = store.channel(id) {
@@ -16,13 +17,16 @@ struct ChannelScreen: View {
                 if channel.type == .voice {
                     CallView(channel: channel, full: true)
                 } else {
-                    if channel.type == .dm && (voice.channelId == id || !people.isEmpty) { CallView(channel: channel, full: false) }
+                    if channel.type == .dm && (voice.channelId == id || !people.isEmpty) { CallView(channel: channel, full: false, room: height) }
                     MessagesView(channel: channel)
                     Composer(channel: channel)
                 }
             }
             .background(Color.page)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: {
+                width = $0.width
+                height = $0.height
+            }
             .navigationTitle(store.title(channel))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { tools(channel, busy: !people.isEmpty) }

@@ -141,6 +141,7 @@ final class Voice {
         lastLoud = [:]
         channelId = nil
         speaking = []
+        CallWindow.shared.reset()
         holdOpen()
         let waits = bySystem
         stopAudio()

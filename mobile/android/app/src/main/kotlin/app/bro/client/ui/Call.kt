@@ -11,6 +11,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,18 +50,24 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.bro.client.CallAudio
+import app.bro.client.CallTile
+import app.bro.client.CallWindow
 import app.bro.client.Channel
 import app.bro.client.Ringing
 import app.bro.client.Store
@@ -74,20 +83,35 @@ import org.webrtc.VideoSink
 import org.webrtc.VideoTrack
 import java.util.concurrent.CountDownLatch
 
-private data class Tile(val v: VoiceState, val screen: Boolean) {
-    val id = if (screen) "${v.connId}-screen" else v.connId
+/** The biggest tiles that let everyone be seen at once, and how many go across. */
+private fun fit(count: Int, width: Dp, height: Dp, gap: Dp): Pair<Int, DpSize> {
+    var best = 1 to DpSize.Zero
+    for (across in 1..count) {
+        val rows = (count + across - 1) / across
+        val w = (width - gap * (across - 1)) / across
+        val h = (height - gap * (rows - 1)) / rows
+        val size = DpSize(minOf(w, h * 1.7f), minOf(h, w))
+        if (size.width > 0.dp && size.height > 0.dp && size.width.value * size.height.value > best.second.width.value * best.second.height.value) best = across to size
+    }
+    if (best.second.width >= 110.dp && best.second.height >= 76.dp) return best
+    // Too many for that, so these scroll.
+    val across = ((width + gap) / (150.dp + gap)).toInt().coerceIn(1, count)
+    val w = maxOf(0.dp, (width - gap * (across - 1)) / across)
+    return across to DpSize(w, w * 0.68f)
 }
 
+/** Everyone in a call. `room` is how much height the chat has in all, and `alone` means the call has the whole screen. */
 @Composable
-fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
-    var focus by remember { mutableStateOf<String?>(null) }
+fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier, room: Dp = 700.dp, alone: Boolean = false) {
     val inCall = Voice.channelId == channel.id
-    val tiles = Store.voice.filter { it.channelId == channel.id }.flatMap { listOfNotNull(if (it.screen) Tile(it, true) else null, Tile(it, false)) }
+    val place = CallWindow.place
+    val away = inCall && !alone && place != CallWindow.Place.Chat
+    val tiles = CallTile.all(channel.id)
     // Just pictures of everyone, until there's something to watch.
     val faces = tiles.none { it.screen || it.v.camera }
-    val focused = if (inCall && !faces) tiles.find { it.id == focus } else null
+    val focused = if (inCall && !faces && !away) tiles.find { it.id == CallWindow.focus } else null
 
-    if (inCall && tiles.any { it.screen || it.v.camera }) {
+    if (inCall && !faces) {
         val view = LocalView.current
         DisposableEffect(Unit) {
             view.keepScreenOn = true
@@ -95,43 +119,93 @@ fun CallScreen(channel: Channel, full: Boolean, modifier: Modifier = Modifier) {
         }
     }
 
+    // Leaves room for some of the chat.
+    val limit = maxOf(190.dp, room - 170.dp)
+    val height = when {
+        away && place == CallWindow.Place.Popped -> 176.dp
+        !inCall -> minOf(236.dp, limit)
+        else -> (CallWindow.height ?: if (focused != null) 420.dp else 266.dp).coerceIn(190.dp, limit)
+    }
     Column(
-        modifier.fillMaxWidth().then(if (full) Modifier else Modifier.height(if (focused == null) 236.dp else 390.dp)).background(C.rail).padding(12.dp),
+        modifier.fillMaxWidth().then(if (full) Modifier else Modifier.height(height)).background(C.rail).padding(12.dp, 12.dp, 12.dp, if (inCall && !alone) 2.dp else 12.dp),
         Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally,
     ) {
         when {
-            tiles.isEmpty() -> Empty(Ico.Phone, "Nobody's here yet", "Join, and anyone in the server can hop in with you.", Modifier.weight(1f))
-            focused != null -> {
-                TileView(focused, true, Modifier.weight(1f).fillMaxWidth(), big = true) { focus = null }
-                val rest = tiles.filter { it.id != focused.id }
-                if (rest.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
-                    for (t in rest) TileView(t, true, Modifier.size(130.dp, 90.dp)) { focus = t.id }
+            away -> Column(Modifier.weight(1f).fillMaxWidth(), Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+                if (place == CallWindow.Place.Popped) {
+                    Soft("This call is in its own window")
+                    LinkButton("Put it back here") { CallWindow.putBack() }
                 }
             }
-            faces -> FlowRow(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(8.dp),
-                Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
-            ) { for (t in tiles) Face(t.v, inCall, if (full) 120.dp else 92.dp) }
+            tiles.isEmpty() -> Empty(Ico.Phone, "Nobody's here yet", "Join, and anyone in the server can hop in with you.", Modifier.weight(1f))
+            focused != null -> {
+                TileView(focused, true, Modifier.weight(1f).fillMaxWidth(), big = true) { CallWindow.focus = null }
+                val rest = tiles.filter { it.id != focused.id }
+                if (rest.isNotEmpty() && (full || height > 300.dp)) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+                    for (t in rest) TileView(t, true, Modifier.size(130.dp, 90.dp)) { CallWindow.focus = t.id }
+                }
+            }
+            faces -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val size = (maxHeight * 0.66f).coerceIn(58.dp, 120.dp)
+                FlowRow(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
+                    Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(22.dp, Alignment.CenterVertically),
+                ) { for (t in tiles) Face(t.v, inCall, size) }
+            }
             else -> BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                // As many across as fit.
-                val across = if (full && tiles.size <= 2 && maxWidth < 600.dp) 1 else (maxWidth / 170.dp).toInt().coerceIn(1, tiles.size.coerceAtLeast(1))
-                val height: Dp = if (!full) 122.dp else if (across == 1) minOf(260.dp, (maxHeight - 10.dp) / 2) else 160.dp
-                val width = minOf(if (full) 420.dp else 300.dp, (maxWidth - 10.dp * (across - 1)) / across)
+                val (across, size) = fit(tiles.size, maxWidth, maxHeight, 10.dp)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
                     for (row in tiles.chunked(across)) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        for (t in row) TileView(t, inCall, Modifier.size(width, height)) { focus = t.id }
+                        for (t in row) TileView(t, inCall, Modifier.size(size)) { CallWindow.focus = t.id }
                     }
                 }
             }
         }
         if (inCall) Controls()
         else BigButton(if (Voice.joining) "Joining" else "Join call", Modifier.widthIn(max = 280.dp), busy = Voice.joining) { Voice.join(channel.id) }
+        if (inCall && !alone) Edge(if (full || away) null else height, limit)
     }
+}
+
+/** Below the call: buttons to move it elsewhere, and a handle to drag it bigger or smaller. */
+@Composable
+private fun Edge(height: Dp?, limit: Dp) = Row(Modifier.fillMaxWidth().height(32.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+    if (CallWindow.place != CallWindow.Place.Chat) return@Row
+    IconButton(Ico.PopOut, "Pop out", tint = C.soft, size = 40.dp, iconSize = 19.dp) { CallWindow.popOut() }
+    if (height != null) {
+        val nowHeight by rememberUpdatedState(height)
+        val nowLimit by rememberUpdatedState(limit)
+        Box(
+            Modifier.weight(1f).fillMaxHeight()
+                .semantics {
+                    contentDescription = "Size of the call"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Bigger") { CallWindow.height = minOf(nowLimit, nowHeight + 60.dp); true },
+                        CustomAccessibilityAction("Smaller") { CallWindow.height = maxOf(190.dp, nowHeight - 60.dp); true },
+                    )
+                }
+                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { CallWindow.height = null }) }
+                .pointerInput(Unit) {
+                    var start = 0.dp
+                    var moved = 0f
+                    detectVerticalDragGestures(onDragStart = {
+                        start = nowHeight
+                        moved = 0f
+                    }) { change, by ->
+                        change.consume()
+                        moved += by
+                        CallWindow.height = (start + moved.toDp()).coerceIn(190.dp, nowLimit)
+                    }
+                },
+            Alignment.Center,
+        ) { Box(Modifier.size(44.dp, 5.dp).clip(CircleShape).background(C.soft.copy(alpha = 0.55f))) }
+    }
+    IconButton(Ico.Expand, "Full screen", tint = C.soft, size = 40.dp, iconSize = 19.dp) { CallWindow.fill() }
 }
 
 /** Someone without a camera on. The ring means they're talking, and they're faded until they've connected. */
 @Composable
-private fun Face(v: VoiceState, live: Boolean, size: Dp) {
+fun Face(v: VoiceState, live: Boolean, size: Dp, back: Color = C.rail) {
     val user = Store.users[v.userId]
     val isMe = v.connId == Store.connId
     val waiting = live && !isMe && Voice.connected[v.connId] != true
@@ -140,24 +214,18 @@ private fun Face(v: VoiceState, live: Boolean, size: Dp) {
         Box(Modifier.border(4.dp, if (v.connId in Voice.speaking) C.go else Color.Transparent, CircleShape).padding(7.dp).alpha(if (waiting) 0.45f else 1f)) {
             Picture(user?.id ?: "?", user?.displayName ?: "?", user?.avatarUrl, size, round = true)
         }
-        if (v.deafened || v.muted) Box(Modifier.align(Alignment.BottomEnd).size(34.dp).background(C.rail, CircleShape).padding(3.dp).background(C.danger, CircleShape), Alignment.Center) {
+        if (v.deafened || v.muted) Box(Modifier.align(Alignment.BottomEnd).size(34.dp).background(back, CircleShape).padding(3.dp).background(C.danger, CircleShape), Alignment.Center) {
             Icon(if (v.deafened) Ico.HeadphonesOff else Ico.MicOff, null, Modifier.size(16.dp), tint = Color.White)
         }
     }
 }
 
 @Composable
-private fun TileView(t: Tile, live: Boolean, modifier: Modifier, big: Boolean = false, click: () -> Unit) {
-    val isMe = t.v.connId == Store.connId
-    val media = Voice.remote[t.v.connId]
-    val track = when {
-        !live -> null
-        isMe -> if (t.screen) null else Voice.localCamera
-        t.screen -> media?.screen
-        else -> if (t.v.camera) media?.camera else null
-    }
-    val user = Store.users[t.v.userId]
-    val name = (user?.displayName ?: "Unknown") + if (isMe) " (you)" else ""
+private fun TileView(t: CallTile, live: Boolean, modifier: Modifier, big: Boolean = false, click: () -> Unit) {
+    val isMe = t.isMe
+    val track = if (live) t.track else null
+    val user = t.user
+    val name = t.name
     val speaking = !t.screen && t.v.connId in Voice.speaking
     Box(
         modifier.clip(RoundedCornerShape(14.dp)).background(C.field).border(if (speaking) 3.dp else 0.dp, if (speaking) C.go else Color.Transparent, RoundedCornerShape(14.dp))
@@ -165,7 +233,7 @@ private fun TileView(t: Tile, live: Boolean, modifier: Modifier, big: Boolean = 
         Alignment.Center,
     ) {
         when {
-            track != null -> VideoView(track, fill = !t.screen && !big, mirror = isMe && Voice.frontCamera)
+            track != null -> VideoView(track, fill = !t.screen && !big, mirror = isMe && Voice.frontCamera) { CallWindow.measured(t.id, it) }
             t.screen -> Soft(if (isMe) "You're sharing your screen" else if (live) "Loading screen" else "Join to watch", Modifier.padding(8.dp), 13)
             else -> Avatar(user, if (big) 110.dp else 60.dp)
         }
@@ -182,7 +250,7 @@ private fun TileView(t: Tile, live: Boolean, modifier: Modifier, big: Boolean = 
 }
 
 @Composable
-private fun Controls() {
+fun Controls() {
     val silent = Voice.muted || Voice.deafened
     var outputs by remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxWidth(), Alignment.Center) {
@@ -279,7 +347,7 @@ private class VideoTexture(context: Context) : TextureView(context), VideoSink, 
 }
 
 @Composable
-private fun VideoView(track: VideoTrack, fill: Boolean, mirror: Boolean) {
+fun VideoView(track: VideoTrack, fill: Boolean, mirror: Boolean, measured: (Float) -> Unit) {
     var ratio by remember { mutableFloatStateOf(0f) }
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
         val shape = when {
@@ -292,7 +360,10 @@ private fun VideoView(track: VideoTrack, fill: Boolean, mirror: Boolean) {
             modifier = shape,
             onRelease = { it.release() },
             update = {
-                it.onRatio = { now -> ratio = now }
+                it.onRatio = { now ->
+                    ratio = now
+                    measured(now)
+                }
                 it.mirror = mirror
                 it.track = track
             },

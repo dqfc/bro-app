@@ -2,14 +2,18 @@ package app.bro.client
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import app.bro.client.ui.Root
 import kotlinx.coroutines.CompletableDeferred
 
@@ -19,6 +23,8 @@ object Permits {
     var screenLauncher: ActivityResultLauncher<Intent>? = null
     var answer: CompletableDeferred<Boolean>? = null
     var screenAnswer: CompletableDeferred<Intent?>? = null
+
+    val asking get() = answer?.isActive == true || screenAnswer?.isActive == true
 
     suspend fun ask(permission: String): Boolean {
         if (ContextCompat.checkSelfPermission(App.context, permission) == PackageManager.PERMISSION_GRANTED) return true
@@ -78,7 +84,37 @@ class MainActivity : ComponentActivity() {
             if (Voice.channelId == null) Files.tidy()
             openFrom(intent)
         }
-        setContent { Root() }
+        setContent {
+            Root()
+            val floats = CallWindow.floats
+            val shape = CallWindow.shape(CallWindow.pipStage)
+            val silent = Voice.muted || Voice.deafened
+            LaunchedEffect(floats, shape, silent) { if (canFloat) runCatching { setPictureInPictureParams(CallWindow.pip(floats, shape, silent)) } }
+        }
+    }
+
+    private val canFloat by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) }
+
+    /** Newer versions of Android do this by themselves. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= 31 || !canFloat || !CallWindow.floats || Permits.asking) return
+        // It can still be turned off for the app in Android's settings.
+        runCatching { enterPictureInPictureMode(CallWindow.pip(true, CallWindow.shape(CallWindow.pipStage), Voice.muted || Voice.deafened)) }
+    }
+
+    @Suppress("DEPRECATION")
+    @Deprecated("Deprecated in Java")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        // Picking a photo isn't leaving the app.
+        super.startActivityForResult(intent.addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION), requestCode, options)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        CallWindow.inPip = isInPictureInPictureMode
+        // Nobody can read messages in there, so they should still notify.
+        Socket.appChanged(active = !isInPictureInPictureMode && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -97,7 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Sounds.prepare()
-        Socket.appChanged(active = true)
+        Socket.appChanged(active = !isInPictureInPictureMode)
         Updates.appOpened()
     }
 

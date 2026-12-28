@@ -248,6 +248,7 @@ object Store {
         this.channelId = channelId
         showFriends = false
         sheet = null
+        CallWindow.stepAside()
         banner = null
         Alerts.clear(channelId)
     }

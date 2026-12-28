@@ -341,6 +341,7 @@ private struct DmRow: View {
 
 struct VoiceBar: View {
     @State private var store = Store.shared
+    @State private var window = CallWindow.shared
     @State private var voice = Voice.shared
 
     var body: some View {
@@ -365,6 +366,11 @@ struct VoiceBar: View {
                 }
                 .foregroundStyle(voice.muted || voice.deafened ? Color.dangerText : Color.ink)
                 .accessibilityLabel(voice.muted || voice.deafened ? "Unmute" : "Mute")
+                if voice.channelId != nil && window.place == .chat {
+                    Button { window.popOut() } label: { Image(systemName: "pip.enter").frame(width: 44, height: 44) }
+                        .foregroundStyle(Color.ink)
+                        .accessibilityLabel("Pop out")
+                }
                 Button { voice.leave() } label: {
                     Image(systemName: "phone.down.fill").foregroundStyle(.white).frame(width: 44, height: 36).background(Color.danger, in: Capsule())
                 }

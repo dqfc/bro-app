@@ -1,8 +1,8 @@
 import SwiftUI
 
 /**
- Incoming calls, message notifications and short notes. They have a window of
- their own, so they stay on top of every sheet, photo picker and full-screen
+ Incoming calls, message notifications, short notes, and calls that are popped
+ out or fill the screen. They have a window of their own, so they stay on top of every sheet, photo picker and full-screen
  view, and can always be tapped.
  */
 final class TopWindow: UIWindow {
@@ -34,11 +34,11 @@ final class TopWindow: UIWindow {
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        TopLayer.fills || areas.values.contains { $0.contains(point) }
+        TopLayer.fills || CallWindow.shared.isFull || areas.values.contains { $0.contains(point) }
     }
 }
 
-private struct TakesTouches: ViewModifier {
+struct TakesTouches: ViewModifier {
     @State private var id = UUID()
 
     func body(content: Content) -> some View {
@@ -52,10 +52,13 @@ private struct TopLayer: View {
     /** An incoming call takes the whole screen, unless you're in another call. */
     static var fills: Bool { Store.shared.ringing != nil && !Store.shared.systemRings && Voice.shared.channelId == nil && !Voice.shared.joining }
     @State private var store = Store.shared
+    @State private var window = CallWindow.shared
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Color.clear
+            .overlay { if window.isFull { FullCall().transition(.opacity) } }
+            .overlay { if window.isPopped { Popout().transition(.scale(scale: 0.8).combined(with: .opacity)) } }
             .overlay(alignment: .top) {
                 if store.ringing != nil && !store.systemRings && !Self.fills {
                     IncomingCall().modifier(TakesTouches()).transition(.move(edge: .top).combined(with: .opacity))

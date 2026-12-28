@@ -191,6 +191,7 @@ object Voice {
         lastLoud.clear()
         channelId = null
         speaking = emptySet()
+        CallWindow.reset()
         CallAudio.stop()
         CallService.stop()
         if (sound) Sounds.play(Sound.Leave)

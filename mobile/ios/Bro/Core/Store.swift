@@ -265,6 +265,7 @@ final class Store {
         self.jumpTo = jumpTo
         self.channelId = channelId
         sheet = nil
+        CallWindow.shared.stepAside()
         path = [.channel(channelId)]
         // A change to the path can get lost while a sheet or picker is still closing.
         Task {

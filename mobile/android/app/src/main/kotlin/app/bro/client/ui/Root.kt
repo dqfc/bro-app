@@ -42,13 +42,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import app.bro.client.CallWindow
 import app.bro.client.Channel
 import app.bro.client.MainActivity
 import app.bro.client.R
@@ -72,7 +76,7 @@ fun Root() = BroTheme {
     val ring = Store.ringing
     // In a call already, so this one gets a small card instead.
     val busy = Voice.channelId != null || Voice.joining
-    Box(Modifier.fillMaxSize().background(if (Store.phase == Store.Phase.LoggedOut) C.page else C.rail).safeDrawingPadding()) {
+    Box(Modifier.fillMaxSize().keepSize().background(if (Store.phase == Store.Phase.LoggedOut) C.page else C.rail).safeDrawingPadding()) {
         when (Store.phase) {
             Store.Phase.Ready -> Shell()
             Store.Phase.Connecting -> Connecting()
@@ -80,6 +84,10 @@ fun Root() = BroTheme {
         }
         SheetHost()
         Store.viewer?.let { key(it.id) { Viewer(it) } }
+    }
+    if (CallWindow.isFull) FullCall()
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+        if (CallWindow.isPopped) Popout()
         BannerBar(Modifier.align(Alignment.TopCenter))
         IncomingCall(ring.takeIf { busy }, Modifier.align(Alignment.TopCenter))
         ToastBar(Modifier.align(Alignment.BottomCenter))
@@ -99,6 +107,7 @@ fun Root() = BroTheme {
             }
         }
     }
+    if (CallWindow.inPip) return@BroTheme PipView()
     if (Updates.asking && !busy && ring == null) UpdateDialog()
     Store.question?.let { q ->
         AlertDialog(
@@ -114,6 +123,20 @@ fun Root() = BroTheme {
             },
             dismissButton = { TextButton({ Store.question = null }) { Text("Cancel", color = C.ink) } },
         )
+    }
+}
+
+/** In Android's floating window the app stays as big as it was, behind the call, so nothing in it is lost. */
+private fun Modifier.keepSize(): Modifier = composed {
+    val before = remember { intArrayOf(0, 0) }
+    layout { content, space ->
+        val kept = CallWindow.inPip && before[0] > 0
+        if (!kept) {
+            before[0] = space.maxWidth
+            before[1] = space.maxHeight
+        }
+        val placed = content.measure(if (kept) Constraints.fixed(before[0], before[1]) else space)
+        layout(space.maxWidth, space.maxHeight) { placed.place(0, 0) }
     }
 }
 
