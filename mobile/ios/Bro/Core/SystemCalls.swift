@@ -125,6 +125,8 @@ final class SystemCalls: NSObject {
             provider.reportCall(with: call.id, endedAt: nil, reason: .failed)
             return false
         }
+        // Starting can be slow, and iOS only ends it by itself after that.
+        current?.since = .now
         provider.reportCall(with: call.id, updated: details(name))
         provider.reportOutgoingCall(with: call.id, startedConnectingAt: nil)
         return true
@@ -196,7 +198,7 @@ final class SystemCalls: NSObject {
         } else if let call = current, call.id == action.callUUID {
             current = nil
             // Nor before there's any sound, just after joining it in the app.
-            if !soundOn, let since = call.since, since.timeIntervalSinceNow > -2 { useless = true }
+            if !soundOn, let since = call.since, since.timeIntervalSinceNow > -3 { useless = true }
             if useless { Voice.shared.systemGone() } else { Voice.shared.leave() }
         }
         action.fulfill()
