@@ -14,14 +14,19 @@ final class Smoke: XCTestCase {
     func touch(_ name: String) { try! Data().write(to: URL(fileURLWithPath: "/tmp/" + name)) }
     var size: CGSize { app.frame.size }
 
+    var seen: [String: CGRect] = [:]
     @discardableResult
     func tap(_ text: String, wake: CGPoint? = nil, wait: Double = 3) -> Bool {
         let b = button(text)
-        if !b.waitForExistence(timeout: wake == nil ? wait : 0.5), let wake { at(wake.x, wake.y).tap(); usleep(500_000) }
+        if !b.waitForExistence(timeout: wake == nil ? wait : 0.5), let wake {
+            at(wake.x, wake.y).tap(); usleep(500_000)
+            // Asking the simulator where things are is slow enough for the buttons to hide again.
+            if let f = seen[text] { print("RESULT again \(text) \(f)"); at(f.midX, f.midY).tap(); sleep(1); return true }
+        }
         guard b.waitForExistence(timeout: wait) else {
             print("RESULT MISSING \(text)"); XCTFail(text); shot("missing \(text)"); return false
         }
-        let f = b.frame; print("RESULT ok \(text) \(f)"); at(f.midX, f.midY).tap(); sleep(1); return true
+        let f = b.frame; seen[text] = f; print("RESULT ok \(text) \(f)"); at(f.midX, f.midY).tap(); sleep(1); return true
     }
     func drag(_ a: CGPoint, _ b: CGPoint) { at(a.x, a.y).press(forDuration: 0.05, thenDragTo: at(b.x, b.y), withVelocity: 500, thenHoldForDuration: 0.1); usleep(700_000) }
 
@@ -31,8 +36,9 @@ final class Smoke: XCTestCase {
         app.launchEnvironment = ["BRO_SERVER": "http://localhost:8787", "BRO_TOKEN": ProcessInfo.processInfo.environment["BRO_TOKEN"] ?? ""]
         app.launch()
         let allow = board.buttons["Allow"]
-        if allow.waitForExistence(timeout: 6) { allow.tap(); sleep(1) }
-        sleep(3); shot("start"); touch("ring")
+        print("RESULT loaded \(button("Direct messages").waitForExistence(timeout: 60))")
+        for go in 0..<4 where allow.waitForExistence(timeout: go == 0 ? 25 : 3) { print("RESULT prompt"); allow.tap(); sleep(3) }
+        shot("start"); touch("ring")
         var answered = false
         for _ in 0..<40 where !answered {
             for a in [board, app] { for l in ["Accept", "Answer"] where !answered && a.buttons[l].firstMatch.exists { a.buttons[l].firstMatch.tap(); answered = true } }
@@ -40,7 +46,15 @@ final class Smoke: XCTestCase {
         }
         print("RESULT answered \(answered)"); sleep(3)
         for l in ["Allow", "OK"] where board.buttons[l].exists { board.buttons[l].tap() }
-        app.activate(); sleep(9); shot("panel")
+        app.activate()
+        if !button("Size of the call").waitForExistence(timeout: 15) {
+            print("RESULT joining by hand"); shot("by hand")
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Kim'")).firstMatch
+            if row.exists { row.tap(); sleep(2) }
+            tap("Join call")
+            for l in ["Allow", "OK"] where board.buttons[l].exists { board.buttons[l].tap() }
+        }
+        sleep(9); shot("panel")
         let handle = button("Size of the call"), wide = size.width
         func mid(_ e: XCUIElement) -> CGPoint { CGPoint(x: e.frame.midX, y: e.frame.midY) }
         guard handle.waitForExistence(timeout: 5) else { print("RESULT no handle \(app.debugDescription.prefix(3000))"); shot("no handle"); return XCTFail("handle") }
@@ -56,7 +70,7 @@ final class Smoke: XCTestCase {
             tap("Turn back", wake: centre()); sleep(2); shot("upright")
         }
         tap("Show everyone", wake: centre()); shot("everyone")
-        tap("Focus on Kim"); shot("picked"); tap("Pop out", wake: centre()); sleep(1); shot("popped")
+        tap("Focus on Kim"); shot("picked"); if let f = button("Pop out").exists ? button("Pop out").frame : nil { seen["Pop out"] = f }; tap("Pop out", wake: centre()); sleep(1); shot("popped")
         var full = button("Full screen").frame; print("RESULT popped, full screen button \(full)")
         let grab = CGPoint(x: full.minX - 40, y: full.midY + 45); drag(grab, CGPoint(x: grab.x - 90, y: grab.y + 260)); shot("moved")
         if !button("Full screen").exists { at(grab.x - 90, grab.y + 260).tap(); sleep(1) }

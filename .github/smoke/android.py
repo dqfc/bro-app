@@ -45,7 +45,7 @@ try:
     tap("Turn back", wake=(H // 2, W // 2)); time.sleep(2); shot("upright")
     tap("Show everyone", wake=mid); shot("full-everyone")
     tap("Kim: screen"); tap("Pop out", wake=mid); time.sleep(1); shot("popped")
-    at = find("Full screen"); print("RESULT popped", at, flush=True)
+    at = find("Full screen", wake=(int(W * .69), int(H * .4))); print("RESULT popped", at, flush=True)
     cx, cy = at[0] - 150, (at[1] + at[3]) // 2 + 90
     drag(cx, cy, cx - 250, cy + 300); shot("moved")
     adb("shell", "input", "tap", str(cx - 250), str(cy + 300)); time.sleep(0.5)
