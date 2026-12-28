@@ -65,6 +65,7 @@ final class Smoke: XCTestCase {
         let centre = { CGPoint(x: self.size.width / 2, y: self.size.height / 2) }
         if !button("Show everyone").exists { tap("Focus on Kim"); shot("full one") }
         sleep(6); shot("full hidden"); at(centre().x, centre().y).tap(); usleep(600_000); shot("full shown")
+        for l in ["Show everyone", "Pop out"] where button(l).exists { seen[l] = button(l).frame }
         if UIDevice.current.userInterfaceIdiom == .phone {
             tap("Turn sideways", wake: centre()); sleep(2); shot("sideways")
             tap("Turn back", wake: centre()); sleep(2); shot("upright")
@@ -76,7 +77,7 @@ final class Smoke: XCTestCase {
         if !button("Full screen").exists { at(grab.x - 90, grab.y + 260).tap(); sleep(1) }
         full = button("Full screen").frame; print("RESULT moved to \(full)")
         let grip = button("Window size"); print("RESULT grip \(grip.exists) \(grip.frame)")
-        if grip.exists { drag(mid(grip), CGPoint(x: grip.frame.midX + 60, y: grip.frame.midY + 40)); shot("popped bigger"); print("RESULT grip -> \(grip.frame)") }
+        if grip.exists { let g = mid(grip); drag(g, CGPoint(x: g.x + 60, y: g.y + 40)); shot("popped bigger");  }
         if wide < 700 { app.navigationBars.buttons.firstMatch.tap(); sleep(1) }
         shot("popped elsewhere")
         XCUIDevice.shared.press(.home); sleep(4); shot("pip"); sleep(4); shot("pip later")
