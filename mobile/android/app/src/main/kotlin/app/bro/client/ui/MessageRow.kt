@@ -289,8 +289,8 @@ fun MessageRow(m: Message, head: Boolean, modifier: Modifier) {
                 if (m.editedAt != null) Soft("edited", size = 11)
                 for (code in remember(m.content) { invitesIn(m.content) }) InviteCard(code)
                 m.attachments.forEach { AttachmentView(it, m) }
-                m.embeds.forEach { EmbedCard(it) }
-                m.previews.forEach { if (!it.isPicture) EmbedCard(it) }
+                m.embeds.forEach { EmbedCard(it, m) }
+                m.previews.forEach { if (!it.isPicture) EmbedCard(it, m) }
                 if (m.reactions.isNotEmpty()) Reactions(m)
             }
         }
@@ -446,7 +446,15 @@ fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null) {
         }
         a.isVideo -> Box(frame.semantics(mergeDescendants = true) { contentDescription = "Play ${a.name}" }, Alignment.Center) {
             var image by remember { mutableStateOf<Bitmap?>(null) }
-            LaunchedEffect(a.id) { Store.media(a.url)?.let { image = Files.videoFrame(a.id, it) } }
+            var poster by remember { mutableStateOf(Store.media(a.thumbUrl)) }
+            LaunchedEffect(a.id, poster) {
+                if (poster != null) return@LaunchedEffect
+                val found = Store.media(a.url)?.let { Files.videoFrame(a.id, it) }
+                image = found
+                if (found == null) broken?.invoke()
+                else if (a.link != null && w == 0) linkedSizes[a.link] = found.width to found.height
+            }
+            if (poster != null) RemoteImage(poster, null, Modifier.fillMaxSize(), failed = { poster = null }) {}
             image?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             Box(Modifier.size(54.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), Alignment.Center) { Icon(Ico.Play, null, tint = Color.White) }
         }
@@ -572,7 +580,7 @@ private fun VideoPlayer(a: Attachment) {
 }
 
 @Composable
-private fun EmbedCard(e: Embed) {
+private fun EmbedCard(e: Embed, m: Message) {
     val color = e.color?.takeIf { Regex("#[0-9a-fA-F]{6}").matches(it) }?.let { Color(0xFF000000 or it.drop(1).toLong(16)) } ?: C.go
     // The bar is drawn rather than laid out, since pictures can't say how tall they'll be.
     Column(
@@ -595,7 +603,8 @@ private fun EmbedCard(e: Embed) {
             Bold(f.name, size = 13, lines = 3)
             MarkdownText(f.value, 15)
         }
-        if (e.imageUrl != null) {
+        val video = e.video
+        if (video != null) AttachmentView(video, m) else if (e.imageUrl != null) {
             val shape = if ((e.imageWidth ?: 0f) > 0 && (e.imageHeight ?: 0f) > 0) e.imageWidth!! / e.imageHeight!! else null
             // Taking up the right space from the start keeps the chat from jumping.
             val space = if (shape != null) Modifier.heightIn(max = 260.dp).aspectRatio(shape.coerceIn(0.2f, 8f)) else Modifier.fillMaxWidth().height(180.dp)

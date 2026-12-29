@@ -1,6 +1,6 @@
 import Foundation
 
-/** A picture a message links to. */
+/** A picture or video a message links to. */
 struct LinkedImage: Identifiable, Hashable {
     /** The link as it was written. */
     var link: String
@@ -38,6 +38,7 @@ struct KlipyPage: Hashable {
 private let pictureTypes = [
     "png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif",
     "webp": "image/webp", "avif": "image/avif", "bmp": "image/bmp",
+    "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "webm": "video/webm",
 ]
 
 /** Takes out code and spoilers, whose links are left alone. */
@@ -47,7 +48,7 @@ func withoutHidden(_ text: String) -> String {
     }
 }
 
-/** The pictures a message links to, once each. */
+/** The pictures and videos a message links to, once each. */
 func images(in text: String) -> [LinkedImage] {
     guard text.contains("://") else { return [] }
     var out: [LinkedImage] = []
@@ -70,10 +71,11 @@ func images(in text: String) -> [LinkedImage] {
     return out
 }
 
-/** What to call a message that's only a link to a picture. */
+/** What to call a message that's only a link to a picture or video. */
 func onlyImage(_ text: String) -> String? {
     let found = images(in: text)
     guard found.count == 1, found[0].link == text.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+    if found[0].type.hasPrefix("video/") { return "Video" }
     return found[0].type == "image/gif" || Klipy.owns(found[0].link) ? "GIF" : "Picture"
 }
 

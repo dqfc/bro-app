@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 struct GifPicker: View {
@@ -180,7 +181,7 @@ struct FavoriteButton: View {
     }
 }
 
-/** What a message says, and any pictures it links to. If it's only a picture's link, the link itself is hidden. */
+/** What a message says, and any pictures and videos it links to. If it's only one of their links, the link itself is hidden. */
 struct MessageText: View {
     var text: String
     var message: Message?
@@ -188,8 +189,11 @@ struct MessageText: View {
     @State private var broken: Set<String> = []
 
     var body: some View {
-        let pictures = (message?.previews ?? []).filter(\.isPicture).compactMap(\.url)
-        let shown = (images(in: text) + pictures.map { LinkedImage(link: $0, url: $0, name: "Picture", type: "image/webp") })
+        let more = (message?.previews ?? []).filter(\.isPicture).map { found in
+            let video = found.videoUrl != nil
+            return LinkedImage(link: found.url ?? "", url: found.url ?? "", name: video ? "Video.mp4" : "Picture", type: video ? "video/mp4" : "image/webp")
+        }
+        let shown = (images(in: text) + more)
             .filter { !broken.contains($0.link) }
         let alone = shown.count == 1 && shown[0].link == text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty && !alone { MarkdownText(text: text, held: held) }
@@ -238,10 +242,30 @@ private struct LinkedPicture: View {
             }
         }
         guard let url else { return failed() }
+        if image.type.hasPrefix("video/") {
+            // iPhones can't play every kind, and then the link is better.
+            guard let shape = await videoSize(url) else {
+                if !Task.isCancelled { failed() }
+                return
+            }
+            Self.sizes[image.link] = shape
+            size = shape
+            return
+        }
         let got = await ImageLoader.shared.load(url)
         if Task.isCancelled { return }
         guard let got, got.size.width >= 1, got.size.height >= 1 else { return failed() }
         Self.sizes[image.link] = got.size
         size = got.size
     }
+}
+
+/** How big a video looks, or nothing if it can't be played here. */
+private func videoSize(_ url: URL) async -> CGSize? {
+    let asset = AVURLAsset(url: url)
+    guard let playable = try? await asset.load(.isPlayable), playable,
+          let track = try? await asset.loadTracks(withMediaType: .video).first,
+          let (size, turn) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+    let turned = CGRect(origin: .zero, size: size).applying(turn)
+    return turned.width >= 1 && turned.height >= 1 ? turned.size : nil
 }

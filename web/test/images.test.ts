@@ -40,10 +40,17 @@ describe("pictures from links", () => {
     expect(picturesFrom([{ url, imageUrl: url }, { url, title: "A page", imageUrl: url }, { imageUrl: url }])).toMatchObject([{ link: url, url }]);
   });
 
+  it("finds videos", () => {
+    expect(imagesIn("https://a.example/a.MP4?x=1 https://a.example/b.webm", BASE).map((v) => v.type)).toEqual(["video/mp4", "video/webm"]);
+    const url = "https://a.example/watch?v=1";
+    expect(picturesFrom([{ url, title: "Video", videoUrl: url }, { url, title: "A page", videoUrl: "https://a.example/v.mp4" }])).toMatchObject([{ link: url, type: "video/mp4" }]);
+  });
+
   it("names messages that are only a picture", () => {
     expect(onlyImage(" https://static.klipy.com/ii/x/y.webp ", BASE)).toBe("GIF");
     expect(onlyImage("https://klipy.com/gifs/hello-hi-662", BASE)).toBe("GIF");
     expect(onlyImage("https://a.example/cat.png", BASE)).toBe("Picture");
+    expect(onlyImage("https://a.example/cat.mp4", BASE)).toBe("Video");
     expect(onlyImage("my cat https://a.example/cat.png", BASE)).toBeNull();
   });
 });

@@ -13,6 +13,9 @@ interface Props {
   /** Where to save it from. */
   file?: string;
   style?: CSSProperties;
+  /** What to show before it plays. */
+  poster?: string;
+  onSize?: (width: number, height: number) => void;
   onError: () => void;
 }
 
@@ -20,7 +23,7 @@ interface Props {
  * A video with a progress bar that's always there to drag. The browser's own
  * controls hide it in small videos.
  */
-export function VideoPlayer({ src, name, file, style, onError }: Props) {
+export function VideoPlayer({ src, name, file, style, poster, onSize, onError }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const ref = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -96,6 +99,7 @@ export function VideoPlayer({ src, name, file, style, onError }: Props) {
       <video
         ref={ref}
         src={src}
+        poster={poster}
         preload="metadata"
         playsInline
         onClick={toggle}
@@ -104,6 +108,8 @@ export function VideoPlayer({ src, name, file, style, onError }: Props) {
         onTimeUpdate={(e) => dragging.current === null && !measuring.current && setTime(e.currentTarget.currentTime)}
         onProgress={progress}
         onLoadedMetadata={(e) => {
+          const { videoWidth, videoHeight } = e.currentTarget;
+          if (videoWidth && videoHeight) onSize?.(videoWidth, videoHeight);
           // Recordings made in a browser don't say how long they are until you reach the end.
           if (e.currentTarget.duration !== Infinity) return;
           measuring.current = true;

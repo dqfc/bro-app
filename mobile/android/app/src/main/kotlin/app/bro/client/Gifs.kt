@@ -12,7 +12,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
-/** A picture a message links to. For a KLIPY page, where the picture is has to be looked up. */
+/** A picture or video a message links to. For a KLIPY page, where the picture is has to be looked up. */
 data class LinkedImage(val link: String, val url: String, val name: String, val type: String, val klipy: KlipyPage? = null) {
     fun attachment(media: GifMedia?, size: Pair<Int, Int>?) = Attachment(
         id = link, name = name, type = type, width = media?.width ?: size?.first, height = media?.height ?: size?.second,
@@ -29,12 +29,13 @@ private val pictureLink = Regex("""https?://[^/]+/(?:.*/)?([^/]*\.(\w+))""", Reg
 private val pictureTypes = mapOf(
     "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "gif" to "image/gif",
     "webp" to "image/webp", "avif" to "image/avif", "bmp" to "image/bmp",
+    "mp4" to "video/mp4", "m4v" to "video/mp4", "mov" to "video/quicktime", "webm" to "video/webm",
 )
 
 /** Code and spoilers, whose links are left alone. */
 val hidden = Regex("""```[\s\S]*?```|`[^`\n]+`|\|\|[\s\S]+?\|\|""")
 
-/** The pictures a message links to, once each. */
+/** The pictures and videos a message links to, once each. */
 fun imagesIn(text: String): List<LinkedImage> {
     if ("://" !in text) return emptyList()
     return Markdown.links(text.replace(hidden, " ")).mapNotNull { link ->
@@ -50,9 +51,10 @@ fun imagesIn(text: String): List<LinkedImage> {
     }.take(5)
 }
 
-/** What to call a message that's only a link to a picture. */
+/** What to call a message that's only a link to a picture or video. */
 fun onlyImage(text: String): String? {
     val image = imagesIn(text).singleOrNull()?.takeIf { it.link == text.trim() } ?: return null
+    if (image.type.startsWith("video/")) return "Video"
     return if (image.type == "image/gif" || Klipy.owns(image.link)) "GIF" else "Picture"
 }
 

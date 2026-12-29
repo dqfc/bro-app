@@ -59,6 +59,10 @@ export interface Embed {
   /** The picture's size, if it's known. */
   imageWidth?: number;
   imageHeight?: number;
+  /** A video file that plays in the card, on previews of links. The picture is what to show until then. */
+  videoUrl?: string;
+  videoWidth?: number;
+  videoHeight?: number;
   /** The website it's about, on previews of links. */
   site?: string;
   footer?: string;

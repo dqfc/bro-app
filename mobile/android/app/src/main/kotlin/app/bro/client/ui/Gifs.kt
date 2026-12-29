@@ -144,13 +144,15 @@ fun FavoriteButton(gif: FavoriteGif, modifier: Modifier = Modifier) {
     }
 }
 
-/** What a message says, and any pictures it links to. If it's only a picture's link, the link itself is hidden. */
+/** What a message says, and any pictures and videos it links to. If it's only one of their links, the link itself is hidden. */
 @Composable
 fun MessageText(text: String, m: Message? = null, held: (() -> Unit)? = null) {
     val broken = remember { mutableStateListOf<String>() }
     val previews = m?.previews.orEmpty()
     val shown = remember(text, previews) {
-        imagesIn(text) + previews.filter { it.isPicture }.map { LinkedImage(it.url!!, it.url, "Picture", "image/webp") }
+        imagesIn(text) + previews.filter { it.isPicture }.map {
+            if (it.videoUrl != null) LinkedImage(it.url!!, it.url, "Video.mp4", "video/mp4") else LinkedImage(it.url!!, it.url, "Picture", "image/webp")
+        }
     }.filter { it.link !in broken }
     val alone = shown.size == 1 && shown[0].link == text.trim()
     if (text.isNotEmpty() && !alone) MarkdownText(text, held = held)

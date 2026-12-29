@@ -11,9 +11,13 @@ const TYPES: Record<string, string> = {
   webp: "image/webp",
   avif: "image/avif",
   bmp: "image/bmp",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
 };
 
-/** How big linked pictures turned out to be, for the next time they're shown. */
+/** How big linked pictures and videos turned out to be, for the next time they're shown. */
 export const sizes = new Map<string, { width: number; height: number }>();
 
 export interface LinkedImage extends Attachment {
@@ -23,7 +27,7 @@ export interface LinkedImage extends Attachment {
   klipy?: { kind: string; slug: string };
 }
 
-/** The pictures a message links to, once each. */
+/** The pictures and videos a message links to, once each. */
 export function imagesIn(text: string, base = apiBase()): LinkedImage[] {
   if (!text.includes("://")) return [];
   const found = new Map<string, LinkedImage>();
@@ -51,15 +55,16 @@ export function imagesIn(text: string, base = apiBase()): LinkedImage[] {
   return [...found.values()].slice(0, 5);
 }
 
-/** A link that turned out to be a picture, though it doesn't look like one. */
-export const isPicture = (e: Embed) => !!e.url && e.url === e.imageUrl && !e.title && !e.description && !e.fields && !e.footer;
+/** A link that turned out to be a picture or a video, though it doesn't look like one. */
+export const isPicture = (e: Embed) => !!e.url && (e.url === e.videoUrl || e.url === e.imageUrl) && (!e.title || !!e.videoUrl) && !e.description && !e.fields && !e.footer;
 
 export const picturesFrom = (previews: Embed[]) =>
-  previews.filter(isPicture).map((e) => ({ link: e.url, id: e.url, name: "Picture", type: "image/webp", size: 0, width: null, height: null, url: e.url, thumbUrl: null }) as LinkedImage);
+  previews.filter(isPicture).map((e) => ({ link: e.url, id: e.url, name: e.videoUrl ? "Video.mp4" : "Picture", type: e.videoUrl ? "video/mp4" : "image/webp", size: 0, width: null, height: null, url: e.url, thumbUrl: null }) as LinkedImage);
 
-/** What to call a message that's only a link to a picture. */
+/** What to call a message that's only a link to a picture or video. */
 export function onlyImage(text: string, base = apiBase()): string | null {
   const [image, ...rest] = imagesIn(text, base);
   if (!image || rest.length || image.link !== text.trim()) return null;
+  if (image.type.startsWith("video/")) return "Video";
   return image.type === "image/gif" || image.klipy || /^https:\/\/[\w-]+\.klipy\.com\//i.test(image.link) ? "GIF" : "Picture";
 }

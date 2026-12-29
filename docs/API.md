@@ -91,6 +91,8 @@ Each embed needs a title, description, image or fields.
 
 Bro app makes cards of its own for the links in a message, from what each page says about itself. They're in the message's `previews`, which look like embeds and can also have the website's name in `site`, and the picture's `imageWidth` and `imageHeight`. A link that leads straight to a picture gets one with only `url` and `imageUrl`.
 
+If the page has a video file, from `og:video`, `twitter:player:stream` or `twitter:video`, its address is in `videoUrl`, with `videoWidth` and `videoHeight` if the page says. Pages that only offer a player of their own, like YouTube, don't get one. Links that end like a video, such as `.mp4`, play in the apps without a preview.
+
 Previews arrive a moment after the message, in a `message_update`. Links inside code and spoilers don't get one, and neither do messages with embeds.
 
 ## Bots

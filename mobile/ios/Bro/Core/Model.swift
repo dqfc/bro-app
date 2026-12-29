@@ -67,13 +67,29 @@ struct Embed: Codable, Hashable {
     var imageUrl: String?
     var imageWidth: Double?
     var imageHeight: Double?
+    /** A video file that plays in the card, on previews of links. */
+    var videoUrl: String?
+    var videoWidth: Double?
+    var videoHeight: Double?
     /** The website it's about, on previews of links. */
     var site: String?
     var footer: String?
     var fields: [EmbedField]?
 
-    /** A link that turned out to be a picture, though it doesn't look like one. */
-    var isPicture: Bool { url != nil && url == imageUrl && title == nil && description == nil && fields == nil && footer == nil }
+    /** A link that turned out to be a picture or a video, though it doesn't look like one. */
+    var isPicture: Bool {
+        guard let url else { return false }
+        return url == videoUrl || (url == imageUrl && title == nil && description == nil && fields == nil && footer == nil)
+    }
+
+    /** The video, with the picture to show until it plays. */
+    var video: Attachment? {
+        guard let videoUrl else { return nil }
+        var (w, h) = (videoWidth ?? 0, videoHeight ?? 0)
+        if w < 1 || h < 1 { (w, h) = (imageWidth ?? 0, imageHeight ?? 0) }
+        if w < 1 || h < 1 { (w, h) = (1280, 720) }
+        return Attachment(id: videoUrl, name: "\((title ?? "Video").prefix(80)).mp4", type: "video/mp4", size: 0, width: Int(min(w, 20_000)), height: Int(min(h, 20_000)), url: videoUrl, thumbUrl: imageUrl, link: url)
+    }
 }
 
 struct Webhook: Codable, Identifiable, Hashable {

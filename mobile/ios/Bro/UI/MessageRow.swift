@@ -259,7 +259,7 @@ struct MessageRow: View {
                     if message.editedAt != nil { Text("edited").font(.bro(.caption2)).foregroundStyle(Color.soft) }
                     ForEach(invites(in: message.content), id: \.self) { InviteCard(code: $0) }
                     ForEach(message.attachments) { AttachmentView(attachment: $0, message: message) }
-                    ForEach(Array((message.embeds + (message.previews ?? []).filter { !$0.isPicture }).enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed) }
+                    ForEach(Array((message.embeds + (message.previews ?? []).filter { !$0.isPicture }).enumerated()), id: \.offset) { _, embed in EmbedCard(embed: embed, message: message) }
                     if !message.reactions.isEmpty { reactions }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -504,14 +504,21 @@ struct AttachmentView: View {
 private struct VideoThumb: View {
     var attachment: Attachment
     @State private var image: UIImage?
+    @State private var noPoster = false
     @MainActor private static var known: [String: UIImage] = [:]
+    private var poster: URL? { noPoster ? nil : Store.shared.media(attachment.thumbUrl) }
 
     var body: some View {
         ZStack {
             Color.black
-            if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: .fit) }
+            if let image {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+            } else if let poster {
+                RemoteImage(url: poster, fill: false) { failed in Color.clear.onAppear { if failed { noPoster = true } } }
+            }
         }
-        .task {
+        .task(id: noPoster) {
+            if poster != nil { return }
             if let ready = Self.known[attachment.id] {
                 image = ready
                 return
@@ -665,6 +672,7 @@ private struct MediaViewer: View {
 
 private struct EmbedCard: View {
     var embed: Embed
+    var message: Message?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -683,7 +691,9 @@ private struct EmbedCard: View {
                     MarkdownText(text: field.value, small: true)
                 }
             }
-            if let image = embed.imageUrl.flatMap({ URL(string: $0) }) {
+            if let video = embed.video {
+                AttachmentView(attachment: video, message: message)
+            } else if let image = embed.imageUrl.flatMap({ URL(string: $0) }) {
                 if let width = embed.imageWidth, let height = embed.imageHeight, width > 0, height > 0 {
                     // Taking up the right space from the start keeps the chat from jumping.
                     RemoteImage(url: image, fill: false) { _ in Color.field }

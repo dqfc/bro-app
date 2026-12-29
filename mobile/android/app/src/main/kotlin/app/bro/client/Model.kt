@@ -73,13 +73,23 @@ data class Embed(
     val imageUrl: String? = null,
     val imageWidth: Float? = null,
     val imageHeight: Float? = null,
+    /** A video file that plays in the card, on previews of links. */
+    val videoUrl: String? = null,
+    val videoWidth: Float? = null,
+    val videoHeight: Float? = null,
     /** The website it's about, on previews of links. */
     val site: String? = null,
     val footer: String? = null,
     val fields: List<EmbedField>? = null,
 ) {
-    /** A link that turned out to be a picture, though it doesn't look like one. */
-    val isPicture get() = url != null && url == imageUrl && title == null && description == null && fields == null && footer == null
+    /** A link that turned out to be a picture or a video, though it doesn't look like one. */
+    val isPicture get() = url != null && (url == videoUrl || url == imageUrl && title == null && description == null && fields == null && footer == null)
+
+    /** The video, with the picture to show until it plays. */
+    val video get() = videoUrl?.let { video ->
+        val (w, h) = listOf(videoWidth to videoHeight, imageWidth to imageHeight).firstOrNull { (w, h) -> (w ?: 0f) >= 1 && (h ?: 0f) >= 1 } ?: (1280f to 720f)
+        Attachment(video, "${(title ?: "Video").take(80)}.mp4", "video/mp4", width = w!!.toInt(), height = h!!.toInt(), url = video, thumbUrl = imageUrl, link = url)
+    }
 }
 
 @Serializable

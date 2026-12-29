@@ -312,7 +312,7 @@ function EditBox({ message, path, onDone }: { message: Message; path: string; on
 }
 
 /** Reserves the right space before media loads, so the chat doesn't jump. */
-function box(a: Attachment, maxW = 420, maxH = 340): React.CSSProperties {
+function box(a: { width: number | null; height: number | null }, maxW = 420, maxH = 340): React.CSSProperties {
   if (!a.width || !a.height) return { maxWidth: maxW, maxHeight: maxH };
   const scale = Math.min(1, maxW / a.width, maxH / a.height);
   return { width: Math.round(a.width * scale), aspectRatio: `${a.width} / ${a.height}` };
@@ -411,7 +411,13 @@ function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
     );
   }
   if (!broken && a.type.startsWith("video/")) {
-    return <VideoPlayer src={src} name={a.name} file={mediaUrl(a.url, true)} style={box(a)} onError={() => setBroken(true)} />;
+    // How big a linked one is only turns out once it has loaded.
+    const style = !link ? box(a) : size ? box({ ...a, ...size }) : { width: 340, aspectRatio: "16 / 9" };
+    const learn = (width: number, height: number) => {
+      sizes.set(a.url, { width, height });
+      setSize({ width, height });
+    };
+    return <VideoPlayer src={src} name={a.name} file={mediaUrl(a.url, true)} style={style} onSize={link ? learn : undefined} onError={() => (onBroken ? onBroken() : setBroken(true))} />;
   }
   return (
     <div className="file">
@@ -433,6 +439,10 @@ function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
 
 function EmbedCard({ embed: e }: { embed: Embed }) {
   const [broken, setBroken] = useState(false);
+  const [noVideo, setNoVideo] = useState(false);
+  const [size, setSize] = useState(e.videoWidth && e.videoHeight ? { width: e.videoWidth, height: e.videoHeight } : null);
+  const shape = size ?? (e.imageWidth && e.imageHeight ? { width: e.imageWidth, height: e.imageHeight } : { width: 1280, height: 720 });
+  const video = !!e.videoUrl && !noVideo;
   return (
     <div className="embed" style={e.color ? ({ "--bar": e.color } as React.CSSProperties) : undefined}>
       {e.site && <small>{e.site}</small>}
@@ -448,7 +458,18 @@ function EmbedCard({ embed: e }: { embed: Embed }) {
           ))}
         </dl>
       )}
-      {e.imageUrl && !broken && (
+      {video && (
+        <VideoPlayer
+          src={e.videoUrl}
+          name={e.title ?? "Video"}
+          file={e.videoUrl}
+          poster={e.imageUrl}
+          style={box(shape)}
+          onSize={(width, height) => setSize({ width, height })}
+          onError={() => setNoVideo(true)}
+        />
+      )}
+      {!video && e.imageUrl && !broken && (
         <img src={e.imageUrl} width={e.imageWidth} height={e.imageHeight} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
       )}
       {e.footer && <small>{e.footer}</small>}

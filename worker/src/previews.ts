@@ -6,8 +6,13 @@ const MAX_LINKS = 3;
 /** What's worth reading of a page. Everything a preview needs is near the top. */
 const MAX_BYTES = 768 * 1024;
 const TIMEOUT_MS = 7000;
-/** Pictures the apps show by themselves when a link ends like this. */
-const SHOWN_ALREADY = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
+/** Pictures and videos the apps show by themselves when a link ends like this. */
+const SHOWN_ALREADY = /\.(png|jpe?g|gif|webp|avif|bmp|mp4|m4v|mov|webm)$/i;
+const VIDEO_TYPE = /^video\/(mp4|webm|quicktime|x-m4v)\b/;
+/** Where a page names its video, best first. Some lead to a page with a player instead of to a file. */
+const VIDEO_NAMES = [
+  "og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream", "twitter:video", "twitter:video:src", "twitter:video:url",
+];
 
 const HEADERS = {
   "user-agent": "Mozilla/5.0 (compatible; BroAppBot/1.0; link previews)",
@@ -51,16 +56,44 @@ function line(text: string | undefined, max: number): string | undefined {
   return `${tidy.slice(0, max - 1).replace(/\s+\S{0,20}$/, "").trimEnd()}…`;
 }
 
-/** Makes a card out of what a page says about itself. */
-export function readPage(html: string, address: string): Embed | null {
-  const said = new Map<string, string>();
+/** What a page says about itself. Some things can be there more than once. */
+function readMeta(html: string): Map<string, string[]> {
+  const said = new Map<string, string[]>();
   for (const [tag] of html.matchAll(/<meta\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)) {
     const attrs: Record<string, string> = {};
     for (const [, name, a, b, c] of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) attrs[name!.toLowerCase()] ??= a ?? b ?? c ?? "";
     const name = (attrs.property ?? attrs.name ?? attrs.itemprop)?.toLowerCase();
-    if (name && attrs.content?.trim() && !said.has(name)) said.set(name, attrs.content);
+    if (name && attrs.content?.trim()) said.set(name, [...(said.get(name) ?? []), attrs.content]);
   }
-  const first = (...names: string[]) => names.map((n) => said.get(n)).find((v) => v !== undefined);
+  return said;
+}
+
+/** A width and height, if both make sense. */
+function sizeOf(width: unknown, height: unknown): [number, number] | null {
+  const [w, h] = [Number(width), Number(height)];
+  return w > 0 && h > 0 && w < 20_000 && h < 20_000 ? [Math.round(w), Math.round(h)] : null;
+}
+
+/** Links that may be a page's video, most promising first. */
+export function videosOn(said: Map<string, string[]>, address: string): string[] {
+  const found = new Set<string>();
+  for (const value of VIDEO_NAMES.flatMap((n) => said.get(n) ?? [])) {
+    try {
+      const link = webImage(new URL(decode(value).trim(), address).href.replace(/^http:/, "https:"));
+      // Playlists only play in some browsers.
+      if (link && !/\.(m3u8|mpd|swf)$/i.test(new URL(link).pathname)) found.add(link);
+    } catch {
+      // Not a link.
+    }
+  }
+  // iPhones can't play WebM.
+  const webm = (link: string) => Number(/\.webm$/i.test(new URL(link).pathname));
+  return [...found].sort((a, b) => webm(a) - webm(b)).slice(0, 4);
+}
+
+/** Makes a card out of what a page says about itself. */
+export function readPage(html: string, address: string, said = readMeta(html)): Embed | null {
+  const first = (...names: string[]) => names.map((n) => said.get(n)?.[0]).find((v) => v !== undefined);
 
   const title = line(first("og:title", "twitter:title") ?? /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1], 250);
   const description = line(first("og:description", "twitter:description", "description"), 350);
@@ -76,17 +109,14 @@ export function readPage(html: string, address: string): Embed | null {
   }
   if (!title || (!description && !image && !said.has("og:title"))) return null;
 
-  const embed: Embed = { url: address, site: line(first("og:site_name"), 80) ?? new URL(address).hostname.replace(/^www\./, ""), title };
+  const embed: Embed = { url: address, site: line(first("og:site_name"), 80) ?? siteOf(new URL(address)), title };
   if (description && description !== title) embed.description = description;
   const color = /^#([\da-f]{6}|[\da-f]{3})$/i.exec(first("theme-color")?.trim() ?? "")?.[1];
   if (color) embed.color = `#${color.length === 3 ? color.replace(/./g, "$&$&") : color}`.toLowerCase();
   if (image) {
     embed.imageUrl = image;
-    const [width, height] = [first("og:image:width"), first("og:image:height")].map(Number);
-    if (width! > 0 && height! > 0 && width! < 20_000 && height! < 20_000) {
-      embed.imageWidth = Math.round(width!);
-      embed.imageHeight = Math.round(height!);
-    }
+    const size = sizeOf(first("og:image:width"), first("og:image:height"));
+    if (size) [embed.imageWidth, embed.imageHeight] = size;
   }
   return embed;
 }
@@ -165,7 +195,26 @@ async function ask(url: URL, link: string, get: Fetch): Promise<Embed | null> {
   return null;
 }
 
-/** What to show under a link: a card about the page, the picture it leads to, or nothing. */
+/** Asks for the start of each to find the first that's really a video, and that anyone can play. */
+async function findVideo(links: string[], get: Fetch, except?: string): Promise<string | null> {
+  const plays = await Promise.all(
+    links.map(async (link) => {
+      if (!isPublic(new URL(link), except)) return false;
+      try {
+        const res = await get(link, { headers: { range: "bytes=0-1", accept: "video/*" } });
+        await res.body?.cancel();
+        return res.ok && VIDEO_TYPE.test(res.headers.get("content-type")?.toLowerCase() ?? "");
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return links.find((_, i) => plays[i]) ?? null;
+}
+
+const siteOf = (url: URL) => url.hostname.replace(/^www\./, "");
+
+/** What to show under a link: a card about the page, the picture or video it leads to, or nothing. */
 export async function preview(link: string, fetcher: Fetch = fetch, except?: string): Promise<Embed | null> {
   let url: URL;
   try {
@@ -182,10 +231,22 @@ export async function preview(link: string, fetcher: Fetch = fetch, except?: str
     const res = await get(link);
     const type = res.headers.get("content-type")?.toLowerCase() ?? "";
     if (res.ok && res.body && /^(text\/html|application\/xhtml)/.test(type)) {
-      const card = readPage(await readHead(res), res.url || link);
-      return card && { ...card, url: link };
+      const html = await readHead(res);
+      const address = res.url || link;
+      const said = readMeta(html);
+      const card = readPage(html, address, said);
+      const video = await findVideo(videosOn(said, address), get, except);
+      if (!video) return card && { ...card, url: link };
+      const value = (name: string) => said.get(name)?.[0];
+      const size = sizeOf(value("og:video:width"), value("og:video:height")) ?? sizeOf(value("twitter:player:width"), value("twitter:player:height"));
+      return { site: siteOf(new URL(address)), title: "Video", ...card, url: link, videoUrl: video, ...(size && { videoWidth: size[0], videoHeight: size[1] }) };
     }
     await res.body?.cancel();
+    if (res.ok && VIDEO_TYPE.test(type) && (link.startsWith("https://") || except === url.host)) {
+      if (SHOWN_ALREADY.test(url.pathname)) return null;
+      // Named, so that apps from before videos still have something to show.
+      return { url: link, site: siteOf(url), title: "Video", videoUrl: link };
+    }
     const isPicture = res.ok && /^image\/(png|jpeg|gif|webp|avif|bmp)\b/.test(type);
     if (!isPicture || !(link.startsWith("https://") || except === url.host) || SHOWN_ALREADY.test(url.pathname)) return null;
     return { url: link, imageUrl: link };

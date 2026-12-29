@@ -68,6 +68,34 @@ describe("link previews", () => {
     expect(await preview("https://a.example/gone", get)).toBeNull();
   });
 
+  it("finds a page's video", async () => {
+    const page = (meta: string) => () => reply(`<meta property="og:title" content="A clip"><meta property="og:image" content="/still.jpg">${meta}`, "text/html");
+    const mp4 = () => reply("x", "video/mp4", 206);
+    const { get, asked } = web({
+      "https://a.example/og": page(`<meta property="og:video" content="https://cdn.a.example/v.mp4?a=1&amp;b=2"><meta property="og:video:width" content="1920"><meta property="og:video:height" content="1080">`),
+      "https://cdn.a.example/v.mp4?a=1&b=2": mp4,
+      // Two of them, and the first is a page with a player.
+      "https://a.example/two": page(`<meta property="og:video:url" content="https://a.example/player"><meta property="og:video:url" content="/two.mp4"><meta name="twitter:player:width" content="640"><meta name="twitter:player:height" content="360">`),
+      "https://a.example/player": () => reply("<p>", "text/html"),
+      "https://a.example/two.mp4": mp4,
+      "https://a.example/twitter": () => reply(`<meta name="twitter:video" content="https://a.example/two.mp4">`, "text/html"),
+      "https://a.example/embed": page(`<meta property="og:video:url" content="https://a.example/player">`),
+      "https://a.example/inside": page(`<meta property="og:video" content="https://127.0.0.1/v.mp4"><meta property="og:video" content="javascript:alert(1)"><meta property="og:video" content="https://a.example/gone.mp4">`),
+      "https://a.example/watch?v=1": () => reply("x", "video/mp4"),
+      "https://a.example/v.mp4": mp4,
+    });
+    const card = (url: string) => ({ url, site: "a.example", title: "A clip", imageUrl: "https://a.example/still.jpg" });
+    expect(await preview("https://a.example/og", get)).toEqual({ ...card("https://a.example/og"), videoUrl: "https://cdn.a.example/v.mp4?a=1&b=2", videoWidth: 1920, videoHeight: 1080 });
+    expect(await preview("https://a.example/two", get)).toEqual({ ...card("https://a.example/two"), videoUrl: "https://a.example/two.mp4", videoWidth: 640, videoHeight: 360 });
+    expect(await preview("https://a.example/twitter", get)).toEqual({ url: "https://a.example/twitter", site: "a.example", title: "Video", videoUrl: "https://a.example/two.mp4" });
+    expect(await preview("https://a.example/embed", get)).toEqual(card("https://a.example/embed"));
+    expect(await preview("https://a.example/inside", get)).toEqual(card("https://a.example/inside"));
+    expect(asked).not.toContain("https://127.0.0.1/v.mp4");
+    // Links straight to a video. The apps already show the second.
+    expect(await preview("https://a.example/watch?v=1", get)).toMatchObject({ url: "https://a.example/watch?v=1", videoUrl: "https://a.example/watch?v=1" });
+    expect(await preview("https://a.example/v.mp4", get)).toBeNull();
+  });
+
   it("only looks at public addresses", async () => {
     const { get, asked } = web({});
     for (const link of ["http://localhost/", "http://127.0.0.1/", "http://[::1]/", "http://0x7f.1/", "https://router.local/", "https://a.example:8443/", "https://me:pw@a.example/"]) {
