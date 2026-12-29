@@ -5,7 +5,9 @@ enum Markdown {
     indirect enum Inline: Hashable {
         case text(String)
         case code(String)
-        case link(String, String)
+        case link([Inline], String)
+        /** An emoji from Discord, by its name and number. */
+        case outside(String, String)
         case spoiler([Inline])
         case bold([Inline])
         case underline([Inline])
@@ -21,11 +23,12 @@ enum Markdown {
         case quote([Inline])
         case list(ordered: Bool, start: Int, items: [[Inline]])
         case text([Inline])
+        case small([Inline])
         case jumbo(String)
     }
 
     private enum Rule: CaseIterable {
-        case escape, code, namedLink, link, spoiler, bold, underline, strike, star, under, mention, emoji
+        case escape, code, outside, namedLink, link, spoiler, bold, underline, strike, star, under, mention, emoji
     }
 
     private static func regex(_ pattern: String, _ options: NSRegularExpression.Options = []) -> NSRegularExpression {
@@ -35,8 +38,9 @@ enum Markdown {
 
     // Earlier rules win when two match at the same place.
     private static let rules: [(Rule, NSRegularExpression)] = [
-        (.escape, regex(#"\\([\\`*_~|>#\-\[\]()])"#)),
+        (.escape, regex(#"\\([!-/:-@\[-`{-~])"#)),
         (.code, regex(#"`([^`\n]+)`"#)),
+        (.outside, regex(#"<a?:(\w{2,32}):(\d{15,22})>"#)),
         (.namedLink, regex(#"\[([^\]\n]+)\]\((https?://[^\s<>()]+)\)"#)),
         (.link, regex(#"https?://[^\s<>]+"#)),
         (.spoiler, regex(#"\|\|([\s\S]+?)\|\|"#)),
@@ -77,7 +81,8 @@ enum Markdown {
         return out
     }
 
-    static func inline(_ source: String) -> [Inline] {
+    /** Inside a link, there can't be another one. */
+    static func inline(_ source: String, linked: Bool = false) -> [Inline] {
         let text = source as NSString
         var out: [Inline] = []
         var at = 0
@@ -89,6 +94,7 @@ enum Markdown {
             let rest = NSRange(location: at, length: text.length - at)
             var best: (Rule, NSTextCheckingResult)?
             for (rule, regex) in rules {
+                if linked && (rule == .namedLink || rule == .link || rule == .mention) { continue }
                 // Look-behinds need to see the text before the range.
                 guard let m = regex.firstMatch(in: source, options: [.withTransparentBounds], range: rest) else { continue }
                 if best == nil || m.range.location < best!.1.range.location { best = (rule, m) }
@@ -100,11 +106,12 @@ enum Markdown {
             switch rule {
             case .escape: plain(group(1))
             case .code: out.append(.code(group(1)))
-            case .namedLink: out.append(.link(group(1), group(2)))
+            case .outside: out.append(.outside(group(1), group(2)))
+            case .namedLink: out.append(.link(group(1) == group(2) ? [.text(group(1))] : inline(group(1), linked: true), group(2)))
             case .link:
                 let whole = group(0)
                 let url = trimUrl(whole)
-                out.append(.link(url, url))
+                out.append(.link([.text(url)], url))
                 plain(String(whole.dropFirst(url.count)))
             case .spoiler: out.append(.spoiler(inline(group(1))))
             case .bold: out.append(.bold(inline(group(1))))
@@ -146,6 +153,14 @@ enum Markdown {
                 flush()
                 blocks.append(.heading(hashes, inline(String(line.dropFirst(hashes + 1)))))
                 i += 1
+            } else if line.hasPrefix("-# "), line.count > 3 {
+                flush()
+                var small: [String] = []
+                while i < lines.count, lines[i].hasPrefix("-# "), lines[i].count > 3 {
+                    small.append(String(lines[i].dropFirst(3)))
+                    i += 1
+                }
+                blocks.append(.small(inline(small.joined(separator: "\n"))))
             } else if line == ">" || line.hasPrefix("> ") {
                 flush()
                 var quote: [String] = []
@@ -219,10 +234,11 @@ enum Markdown {
     private static let previews: [(NSRegularExpression, String)] = [
         (regex(#"```[\w+#-]*\n?|```"#), ""),
         (regex(#"\|\|[\s\S]+?\|\|"#), "[spoiler]"),
+        (regex(#"<a?:\w{2,32}:\d{15,22}>"#), ""),
         (regex(#"\[([^\]\n]+)\]\(https?:[^)]+\)"#), "$1"),
         (regex(#"(\*\*|__|~~|`)"#), ""),
         (regex(#"(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])"#), "$1$2"),
-        (regex(#"^\s*(?:[-*]|#{1,3}|>)\s+"#, [.anchorsMatchLines]), ""),
+        (regex(#"^\s*(?:-#|[-*]|#{1,3}|>)\s+"#, [.anchorsMatchLines]), ""),
         (regex(#"\s+"#), " "),
     ]
 

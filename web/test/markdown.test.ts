@@ -22,6 +22,15 @@ describe("markdown", () => {
     expect(html("snake_case_name")).not.toContain("<em>");
     expect(html("`**raw**`")).toContain("<code>**raw**</code>");
   });
+  it("understands small text, emoji from Discord and formatted links", () => {
+    expect(html("-# one\n-# two\nthree")).toMatch(/<p class="small">one\ntwo<\/p><p>three<\/p>/);
+    expect(html("[**12** likes](https://a.example/)")).toMatch(/<a href="https:\/\/a.example\/"[^>]*><strong>12<\/strong> likes<\/a>/);
+    expect(html("[see https://b.example/ @olive](https://a.example/)").match(/<a /g)).toHaveLength(1);
+    expect(html("<:lk:1486030091124342885> 5")).toContain('src="https://cdn.discordapp.com/emojis/1486030091124342885.webp?size=48"');
+    expect(html("<:x:1\" onerror=\"a>")).not.toContain("<img");
+    expect(html("U\\.S\\. \\@olive")).toContain("U.S. @olive");
+    expect(plain("-# <:lk:1486030091124342885> small")).toBe("small");
+  });
   it("never lets HTML or script links through", () => {
     expect(html("<img src=x onerror=alert(1)>")).not.toContain("<img");
     expect(html("[x](javascript:alert(1))")).not.toContain("href");

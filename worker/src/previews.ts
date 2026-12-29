@@ -1,18 +1,25 @@
 import { trimUrl, withoutHidden } from "../../shared/links";
 import type { Embed } from "../../shared/protocol";
+import { componentsOn, partsCard } from "./components";
 import { webImage } from "./embeds";
 
 const MAX_LINKS = 3;
 /** What's worth reading of a page. Everything a preview needs is near the top. */
 const MAX_BYTES = 768 * 1024;
-const TIMEOUT_MS = 7000;
+const TIMEOUT_MS = 12_000;
 /** Pictures and videos the apps show by themselves when a link ends like this. */
 const SHOWN_ALREADY = /\.(png|jpe?g|gif|webp|avif|bmp|mp4|m4v|mov|webm)$/i;
+const PICTURE_TYPE = /^image\/(png|jpeg|gif|webp|avif|bmp)\b/;
 const VIDEO_TYPE = /^video\/(mp4|webm|quicktime|x-m4v)\b/;
 /** Where a page names its video, best first. Some lead to a page with a player instead of to a file. */
 const VIDEO_NAMES = [
   "og:video:secure_url", "og:video:url", "og:video", "twitter:player:stream", "twitter:video", "twitter:video:src", "twitter:video:url",
 ];
+
+/** Makes cards for posts, profiles and everything else on X, with far more in them than X itself gives out. */
+const X_CARDS = "https://x.com.coolsite.cv";
+/** Other addresses of the same thing, which people may link to themselves. */
+const X_HOSTS = ["x.com", "twitter.com", "x.com.coolsite.cv", "pawx.eu.cc", "x.twitter.cat", "x.comdd.lol"];
 
 const HEADERS = {
   "user-agent": "Mozilla/5.0 (compatible; BroAppBot/1.0; link previews)",
@@ -155,6 +162,29 @@ async function readHead(res: Response): Promise<string> {
 
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
+/** A card for anything on X. Only the part of the link that says what to show is passed on. */
+async function askX(url: URL, link: string, get: Fetch): Promise<Embed | null> {
+  const query = new URLSearchParams(url.search);
+  for (const name of [...query.keys()]) if (/^(s|t|ref_\w+|utm_\w+|cn|cxt|mx)$/.test(name)) query.delete(name);
+  if (url.pathname === "/") return null;
+  const address = `${X_CARDS}${url.pathname}${query.size ? `?${query}` : ""}`;
+  // It only answers programs it takes for Discord's. Others are sent on to X.
+  const res = await get(address, { headers: { "user-agent": "BroAppBot/1.0 (link previews; like Discordbot)" }, signal: AbortSignal.timeout(8000) });
+  const type = res.headers.get("content-type")?.toLowerCase() ?? "";
+  if (res.ok && type.startsWith("text/html")) {
+    const found = componentsOn(await readHead(res));
+    const broken = found?.parts.some((p) => p.type === "text" && p.text.includes("Couldn't load this embed"));
+    return found && !broken ? partsCard(link, "X", found) : null;
+  }
+  await res.body?.cancel();
+  // Links to one picture or video of a post lead straight to the file.
+  const video = VIDEO_TYPE.test(type);
+  const file = webImage(res.url);
+  if (!res.ok || !file || !(video || PICTURE_TYPE.test(type))) return null;
+  const [, width, height] = (/\/(\d{2,5})x(\d{2,5})\//.exec(file) ?? []).map(Number);
+  return partsCard(link, "X", { parts: [{ type: "media", items: [{ url: file, ...(video && { video: true }), ...(width && height && { width, height }) }] }] });
+}
+
 /** YouTube and X tend to turn away programs that read their pages, but both have an address just for this. */
 async function ask(url: URL, link: string, get: Fetch): Promise<Embed | null> {
   const host = url.hostname.toLowerCase().replace(/^(www|m|music|mobile)\./, "");
@@ -182,6 +212,10 @@ async function ask(url: URL, link: string, get: Fetch): Promise<Embed | null> {
       Object.assign(embed, { imageUrl: small, imageWidth: Number(video!.thumbnail_width) || 480, imageHeight: Number(video!.thumbnail_height) || 360 });
     }
     return embed;
+  }
+  if (X_HOSTS.includes(host)) {
+    const card = await askX(url, link, get).catch((err: unknown) => void console.log("No X card:", err));
+    if (card) return card;
   }
   if ((host === "x.com" || host === "twitter.com") && /\/status\/\d+/.test(url.pathname)) {
     const post = await about("https://publish.twitter.com/oembed?omit_script=1");
@@ -226,7 +260,7 @@ export async function preview(link: string, fetcher: Fetch = fetch, except?: str
   }
   if (!isPublic(url, except)) return null;
   const signal = AbortSignal.timeout(TIMEOUT_MS);
-  const get: Fetch = (address, init) => fetcher(address, { ...init, signal, headers: { ...HEADERS, ...(init?.headers as object) } });
+  const get: Fetch = (address, init) => fetcher(address, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal, headers: { ...HEADERS, ...(init?.headers as object) } });
   try {
     const known = await ask(url, link, get).catch(() => null);
     if (known) return known;
@@ -235,6 +269,8 @@ export async function preview(link: string, fetcher: Fetch = fetch, except?: str
     if (res.ok && res.body && /^(text\/html|application\/xhtml)/.test(type)) {
       const html = await readHead(res);
       const address = res.url || link;
+      const layout = componentsOn(html);
+      if (layout) return partsCard(link, siteOf(new URL(address)), layout);
       const said = readMeta(html);
       const card = readPage(html, address, said);
       const video = await findVideo(videosOn(said, address), get, except);
@@ -249,7 +285,7 @@ export async function preview(link: string, fetcher: Fetch = fetch, except?: str
       // Named, so that apps from before videos still have something to show.
       return { url: link, site: siteOf(url), title: "Video", videoUrl: link };
     }
-    const isPicture = res.ok && /^image\/(png|jpeg|gif|webp|avif|bmp)\b/.test(type);
+    const isPicture = res.ok && PICTURE_TYPE.test(type);
     if (!isPicture || !(link.startsWith("https://") || except === url.host) || SHOWN_ALREADY.test(url.pathname)) return null;
     return { url: link, imageUrl: link };
   } catch (err) {

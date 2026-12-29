@@ -203,7 +203,8 @@ struct MessageText: View {
     }
 }
 
-private struct LinkedPicture: View {
+/** A picture or video from a link, in its own shape. */
+struct LinkedPicture: View {
     /** How big linked pictures turned out to be, for the next time they're shown. */
     @MainActor static var sizes: [String: CGSize] = [:]
 

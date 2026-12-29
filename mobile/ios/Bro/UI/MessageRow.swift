@@ -40,6 +40,7 @@ struct MarkdownText: View {
         switch block {
         case .jumbo(let emoji): Text(emoji).font(.bro(size: 40))
         case .text(let parts): rich(styled(parts), size: isOnlyEmoji(parts) ? 48 : small ? 19 : 22, style)
+        case .small(let parts): rich(styled(parts), size: 16, .footnote).foregroundStyle(Color.soft)
         case .heading(let level, let parts): rich(styled(parts), level == 1 ? .title2 : level == 2 ? .title3 : .headline, level < 3 ? .bold : .semibold)
         case .quote(let parts):
             rich(styled(parts), style)
@@ -67,6 +68,12 @@ struct MarkdownText: View {
         static let name = "bro.emoji"
     }
 
+    private func custom(_ key: String) -> CustomEmoji? {
+        let parts = key.split(separator: ":")
+        guard parts.count == 2 else { return Store.shared.emoji(key) }
+        return CustomEmoji(id: "discord-\(parts[1])", name: String(parts[0]), url: "https://cdn.discordapp.com/emojis/\(parts[1]).webp?size=96")
+    }
+
     private func isOnlyEmoji(_ parts: [Markdown.Inline]) -> Bool {
         parts.count <= 20 && parts.allSatisfy { part in
             switch part {
@@ -81,7 +88,7 @@ struct MarkdownText: View {
     private func rich(_ source: AttributedString, size: CGFloat = 22, _ style: UIFont.TextStyle, _ weight: UIFont.Weight = .regular) -> Text {
         var out = Text("")
         for run in source.runs {
-            guard let name = run[EmojiKey.self], let custom = Store.shared.emoji(name) else {
+            guard let name = run[EmojiKey.self], let custom = self.custom(name) else {
                 var piece = AttributedString(source[run.range])
                 let intent = run.inlinePresentationIntent ?? []
                 piece.inlinePresentationIntent = nil
@@ -116,7 +123,7 @@ struct MarkdownText: View {
             return out
         case .link(let label, let url):
             if let file = Store.shared.ownFile(url) {
-                var out = AttributedString(label == url ? file.name : label)
+                var out = label == [.text(url)] ? AttributedString(file.name) : styled(label)
                 out.inlinePresentationIntent = .stronglyEmphasized
                 out.foregroundColor = .accentText
                 out.backgroundColor = Color.go.opacity(0.14)
@@ -124,7 +131,7 @@ struct MarkdownText: View {
                 out.link = Store.shared.media(file.path)
                 return out
             }
-            var out = AttributedString(label)
+            var out = styled(label)
             out.link = URL(string: url)
             out.underlineStyle = .single
             return out
@@ -148,6 +155,10 @@ struct MarkdownText: View {
                 out.foregroundColor = .soft
                 out.link = URL(string: "bro://spoiler/show")
             }
+            return out
+        case .outside(let name, let id):
+            var out = AttributedString("\u{FFFC}")
+            out[EmojiKey.self] = "\(name):\(id)"
             return out
         case .emoji(let name):
             guard Store.shared.emoji(name) != nil else { return AttributedString(":\(name):") }
@@ -405,12 +416,15 @@ struct AttachmentView: View {
     var attachment: Attachment
     /** Missing while it's being sent. */
     var message: Message?
+    /** Set in galleries, where everything is the same size. */
+    var tile: CGSize?
     @State private var open = false
     @State private var shared: SharedFile?
     @State private var action = Action()
 
     /** Reserves the right space before a picture loads, so the chat doesn't jump. */
     private var size: CGSize {
+        if let tile { return tile }
         guard let w = attachment.width, let h = attachment.height, w > 0, h > 0 else { return CGSize(width: 260, height: 180) }
         let scale = min(1, 270 / CGFloat(w), 320 / CGFloat(h))
         return CGSize(width: max(60, CGFloat(w) * scale), height: max(44, CGFloat(h) * scale))
@@ -683,6 +697,22 @@ private struct EmbedCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let parts = embed.parts {
+                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in PartView(part: part, message: message) }
+            } else {
+                plain
+            }
+        }
+        .padding(12)
+        .padding(.leading, 4)
+        .frame(maxWidth: 340, alignment: .leading)
+        .background(Color.field.opacity(0.6))
+        .overlay(alignment: .leading) { Rectangle().fill(Color(css: embed.color) ?? .go).frame(width: 4) }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var plain: some View {
+        Group {
             if let site = embed.site { Text(site).font(.bro(.caption1)).foregroundStyle(Color.soft) }
             if let title = embed.title {
                 if let url = embed.url.flatMap({ URL(string: $0) }) {
@@ -715,11 +745,94 @@ private struct EmbedCard: View {
             }
             if let footer = embed.footer { Text(footer).font(.bro(.caption1)).foregroundStyle(Color.soft) }
         }
-        .padding(12)
-        .padding(.leading, 4)
-        .frame(maxWidth: 340, alignment: .leading)
-        .background(Color.field.opacity(0.6))
-        .overlay(alignment: .leading) { Rectangle().fill(Color(css: embed.color) ?? .go).frame(width: 4) }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+/** One piece of a card's layout. */
+private struct PartView: View {
+    var part: EmbedPart
+    var message: Message?
+
+    var body: some View {
+        switch part.type {
+        case "text":
+            HStack(alignment: .top, spacing: 10) {
+                MarkdownText(text: part.text ?? "", small: true).frame(maxWidth: .infinity, alignment: .leading)
+                if let thumb = part.thumbUrl {
+                    AttachmentView(
+                        attachment: EmbedMedia(url: thumb, label: part.thumbLabel).linked.attachment(nil, width: nil, height: nil),
+                        message: message, tile: CGSize(width: 60, height: 60)
+                    )
+                }
+                if let button = part.button { PartButton(button: button) }
+            }
+        case "media":
+            let items = part.items ?? []
+            if items.count == 1 {
+                PartMedia(item: items[0], message: message)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { i in
+                        HStack(spacing: 6) {
+                            PartMedia(item: items[i], message: message, tile: Self.tile)
+                            if i + 1 < items.count { PartMedia(item: items[i + 1], message: message, tile: Self.tile) }
+                        }
+                    }
+                }
+            }
+        case "buttons":
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array((part.buttons ?? []).enumerated()), id: \.offset) { _, button in PartButton(button: button) }
+            }
+        case "divider":
+            if part.line == true { Divider() }
+        default:
+            EmptyView()
+        }
+    }
+
+    /** Two of them fit next to each other on the narrowest phones. */
+    private static let tile = CGSize(width: 126, height: 96)
+}
+
+private struct PartButton: View {
+    var button: EmbedButton
+
+    var body: some View {
+        if let url = URL(string: button.url) {
+            Link(destination: url) {
+                Label(button.label, systemImage: "arrow.up.right").font(.bro(.footnote, .semibold)).lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Color.ink.opacity(0.1), in: Capsule())
+            }
+            .foregroundStyle(Color.ink)
+            .fixedSize()
+        }
+    }
+}
+
+private struct PartMedia: View {
+    var item: EmbedMedia
+    var message: Message?
+    var tile: CGSize?
+    @State private var shown = false
+    @State private var broken = false
+
+    var body: some View {
+        let linked = item.linked
+        if item.spoiler == true && !shown {
+            Button { shown = true } label: {
+                Text("Spoiler").font(.bro(.subheadline, .semibold)).foregroundStyle(Color.soft)
+                    .frame(width: tile?.width ?? 240, height: tile?.height ?? 135)
+                    .background(Color.field, in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+        } else if broken, let url = URL(string: item.url) {
+            Link(item.video == true ? "Open video" : "Open picture", destination: url).font(.bro(.subheadline))
+        } else if tile != nil || (item.width != nil && item.height != nil) {
+            AttachmentView(attachment: linked.attachment(nil, width: item.width, height: item.height), message: message, tile: tile)
+        } else {
+            LinkedPicture(image: linked, message: message) { broken = true }
+        }
     }
 }

@@ -65,6 +65,39 @@ data class CustomEmoji(val id: String, val name: String, val url: String)
 data class EmbedField(val name: String, val value: String, val inline: Boolean? = null)
 
 @Serializable
+data class EmbedButton(val label: String, val url: String)
+
+@Serializable
+data class EmbedMedia(
+    val url: String,
+    val video: Boolean = false,
+    val label: String? = null,
+    /** Hidden until someone wants to see it. */
+    val spoiler: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
+) {
+    fun attachment(size: Pair<Int, Int>? = null) = Attachment(
+        url, label ?: if (video) "Video.mp4" else "Picture.jpg", if (video) "video/mp4" else "image/jpeg",
+        width = width ?: size?.first, height = height ?: size?.second, url = url, link = url,
+    )
+}
+
+/** A piece of a card's layout. What it has depends on its type. */
+@Serializable
+data class EmbedPart(
+    /** Either text, media, buttons or divider. Newer servers may have others. */
+    val type: String,
+    val text: String = "",
+    val thumbUrl: String? = null,
+    val thumbLabel: String? = null,
+    val button: EmbedButton? = null,
+    val items: List<EmbedMedia> = emptyList(),
+    val buttons: List<EmbedButton> = emptyList(),
+    val line: Boolean = false,
+)
+
+@Serializable
 data class Embed(
     val title: String? = null,
     val description: String? = null,
@@ -79,6 +112,8 @@ data class Embed(
     val videoHeight: Float? = null,
     /** A page on our server with a YouTube or Vimeo player that starts right away. */
     val playerUrl: String? = null,
+    /** A richer layout, on some previews. It says everything the rest does, so it's shown in place of it. */
+    val parts: List<EmbedPart>? = null,
     /** The website it's about, on previews of links. */
     val site: String? = null,
     val footer: String? = null,

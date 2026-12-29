@@ -84,21 +84,32 @@ function Mention({ name }: { name: string }) {
 
 interface Rule {
   re: RegExp;
+  /** Left as it is inside a link, which can't have another in it. */
+  link?: true;
   render: (m: RegExpExecArray, key: number) => ReactNode;
 }
 
 const RULES: Rule[] = [
-  { re: /\\([\\`*_~|>#\-[\]()])/g, render: (m) => m[1] },
+  { re: /\\([!-/:-@[-`{-~])/g, render: (m) => m[1] },
   { re: /`([^`\n]+)`/g, render: (m, k) => <code key={k}>{m[1]}</code> },
   {
+    // Emoji from Discord, which come with their number.
+    re: /<(a?):(\w{2,32}):(\d{15,22})>/g,
+    render: (m, k) => (
+      <img key={k} className="custom-emoji" src={`https://cdn.discordapp.com/emojis/${m[3]}.webp?size=48${m[1] ? "&animated=true" : ""}`} alt={`:${m[2]}:`} loading="lazy" referrerPolicy="no-referrer" draggable={false} />
+    ),
+  },
+  {
+    link: true,
     re: /\[([^\]\n]+)\]\((https?:\/\/[^\s<>()]+)\)/g,
     render: (m, k) => (
       <Link key={k} href={m[2]!}>
-        {m[1]}
+        {m[1] === m[2] ? m[1] : inline(m[1]!, true)}
       </Link>
     ),
   },
   {
+    link: true,
     re: LINK,
     render: (m, k) => {
       const url = trimUrl(m[0]);
@@ -117,16 +128,17 @@ const RULES: Rule[] = [
   { re: /\*(?=\S)([^*\n]*?[^*\s])\*/g, render: (m, k) => <em key={k}>{inline(m[1]!)}</em> },
   { re: /(?<!\w)_(?=\S)([^_\n]*?[^_\s])_(?!\w)/g, render: (m, k) => <em key={k}>{inline(m[1]!)}</em> },
   { re: /:[a-z0-9_]{2,32}:/gi, render: (m, k) => <EmojiView key={k} emoji={m[0]} /> },
-  { re: /(?<![\w@])@([a-z0-9_]{2,24})\b/gi, render: (m, k) => <Mention key={k} name={m[1]!} /> },
+  { link: true, re: /(?<![\w@])@([a-z0-9_]{2,24})\b/gi, render: (m, k) => <Mention key={k} name={m[1]!} /> },
 ];
 
-export function inline(text: string): ReactNode[] {
+export function inline(text: string, linked = false): ReactNode[] {
   const out: ReactNode[] = [];
   let at = 0;
   while (at < text.length) {
     // Take whichever rule matches earliest. Ties go to the first rule listed.
     let best: { m: RegExpExecArray; rule: Rule } | null = null;
     for (const rule of RULES) {
+      if (linked && rule.link) continue;
       rule.re.lastIndex = at;
       const m = rule.re.exec(text);
       if (m && (!best || m.index < best.m.index)) best = { m, rule };
@@ -143,6 +155,7 @@ export function inline(text: string): ReactNode[] {
 export type Block =
   | { t: "code"; lang: string; text: string }
   | { t: "heading"; level: number; text: string }
+  | { t: "small"; text: string }
   | { t: "quote"; text: string }
   | { t: "list"; ordered: boolean; start: number; items: string[] }
   | { t: "text"; text: string };
@@ -163,6 +176,14 @@ export function parseBlocks(source: string): Block[] {
       if (heading) {
         flush();
         blocks.push({ t: "heading", level: heading[1]!.length, text: heading[2]! });
+        continue;
+      }
+      if (/^-# ./.test(line)) {
+        flush();
+        const small: string[] = [];
+        while (i < lines.length && /^-# ./.test(lines[i]!)) small.push(lines[i++]!.slice(3));
+        i--;
+        blocks.push({ t: "small", text: small.join("\n") });
         continue;
       }
       if (/^> ?/.test(line) && (line.startsWith("> ") || line === ">")) {
@@ -225,6 +246,12 @@ export function Markdown({ text }: { text: string }) {
                 {inline(b.text)}
               </p>
             );
+          case "small":
+            return (
+              <p key={i} className="small">
+                {inline(b.text)}
+              </p>
+            );
           case "quote":
             return <blockquote key={i}>{inline(b.text)}</blockquote>;
           case "list": {
@@ -251,9 +278,10 @@ export const plain = (text: string) =>
   text
     .replace(/```[\w+#-]*\n?|```/g, "")
     .replace(/\|\|[\s\S]+?\|\|/g, "[spoiler]")
+    .replace(/<a?:\w{2,32}:\d{15,22}>/g, "")
     .replace(/\[([^\]\n]+)\]\(https?:[^)]+\)/g, "$1")
     .replace(/(\*\*|__|~~|`)/g, "")
     .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
-    .replace(/^\s*(?:[-*]|#{1,3}|>)\s+/gm, "")
+    .replace(/^\s*(?:-#|[-*]|#{1,3}|>)\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();

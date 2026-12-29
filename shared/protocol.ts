@@ -49,6 +49,23 @@ export interface BotCommand {
   usage: string;
 }
 
+export interface EmbedMedia {
+  url: string;
+  video?: true;
+  label?: string;
+  /** Hidden until someone wants to see it. */
+  spoiler?: true;
+  width?: number;
+  height?: number;
+}
+
+export type EmbedPart =
+  /** Formatted text, which can have a small picture or a button at its side. */
+  | { type: "text"; text: string; thumbUrl?: string; thumbLabel?: string; button?: { label: string; url: string } }
+  | { type: "media"; items: EmbedMedia[] }
+  | { type: "buttons"; buttons: { label: string; url: string }[] }
+  | { type: "divider"; line: boolean };
+
 export interface Embed {
   title?: string;
   description?: string;
@@ -65,6 +82,8 @@ export interface Embed {
   videoHeight?: number;
   /** A page on this server with a YouTube or Vimeo player that starts right away, for once someone presses play. */
   playerUrl?: string;
+  /** A richer layout, on some previews of links. It says everything the rest does, so it's shown in place of it. */
+  parts?: EmbedPart[];
   /** The website it's about, on previews of links. */
   site?: string;
   footer?: string;

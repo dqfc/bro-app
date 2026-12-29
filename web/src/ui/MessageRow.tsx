@@ -1,13 +1,13 @@
-import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, Play, SmilePlus, UserMinus, UserPlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, ExternalLink, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, Play, SmilePlus, UserMinus, UserPlus } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
+import type { Attachment, Channel, Embed, EmbedMedia, EmbedPart, Message } from "../../../shared/protocol";
 import { api } from "../api";
 import { isKlipy, lookUp, toKeep, type GifMedia } from "../gifs";
 import { imagesIn, isPicture, picturesFrom, sizes, type LinkedImage } from "../images";
 import { invitesIn } from "../invites";
 import { Markdown, inline, Link, plain } from "../markdown";
 import { formatBytes, mediaUrl } from "../media";
-import { apiBase } from "../platform";
+import { apiBase, openExternal } from "../platform";
 import { canManage, openModal, selectChannel, set, useStore, type PendingMessage } from "../store";
 import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
@@ -437,6 +437,84 @@ function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
   );
 }
 
+/** A picture or video in a gallery. Alone, it keeps its own shape. */
+function GalleryItem({ item, alone }: { item: EmbedMedia; alone: boolean }) {
+  const [hidden, setHidden] = useState(!!item.spoiler);
+  const [broken, setBroken] = useState(false);
+  const [size, setSize] = useState(() => (item.width && item.height ? { width: item.width, height: item.height } : sizes.get(item.url)));
+  const style = !alone ? undefined : size ? box(size, 460) : { width: 460, aspectRatio: "16 / 9" };
+  if (hidden) {
+    return (
+      <button type="button" className="gallery-item hidden" style={style} onClick={() => setHidden(false)}>
+        Spoiler
+      </button>
+    );
+  }
+  if (broken) {
+    return (
+      <div className="gallery-item hidden" style={style}>
+        <Link href={item.url}>{item.label ?? (item.video ? "Open video" : "Open picture")}</Link>
+      </div>
+    );
+  }
+  const learn = (width: number, height: number) => {
+    sizes.set(item.url, { width, height });
+    setSize({ width, height });
+  };
+  const name = item.label ?? (item.video ? "Video" : "Picture");
+  if (item.video) return <VideoPlayer src={item.url} name={name} file={item.url} style={style} onSize={learn} onError={() => setBroken(true)} />;
+  return (
+    <button type="button" className="gallery-item" style={style} onClick={() => openModal({ kind: "image", src: item.url, name })}>
+      <img src={item.url} alt={item.label ?? ""} loading="lazy" referrerPolicy="no-referrer" onLoad={(e) => learn(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} onError={() => setBroken(true)} />
+    </button>
+  );
+}
+
+const LinkButton = ({ label, url }: { label: string; url: string }) => (
+  <button type="button" className="btn plain" onClick={() => void openExternal(url)}>
+    {label}
+    <ExternalLink aria-hidden />
+  </button>
+);
+
+function Part({ part: p }: { part: EmbedPart }) {
+  const [broken, setBroken] = useState(false);
+  switch (p.type) {
+    case "text":
+      return (
+        <div className="part">
+          {p.text && <Markdown text={p.text} />}
+          {p.thumbUrl && !broken && (
+            <button type="button" className="part-thumb" onClick={() => openModal({ kind: "image", src: p.thumbUrl!, name: p.thumbLabel ?? "Picture" })} aria-label={p.thumbLabel ?? "Open picture"}>
+              <img src={p.thumbUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
+            </button>
+          )}
+          {p.button && <LinkButton {...p.button} />}
+        </div>
+      );
+    case "media":
+      return (
+        <div className={p.items.length > 1 ? "gallery" : "gallery one"}>
+          {p.items.map((item, i) => (
+            <GalleryItem key={i} item={item} alone={p.items.length === 1} />
+          ))}
+        </div>
+      );
+    case "buttons":
+      return (
+        <div className="part-buttons">
+          {p.buttons.map((b, i) => (
+            <LinkButton key={i} {...b} />
+          ))}
+        </div>
+      );
+    case "divider":
+      return p.line ? <hr /> : <div />;
+    default:
+      return null;
+  }
+}
+
 function EmbedCard({ embed: e }: { embed: Embed }) {
   const [broken, setBroken] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -444,6 +522,15 @@ function EmbedCard({ embed: e }: { embed: Embed }) {
   const [size, setSize] = useState(e.videoWidth && e.videoHeight ? { width: e.videoWidth, height: e.videoHeight } : null);
   const shape = size ?? (e.imageWidth && e.imageHeight ? { width: e.imageWidth, height: e.imageHeight } : { width: 1280, height: 720 });
   const video = !!e.videoUrl && !noVideo;
+  if (e.parts) {
+    return (
+      <div className="embed parts" style={e.color ? ({ "--bar": e.color } as React.CSSProperties) : undefined}>
+        {e.parts.map((p, i) => (
+          <Part key={i} part={p} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="embed" style={e.color ? ({ "--bar": e.color } as React.CSSProperties) : undefined}>
       {e.site && <small>{e.site}</small>}

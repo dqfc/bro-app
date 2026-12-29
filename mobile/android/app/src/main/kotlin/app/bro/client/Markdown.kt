@@ -5,7 +5,10 @@ object Markdown {
     sealed interface Inline {
         data class Text(val text: String) : Inline
         data class Code(val text: String) : Inline
-        data class Link(val label: String, val url: String) : Inline
+        data class Link(val label: List<Inline>, val url: String) : Inline
+
+        /** An emoji from Discord, by its name and number. */
+        data class Outside(val name: String, val id: String) : Inline
         data class Mention(val name: String) : Inline
         data class Emoji(val name: String) : Inline
         data class Spoiler(val inner: List<Inline>) : Inline
@@ -21,13 +24,15 @@ object Markdown {
         data class Quote(val text: List<Inline>) : Block
         data class Items(val ordered: Boolean, val start: Int, val items: List<List<Inline>>) : Block
         data class Text(val text: List<Inline>) : Block
+        data class Small(val text: List<Inline>) : Block
         data class Jumbo(val text: String) : Block
     }
 
     private enum class Rule(pattern: String, ignoreCase: Boolean = false) {
         // Earlier rules win when two match at the same place.
-        Escape("""\\([\\`*_~|>#\-\[\]()])"""),
+        Escape("""\\([!-/:-@\[-`{-~])"""),
         Code("""`([^`\n]+)`"""),
+        Outside("""<a?:(\w{2,32}):(\d{15,22})>"""),
         NamedLink("""\[([^\]\n]+)\]\((https?://[^\s<>()]+)\)"""),
         Link("""https?://[^\s<>]+"""),
         Spoiler("""\|\|([\s\S]+?)\|\|"""),
@@ -50,7 +55,8 @@ object Markdown {
         return out
     }
 
-    fun inline(source: String): List<Inline> {
+    /** Inside a link, there can't be another one. */
+    fun inline(source: String, linked: Boolean = false): List<Inline> {
         val out = mutableListOf<Inline>()
         var at = 0
         fun plain(s: String) {
@@ -62,6 +68,7 @@ object Markdown {
             var rule: Rule? = null
             var match: MatchResult? = null
             for (r in Rule.entries) {
+                if (linked && (r == Rule.NamedLink || r == Rule.Link || r == Rule.Mention)) continue
                 val m = r.regex.find(source, at) ?: continue
                 if (match == null || m.range.first < match.range.first) {
                     rule = r
@@ -75,10 +82,11 @@ object Markdown {
             when (rule) {
                 Rule.Escape -> plain(group[1])
                 Rule.Code -> out += Inline.Code(group[1])
-                Rule.NamedLink -> out += Inline.Link(group[1], group[2])
+                Rule.Outside -> out += Inline.Outside(group[1], group[2])
+                Rule.NamedLink -> out += Inline.Link(if (group[1] == group[2]) listOf(Inline.Text(group[1])) else inline(group[1], linked = true), group[2])
                 Rule.Link -> {
                     val url = trimUrl(group[0])
-                    out += Inline.Link(url, url)
+                    out += Inline.Link(listOf(Inline.Text(url)), url)
                     plain(group[0].drop(url.length))
                 }
                 Rule.Spoiler -> out += Inline.Spoiler(inline(group[1]))
@@ -99,6 +107,7 @@ object Markdown {
     private val bullet = Regex("""^\s{0,3}[-*] (.+)""")
     private val numbered = Regex("""^\s{0,3}(\d{1,9})\. (.+)""")
 
+    private fun isSmall(line: String) = line.startsWith("-# ") && line.length > 3
     private fun isQuote(line: String) = line == ">" || line.startsWith("> ")
 
     private fun paragraphs(text: String, blocks: MutableList<Block>) {
@@ -118,6 +127,11 @@ object Markdown {
                 flush()
                 blocks += Block.Heading(title.groupValues[1].length, inline(title.groupValues[2]))
                 i++
+            } else if (isSmall(line)) {
+                flush()
+                val small = mutableListOf<String>()
+                while (i < lines.size && isSmall(lines[i])) small += lines[i++].drop(3)
+                blocks += Block.Small(inline(small.joinToString("\n")))
             } else if (isQuote(line)) {
                 flush()
                 val quote = mutableListOf<String>()
@@ -178,10 +192,11 @@ object Markdown {
     private val previews = listOf(
         Regex("""```[\w+#-]*\n?|```""") to "",
         Regex("""\|\|[\s\S]+?\|\|""") to "[spoiler]",
+        Regex("""<a?:\w{2,32}:\d{15,22}>""") to "",
         Regex("""\[([^\]\n]+)\]\(https?:[^)]+\)""") to "$1",
         Regex("""(\*\*|__|~~|`)""") to "",
         Regex("""(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])""") to "$1$2",
-        Regex("""^\s*(?:[-*]|#{1,3}|>)\s+""", RegexOption.MULTILINE) to "",
+        Regex("""^\s*(?:-#|[-*]|#{1,3}|>)\s+""", RegexOption.MULTILINE) to "",
         Regex("""\s+""") to " ",
     )
 

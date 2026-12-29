@@ -91,7 +91,14 @@ Each embed needs a title, description, image or fields.
 
 Bro app makes cards of its own for the links in a message, from what each page says about itself. They're in the message's `previews`, which look like embeds and can also have the website's name in `site`, and the picture's `imageWidth` and `imageHeight`. A link that leads straight to a picture gets one with only `url` and `imageUrl`.
 
-If the page has a video file, from `og:video`, `twitter:player:stream` or `twitter:video`, its address is in `videoUrl`, with `videoWidth` and `videoHeight` if the page says. YouTube and Vimeo only have players of their own, so their previews have `playerUrl` instead: the path of a page on this server with that player, which starts playing as soon as it's opened. Links that end like a video, such as `.mp4`, play in the apps without a preview.
+If the page has a video file, from `og:video`, `twitter:player:stream` or `twitter:video`, its address is in `videoUrl`, with `videoWidth` and `videoHeight` if the page says. YouTube and Vimeo only have players of their own, so their previews have `playerUrl` instead: the path of a page on this server with that player, which starts playing as soon as it's opened.
+
+Some previews also have `parts`, a richer layout to show in place of everything else. Links to X get one from [x.com.coolsite.cv](https://x.com.coolsite.cv), and so does any page that has a layout for Discord in a `discord:component-embed` script. Each part has a `type`:
+
+- `text`: formatted `text`, which may have a picture (`thumbUrl`, `thumbLabel`) or a `button` with a `label` and `url` next to it.
+- `media`: `items`, each with a `url` and maybe `video`, `label`, `spoiler`, `width` and `height`.
+- `buttons`: `buttons`, each with a `label` and `url`.
+- `divider`: some space, with a line if `line` is true. Links that end like a video, such as `.mp4`, play in the apps without a preview.
 
 Previews arrive a moment after the message, in a `message_update`. Links inside code and spoilers don't get one, and neither do messages with embeds.
 
@@ -483,6 +490,9 @@ BRO_TOKEN=… CHANNEL=… node call.mjs song.mp3
 | ` ``` ` on the lines before and after | A code block |
 | `> quote` | A quote |
 | `# Heading` | A heading, with one to three `#` |
+| `-# small` | Small, fainter text |
+| `<:name:1234567890123456789>` | An emoji from Discord, by its name and ID |
+| `\\*` | The mark itself, with no formatting |
 | `- item` or `1. item` | A list |
 | `[text](https://example.com)` | A link |
 | `\|\|secret\|\|` | A spoiler, hidden until someone clicks it |

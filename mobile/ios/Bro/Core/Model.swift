@@ -59,6 +59,38 @@ struct EmbedField: Codable, Hashable {
     var inline: Bool?
 }
 
+struct EmbedButton: Codable, Hashable {
+    var label: String
+    var url: String
+}
+
+struct EmbedMedia: Codable, Hashable {
+    var url: String
+    var video: Bool?
+    var label: String?
+    /** Hidden until someone wants to see it. */
+    var spoiler: Bool?
+    var width: Int?
+    var height: Int?
+
+    var linked: LinkedImage {
+        LinkedImage(link: url, url: url, name: label ?? (video == true ? "Video.mp4" : "Picture.jpg"), type: video == true ? "video/mp4" : "image/jpeg")
+    }
+}
+
+/** A piece of a card's layout. What it has depends on its type. */
+struct EmbedPart: Codable, Hashable {
+    /** Either text, media, buttons or divider. Newer servers may have others. */
+    var type: String
+    var text: String?
+    var thumbUrl: String?
+    var thumbLabel: String?
+    var button: EmbedButton?
+    var items: [EmbedMedia]?
+    var buttons: [EmbedButton]?
+    var line: Bool?
+}
+
 struct Embed: Codable, Hashable {
     var title: String?
     var description: String?
@@ -73,6 +105,8 @@ struct Embed: Codable, Hashable {
     var videoHeight: Double?
     /** A page on our server with a YouTube or Vimeo player that starts right away. */
     var playerUrl: String?
+    /** A richer layout, on some previews. It says everything the rest does, so it's shown in place of it. */
+    var parts: [EmbedPart]?
     /** The website it's about, on previews of links. */
     var site: String?
     var footer: String?

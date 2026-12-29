@@ -72,6 +72,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -87,6 +88,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -97,6 +99,9 @@ import androidx.media3.ui.PlayerView
 import app.bro.client.Attachment
 import app.bro.client.CustomEmoji
 import app.bro.client.Embed
+import app.bro.client.EmbedButton
+import app.bro.client.EmbedMedia
+import app.bro.client.EmbedPart
 import app.bro.client.Favorites
 import app.bro.client.Files
 import app.bro.client.Markdown
@@ -133,13 +138,13 @@ private class Styler(val field: Color, val soft: Color, val accent: Color, val s
                 if (file != null) {
                     // Opens with your own access, whoever sent the link.
                     val pill = TextLinkStyles(SpanStyle(accent, fontWeight = FontWeight.SemiBold, background = C.go.copy(alpha = 0.14f)))
-                    withLink(LinkAnnotation.Url(Store.media(file.first) ?: part.url, pill)) { append(if (part.label == part.url) file.second else part.label) }
+                    withLink(LinkAnnotation.Url(Store.media(file.first) ?: part.url, pill)) { if (part.label == listOf(Markdown.Inline.Text(part.url))) append(file.second) else add(part.label) }
                     return
                 }
                 val style = TextLinkStyles(SpanStyle(accent, textDecoration = TextDecoration.Underline))
                 val code = invitesIn(part.url).firstOrNull()
                 val link = if (code == null) LinkAnnotation.Url(part.url, style) else LinkAnnotation.Clickable("invite", style) { Store.sheet = Sheet.Join(code) }
-                withLink(link) { append(part.label) }
+                withLink(link) { add(part.label) }
             }
             is Markdown.Inline.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { add(part.inner) }
             is Markdown.Inline.Italic -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { add(part.inner) }
@@ -152,6 +157,11 @@ private class Styler(val field: Color, val soft: Color, val accent: Color, val s
                     val length = style(part.inner).length.coerceIn(4, 24)
                     withLink(LinkAnnotation.Clickable("spoiler", TextLinkStyles(SpanStyle(soft))) { show() }) { append("\u2588".repeat(length)) }
                 }
+            is Markdown.Inline.Outside -> {
+                val emoji = CustomEmoji("discord-${part.id}", part.name, "https://cdn.discordapp.com/emojis/${part.id}.webp?size=96")
+                used[emoji.id] = emoji
+                appendInlineContent(emoji.id, ":${emoji.name}:")
+            }
             is Markdown.Inline.Emoji -> {
                 val custom = Store.emoji(part.name)
                 if (custom == null) append(":${part.name}:") else {
@@ -191,6 +201,10 @@ fun MarkdownText(text: String, size: Int = 16, held: (() -> Unit)? = null) {
             is Markdown.Block.Text -> {
                 val onlyEmoji = block.text.size <= 20 && block.text.all { (it is Markdown.Inline.Emoji && Store.emoji(it.name) != null) || (it is Markdown.Inline.Text && it.text.isBlank()) }
                 if (onlyEmoji) Rich(block.text, base.copy(lineHeight = 48.sp), emoji = 32f) else Rich(block.text, base)
+            }
+            is Markdown.Block.Small -> {
+                val little = size * 0.82f
+                Rich(block.text, TextStyle(color = C.soft, fontSize = little.sp, lineHeight = (little * 1.45f).sp), emoji = little)
             }
             is Markdown.Block.Heading -> {
                 val big = listOf(24, 20, 17)[block.level - 1]
@@ -423,7 +437,7 @@ fun PendingRow(channelId: String, p: Pending) = Row(
 // Files
 
 @Composable
-fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null) {
+fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null, tile: DpSize? = null) {
     val haptics = LocalHapticFeedback.current
     fun hold() {
         if (m == null) return
@@ -434,7 +448,7 @@ fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null) {
     val w = a.width ?: 0
     val h = a.height ?: 0
     val scale = if (w > 0 && h > 0) minOf(1f, 270f / w, 320f / h) else 0f
-    val size = if (scale > 0) Modifier.size(maxOf(60f, w * scale).dp, maxOf(44f, h * scale).dp) else Modifier.size(260.dp, 180.dp)
+    val size = if (tile != null) Modifier.size(tile) else if (scale > 0) Modifier.size(maxOf(60f, w * scale).dp, maxOf(44f, h * scale).dp) else Modifier.size(260.dp, 180.dp)
     val frame = size.clip(RoundedCornerShape(10.dp)).background(C.field).combinedClickable(onClickLabel = "Open", onLongClickLabel = "File options", onLongClick = ::hold) { Store.viewer = a }
     when {
         a.isImage -> Box {
@@ -601,6 +615,10 @@ private fun EmbedCard(e: Embed, m: Message) {
             .padding(start = 16.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
         Arrangement.spacedBy(6.dp),
     ) {
+        if (e.parts != null) {
+            for (part in e.parts) PartView(part, m)
+            return@Column
+        }
         if (e.site != null) Soft(e.site, size = 12)
         if (e.title != null) {
             Text(
@@ -623,5 +641,46 @@ private fun EmbedCard(e: Embed, m: Message) {
             RemoteImage(e.imageUrl, null, space.clip(RoundedCornerShape(8.dp)), fill = false) {}
         }
         if (e.footer != null) Soft(e.footer, size = 12)
+    }
+}
+
+/** One piece of a card's layout. */
+@Composable
+private fun PartView(part: EmbedPart, m: Message) {
+    when (part.type) {
+        "text" -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { if (part.text.isNotEmpty()) MarkdownText(part.text, 15) }
+            if (part.thumbUrl != null) AttachmentView(EmbedMedia(part.thumbUrl, label = part.thumbLabel).attachment(), m, tile = DpSize(60.dp, 60.dp))
+            if (part.button != null) PartButton(part.button)
+        }
+        "media" ->
+            if (part.items.size == 1) PartMedia(part.items[0], m, null)
+            // Two of them fit next to each other on the narrowest phones.
+            else for (pair in part.items.chunked(2)) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (item in pair) PartMedia(item, m, DpSize(126.dp, 96.dp))
+            }
+        "buttons" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (b in part.buttons) PartButton(b) }
+        "divider" -> if (part.line) Box(Modifier.fillMaxWidth().height(1.dp).background(C.line))
+    }
+}
+
+@Composable
+private fun PartButton(button: EmbedButton) = Text(
+    button.label,
+    Modifier.clip(CircleShape).background(C.line).clickable(role = Role.Button) { openPage(button.url.toUri()) }.padding(14.dp, 8.dp),
+    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+)
+
+@Composable
+private fun PartMedia(item: EmbedMedia, m: Message, tile: DpSize?) {
+    var shown by remember(item) { mutableStateOf(!item.spoiler) }
+    var broken by remember(item) { mutableStateOf(false) }
+    when {
+        !shown -> Box(
+            Modifier.size(tile ?: DpSize(240.dp, 135.dp)).clip(RoundedCornerShape(10.dp)).background(C.field).clickable(onClickLabel = "Show") { shown = true },
+            Alignment.Center,
+        ) { Soft("Spoiler", size = 14) }
+        broken -> LinkButton(if (item.video) "Open video" else "Open picture") { openPage(item.url.toUri()) }
+        else -> AttachmentView(item.attachment(linkedSizes[item.url]), m, { broken = true }, tile)
     }
 }
