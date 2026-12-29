@@ -1,4 +1,4 @@
-import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, SmilePlus, UserMinus, UserPlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, Play, SmilePlus, UserMinus, UserPlus } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, Message } from "../../../shared/protocol";
 import { api } from "../api";
@@ -439,6 +439,7 @@ function AttachmentView({ a, link, gif: media, onBroken }: AttachmentProps) {
 
 function EmbedCard({ embed: e }: { embed: Embed }) {
   const [broken, setBroken] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [noVideo, setNoVideo] = useState(false);
   const [size, setSize] = useState(e.videoWidth && e.videoHeight ? { width: e.videoWidth, height: e.videoHeight } : null);
   const shape = size ?? (e.imageWidth && e.imageHeight ? { width: e.imageWidth, height: e.imageHeight } : { width: 1280, height: 720 });
@@ -469,7 +470,25 @@ function EmbedCard({ embed: e }: { embed: Embed }) {
           onError={() => setNoVideo(true)}
         />
       )}
-      {!video && e.imageUrl && !broken && (
+      {e.playerUrl &&
+        (playing ? (
+          <iframe
+            className="player"
+            src={apiBase() + e.playerUrl}
+            title={e.title ?? "Video"}
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+            style={box(shape)}
+          />
+        ) : (
+          <button type="button" className="player" style={box(shape)} onClick={() => setPlaying(true)} aria-label={`Play ${e.title ?? "video"}`}>
+            {e.imageUrl && !broken && <img src={e.imageUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />}
+            <span className="video-start">
+              <Play fill="currentColor" />
+            </span>
+          </button>
+        ))}
+      {!video && !e.playerUrl && e.imageUrl && !broken && (
         <img src={e.imageUrl} width={e.imageWidth} height={e.imageHeight} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
       )}
       {e.footer && <small>{e.footer}</small>}

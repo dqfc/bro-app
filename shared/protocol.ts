@@ -63,6 +63,8 @@ export interface Embed {
   videoUrl?: string;
   videoWidth?: number;
   videoHeight?: number;
+  /** A page on this server with a YouTube or Vimeo player that starts right away, for once someone presses play. */
+  playerUrl?: string;
   /** The website it's about, on previews of links. */
   site?: string;
   footer?: string;

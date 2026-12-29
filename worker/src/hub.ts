@@ -34,6 +34,7 @@ import {
 } from "../../shared/protocol";
 import { withEmoji } from "./emoji";
 import { parseCommands, parseEmbeds, webImage, webLink } from "./embeds";
+import { withPlayer } from "./players";
 import { linksIn, preview } from "./previews";
 import type { Env } from "./env";
 import { MIGRATIONS } from "./schema";
@@ -1477,7 +1478,7 @@ export class Hub extends DurableObject<Env> {
         mentions: this.all<{ user_id: string }>("SELECT user_id FROM mentions WHERE message_id = ?", m.id).map((r) => r.user_id),
         mentionsEveryone: !!m.mentions_everyone,
         embeds: m.embeds ? (JSON.parse(m.embeds) as Embed[]) : [],
-        previews: m.previews ? (JSON.parse(m.previews) as Embed[]) : [],
+        previews: m.previews ? (JSON.parse(m.previews) as Embed[]).map(withPlayer) : [],
         webhook: m.webhook_name === null ? null : { name: m.webhook_name, avatarUrl: m.webhook_avatar },
         system: m.system,
         forwarded: m.forward_name === null ? null : { authorId: m.forward_author, name: m.forward_name },

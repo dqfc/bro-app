@@ -158,14 +158,16 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 /** YouTube and X tend to turn away programs that read their pages, but both have an address just for this. */
 async function ask(url: URL, link: string, get: Fetch): Promise<Embed | null> {
   const host = url.hostname.toLowerCase().replace(/^(www|m|music|mobile)\./, "");
-  const about = async (address: string) => {
-    const res = await get(`${address}&url=${encodeURIComponent(link)}`, { headers: { accept: "application/json" } });
+  const about = async (address: string, page = link) => {
+    const res = await get(`${address}&url=${encodeURIComponent(page)}`, { headers: { accept: "application/json" } });
     return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
   };
   const say = (value: unknown, max: number) => (typeof value === "string" ? line(value, max) : undefined);
 
   if (host === "youtu.be" || host === "youtube.com") {
-    const video = await about("https://www.youtube.com/oembed?format=json");
+    // It doesn't know the addresses of its own players.
+    const player = /^\/embed\/([\w-]{11})/.exec(url.pathname)?.[1];
+    const video = await about("https://www.youtube.com/oembed?format=json", player && `https://www.youtube.com/watch?v=${player}`);
     const title = say(video?.title, 250);
     if (!title) return null;
     const embed: Embed = { url: link, site: "YouTube", title, color: "#ff0000" };

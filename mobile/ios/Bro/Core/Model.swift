@@ -71,6 +71,8 @@ struct Embed: Codable, Hashable {
     var videoUrl: String?
     var videoWidth: Double?
     var videoHeight: Double?
+    /** A page on our server with a YouTube or Vimeo player that starts right away. */
+    var playerUrl: String?
     /** The website it's about, on previews of links. */
     var site: String?
     var footer: String?
@@ -84,11 +86,11 @@ struct Embed: Codable, Hashable {
 
     /** The video, with the picture to show until it plays. */
     var video: Attachment? {
-        guard let videoUrl else { return nil }
+        guard let videoUrl = playerUrl.map({ Session.server + $0 }) ?? videoUrl else { return nil }
         var (w, h) = (videoWidth ?? 0, videoHeight ?? 0)
         if w < 1 || h < 1 { (w, h) = (imageWidth ?? 0, imageHeight ?? 0) }
         if w < 1 || h < 1 { (w, h) = (1280, 720) }
-        return Attachment(id: videoUrl, name: "\((title ?? "Video").prefix(80)).mp4", type: "video/mp4", size: 0, width: Int(min(w, 20_000)), height: Int(min(h, 20_000)), url: videoUrl, thumbUrl: imageUrl, link: url)
+        return Attachment(id: videoUrl, name: playerUrl != nil ? title ?? "Video" : "\((title ?? "Video").prefix(80)).mp4", type: playerUrl != nil ? "video/player" : "video/mp4", size: 0, width: Int(min(w, 20_000)), height: Int(min(h, 20_000)), url: videoUrl, thumbUrl: imageUrl, link: url)
     }
 }
 
@@ -165,6 +167,8 @@ struct Attachment: Codable, Identifiable, Hashable {
 
     var isImage: Bool { type.hasPrefix("image/") && !type.hasPrefix("image/svg") }
     var isVideo: Bool { type.hasPrefix("video/") }
+    /** A video that only plays in a player of its website. */
+    var isPlayer: Bool { type == "video/player" }
     var isAudio: Bool { type.hasPrefix("audio/") }
 }
 

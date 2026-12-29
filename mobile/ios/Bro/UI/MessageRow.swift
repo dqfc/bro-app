@@ -514,11 +514,11 @@ private struct VideoThumb: View {
             if let image {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
             } else if let poster {
-                RemoteImage(url: poster, fill: false) { failed in Color.clear.onAppear { if failed { noPoster = true } } }
+                RemoteImage(url: poster) { failed in Color.clear.onAppear { if failed { noPoster = true } } }
             }
         }
         .task(id: noPoster) {
-            if poster != nil { return }
+            if poster != nil || attachment.isPlayer { return }
             if let ready = Self.known[attachment.id] {
                 image = ready
                 return
@@ -604,7 +604,9 @@ private struct MediaViewer: View {
     var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
-            if attachment.isVideo {
+            if attachment.isPlayer {
+                if let url = URL(string: attachment.url) { WebPlayer(url: url).padding(.top, 52) }
+            } else if attachment.isVideo {
                 if let player { VideoPlayer(player: player).ignoresSafeArea(edges: .bottom).padding(.top, 52) }
             } else {
                 GifPicture(video: attachment.videoUrl, url: Store.shared.media(attachment.url), fill: false) { failed in
@@ -619,15 +621,19 @@ private struct MediaViewer: View {
             HStack {
                 Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 48, height: 48) }.accessibilityLabel("Close")
                 Text(attachment.name).font(.bro(.subheadline)).lineLimit(1).frame(maxWidth: .infinity)
-                Button {
-                    action.run {
-                        guard let url = Store.shared.media(attachment.url, download: true) else { return }
-                        shared = SharedFile(url: try await Files.download(url, name: attachment.name))
+                if attachment.isPlayer, let page = attachment.link.flatMap({ URL(string: $0) }) {
+                    Link(destination: page) { Image(systemName: "safari").frame(width: 48, height: 48) }.accessibilityLabel("Open in browser")
+                } else {
+                    Button {
+                        action.run {
+                            guard let url = Store.shared.media(attachment.url, download: true) else { return }
+                            shared = SharedFile(url: try await Files.download(url, name: attachment.name))
+                        }
+                    } label: {
+                        if action.busy { ProgressView().tint(.white).frame(width: 48, height: 48) } else { Image(systemName: "square.and.arrow.up").frame(width: 48, height: 48) }
                     }
-                } label: {
-                    if action.busy { ProgressView().tint(.white).frame(width: 48, height: 48) } else { Image(systemName: "square.and.arrow.up").frame(width: 48, height: 48) }
+                    .accessibilityLabel("Save or share")
                 }
-                .accessibilityLabel("Save or share")
             }
             .foregroundStyle(.white)
             .background(.black.opacity(0.4))
@@ -636,6 +642,7 @@ private struct MediaViewer: View {
         .onAppear {
             guard attachment.isVideo, let url = Store.shared.media(attachment.url) else { return }
             Sounds.shared.useAppSession()
+            if attachment.isPlayer { return }
             let made = AVPlayer(url: url)
             player = made
             made.play()

@@ -593,7 +593,7 @@ private fun FileOptions(a: Attachment, m: Message) = Column {
             Favorites.set(gif, !on)
         }
     }
-    Line(Ico.Download, "Download") {
+    if (!a.isPlayer) Line(Ico.Download, "Download") {
         Store.sheet = null
         Files.download(a)
     }

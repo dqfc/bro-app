@@ -77,6 +77,8 @@ data class Embed(
     val videoUrl: String? = null,
     val videoWidth: Float? = null,
     val videoHeight: Float? = null,
+    /** A page on our server with a YouTube or Vimeo player that starts right away. */
+    val playerUrl: String? = null,
     /** The website it's about, on previews of links. */
     val site: String? = null,
     val footer: String? = null,
@@ -86,9 +88,10 @@ data class Embed(
     val isPicture get() = url != null && (url == videoUrl || url == imageUrl && title == null && description == null && fields == null && footer == null)
 
     /** The video, with the picture to show until it plays. */
-    val video get() = videoUrl?.let { video ->
+    val video get() = (playerUrl?.let { Session.server + it } ?: videoUrl)?.let { video ->
         val (w, h) = listOf(videoWidth to videoHeight, imageWidth to imageHeight).firstOrNull { (w, h) -> (w ?: 0f) >= 1 && (h ?: 0f) >= 1 } ?: (1280f to 720f)
-        Attachment(video, "${(title ?: "Video").take(80)}.mp4", "video/mp4", width = w!!.toInt(), height = h!!.toInt(), url = video, thumbUrl = imageUrl, link = url)
+        val name = title ?: "Video"
+        Attachment(video, if (playerUrl != null) name else "${name.take(80)}.mp4", if (playerUrl != null) "video/player" else "video/mp4", width = w!!.toInt(), height = h!!.toInt(), url = video, thumbUrl = imageUrl, link = url)
     }
 }
 
@@ -155,6 +158,9 @@ data class Attachment(
 ) {
     val isImage get() = type.startsWith("image/") && !type.startsWith("image/svg")
     val isVideo get() = type.startsWith("video/")
+
+    /** A video that only plays in a player of its website. */
+    val isPlayer get() = type == "video/player"
     val isAudio get() = type.startsWith("audio/")
 }
 

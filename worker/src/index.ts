@@ -1,6 +1,7 @@
 import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
+import { playerPage } from "./players";
 import { e2Link, e2Put, hasE2, imageHostPut } from "./storage";
 
 export { Hub } from "./hub";
@@ -48,6 +49,7 @@ async function route(request: Request, url: URL, env: Env): Promise<Response> {
   if (url.pathname === "/api/upload" && request.method === "POST") return upload(request, url, env, hub);
   const file = /^\/api\/files\/([\w-]+)(?:\/|$)/.exec(url.pathname);
   if (file && (request.method === "GET" || request.method === "HEAD")) return download(request, url, env, hub, file[1]!);
+  if (url.pathname.startsWith("/api/player/") && request.method === "GET") return playerPage(url);
   return hub.fetch(request);
 }
 

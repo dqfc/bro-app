@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -448,7 +450,7 @@ fun AttachmentView(a: Attachment, m: Message?, broken: (() -> Unit)? = null) {
             var image by remember { mutableStateOf<Bitmap?>(null) }
             var poster by remember { mutableStateOf(Store.media(a.thumbUrl)) }
             LaunchedEffect(a.id, poster) {
-                if (poster != null) return@LaunchedEffect
+                if (poster != null || a.isPlayer) return@LaunchedEffect
                 val found = Store.media(a.url)?.let { Files.videoFrame(a.id, it) }
                 image = found
                 if (found == null) broken?.invoke()
@@ -528,9 +530,17 @@ private fun AudioPlayer(url: String) {
 /** A picture or video on its own, full screen. */
 @Composable
 fun Viewer(a: Attachment) {
-    BackHandler { Store.viewer = null }
+    var full by remember { mutableStateOf<FullPlayer?>(null) }
+    BackHandler {
+        val player = full
+        if (player == null) Store.viewer = null else {
+            player.leave()
+            full = null
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).quietClick {}) {
-        if (a.isVideo) VideoPlayer(a) else {
+        if (a.isPlayer) WebPlayer(a.url, Modifier.fillMaxSize().padding(top = 46.dp)) { full = it }
+        else if (a.isVideo) VideoPlayer(a) else {
             var scale by remember { mutableFloatStateOf(1f) }
             var offset by remember { mutableStateOf(Offset.Zero) }
             GifPicture(
@@ -560,8 +570,10 @@ fun Viewer(a: Attachment) {
         Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.45f)), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Ico.Close, "Close", tint = Color.White) { Store.viewer = null }
             Text(a.name, Modifier.weight(1f), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            IconButton(Ico.Download, "Download", tint = Color.White) { Files.download(a) }
+            if (a.isPlayer) IconButton(Ico.Link, "Open in browser", tint = Color.White) { openPage((a.link ?: a.url).toUri()) }
+            else IconButton(Ico.Download, "Download", tint = Color.White) { Files.download(a) }
         }
+        full?.let { player -> key(player) { AndroidView({ player.view }, Modifier.fillMaxSize().background(Color.Black)) } }
     }
 }
 
