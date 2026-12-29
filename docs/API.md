@@ -492,7 +492,7 @@ BRO_TOKEN=… CHANNEL=… node call.mjs song.mp3
 | `# Heading` | A heading, with one to three `#` |
 | `-# small` | Small, fainter text |
 | `<:name:1234567890123456789>` | An emoji from Discord, by its name and ID |
-| `\\*` | The mark itself, with no formatting |
+| `\*` | The mark itself, with no formatting |
 | `- item` or `1. item` | A list |
 | `[text](https://example.com)` | A link |
 | `\|\|secret\|\|` | A spoiler, hidden until someone clicks it |
