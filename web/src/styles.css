@@ -431,7 +431,8 @@ a.mention:hover { text-decoration: underline; }
 .file-text strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .file-text small { color: var(--soft); }
 .file audio { width: 100%; height: 36px; }
-.embed { width: fit-content; max-width: min(520px, 100%); margin-top: 6px; padding: 10px 14px; border-radius: 9px; background: var(--field); border-left: 4px solid var(--bar, var(--soft)); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.embed { width: fit-content; max-width: min(520px, 100%); margin-top: 6px; padding: 10px 14px; border-radius: 9px; background: var(--field); border-left: 4px solid var(--bar, var(--soft)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; overflow-wrap: anywhere; }
+.embed .video-player { max-width: 100%; }
 .embed dl { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .embed dl > div { flex: 1 0 100%; }
 .embed dl > .inline { flex: 1 0 28%; }
