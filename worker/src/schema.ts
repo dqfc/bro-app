@@ -131,4 +131,45 @@ export const MIGRATIONS: string[][] = [
   ],
   // Cards about the links in a message, apart from any a bot put there itself.
   [`ALTER TABLE messages ADD COLUMN previews TEXT`],
+  [
+    // An application and its bot share an id, so bots from before there were applications keep everything they had.
+    `CREATE TABLE apps (
+      id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      icon_url TEXT, icon_file TEXT, tags TEXT NOT NULL DEFAULT '[]', terms_url TEXT, privacy_url TEXT,
+      secret_hash TEXT, public_client INTEGER NOT NULL DEFAULT 0, redirects TEXT NOT NULL DEFAULT '[]',
+      code_grant INTEGER NOT NULL DEFAULT 0,
+      intent_presence INTEGER NOT NULL DEFAULT 0, intent_members INTEGER NOT NULL DEFAULT 0, intent_content INTEGER NOT NULL DEFAULT 0,
+      install_scopes TEXT NOT NULL DEFAULT '["bot"]', install_role TEXT NOT NULL DEFAULT 'member',
+      public_key TEXT, private_key TEXT, interactions_url TEXT, events_url TEXT, events TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL)`,
+    `CREATE INDEX apps_owner ON apps(owner_id)`,
+    `CREATE TABLE app_team (app_id TEXT NOT NULL, user_id TEXT NOT NULL, PRIMARY KEY (app_id, user_id)) WITHOUT ROWID`,
+    `CREATE INDEX app_team_user ON app_team(user_id)`,
+    `ALTER TABLE users ADD COLUMN bot_public INTEGER NOT NULL DEFAULT 0`,
+    // Bots that are already running see what they always have.
+    `INSERT INTO apps (id, owner_id, name, intent_presence, intent_members, intent_content, created_at)
+      SELECT id, bot_owner, display_name, 1, 1, 1, created_at FROM users WHERE is_bot = 1 AND disabled = 0 AND bot_owner IS NOT NULL`,
+    `CREATE TABLE oauth_grants (
+      app_id TEXT NOT NULL, user_id TEXT NOT NULL, scopes TEXT NOT NULL, created_at INTEGER NOT NULL,
+      PRIMARY KEY (app_id, user_id)) WITHOUT ROWID`,
+    `CREATE INDEX oauth_grants_user ON oauth_grants(user_id)`,
+    `CREATE TABLE oauth_codes (
+      code_hash TEXT PRIMARY KEY, app_id TEXT NOT NULL, user_id TEXT NOT NULL, scopes TEXT NOT NULL, redirect_uri TEXT NOT NULL,
+      challenge TEXT, server_id TEXT, channel_id TEXT, role TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+    `CREATE TABLE oauth_tokens (
+      access_hash TEXT PRIMARY KEY, refresh_hash TEXT UNIQUE, app_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      scopes TEXT NOT NULL, expires_at INTEGER NOT NULL, refresh_expires_at INTEGER NOT NULL)`,
+    `CREATE INDEX oauth_tokens_app ON oauth_tokens(app_id, user_id)`,
+    `CREATE INDEX oauth_tokens_user ON oauth_tokens(user_id)`,
+    `CREATE TABLE interactions (
+      id TEXT PRIMARY KEY, token TEXT NOT NULL, app_id TEXT NOT NULL, user_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+      type TEXT NOT NULL, label TEXT NOT NULL, source_id INTEGER, state TEXT NOT NULL DEFAULT 'waiting', only_user INTEGER NOT NULL DEFAULT 0,
+      reply_id INTEGER, modal TEXT, created_at INTEGER NOT NULL)`,
+    `CREATE INDEX interactions_created ON interactions(created_at)`,
+    `ALTER TABLE messages ADD COLUMN components TEXT`,
+    `ALTER TABLE messages ADD COLUMN used_by TEXT`,
+    // Set on answers only one person can see.
+    `ALTER TABLE messages ADD COLUMN only_for TEXT`,
+    `ALTER TABLE messages ADD COLUMN interaction_id TEXT`,
+  ],
 ];

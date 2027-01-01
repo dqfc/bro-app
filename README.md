@@ -9,7 +9,7 @@ Chat, voice and video calls, and screen sharing for a small group. It runs on yo
 - Replies (swipe a message left on a phone), reactions, pins, forwarding, mentions, search, formatting and unread counts
 - Profiles with banners, pronouns and statuses, friends with private nicknames and notes, and custom emoji that work everywhere
 - Files up to 50 MB (the phone apps shrink larger videos to fit), pictures shown from their links, and a GIF picker with favorites
-- Bots that can chat and join calls, slash commands and webhooks, described in the [API docs](docs/API.md)
+- A Developer Panel at `/developers/` for bots, slash commands, buttons and forms, and logging in to other websites with Bro app (OAuth2), described in the [API docs](docs/API.md)
 
 ## Set it up
 
@@ -49,7 +49,7 @@ If you use your own domain, set the repository **variable** `BRO_URL` to its add
 | Folder | What's in it |
 |---|---|
 | `worker` | The backend: one Cloudflare Worker, and one Durable Object holding the database and live connections |
-| `web` | The app, landing page and docs page |
+| `web` | The app, landing page, docs page and Developer Panel |
 | `desktop` | The Tauri app |
 | `mobile/ios` | The iPhone and iPad app, in Swift. `project.yml` becomes an Xcode project with XcodeGen. |
 | `mobile/android` | The Android app, in Kotlin |

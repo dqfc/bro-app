@@ -1,11 +1,11 @@
-import { MAX_EMBEDS, type BotCommand, type Embed } from "../../shared/protocol";
+import { MAX_EMBEDS, type Embed } from "../../shared/protocol";
 import { HttpError } from "./util";
 
 type Loose = Record<string, unknown>;
 
 const isObject = (v: unknown): v is Loose => !!v && typeof v === "object" && !Array.isArray(v);
 
-function text(value: unknown, max: number): string | undefined {
+export function text(value: unknown, max: number): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
 }
 
@@ -59,21 +59,5 @@ export function parseEmbeds(value: unknown): Embed[] {
       throw new HttpError(400, "An embed needs a title, description, image or fields");
     }
     return embed;
-  });
-}
-
-export function parseCommands(value: unknown): BotCommand[] {
-  if (!Array.isArray(value)) throw new HttpError(400, "commands must be a list");
-  if (value.length > 50) throw new HttpError(400, "Up to 50 commands per bot");
-  const seen = new Set<string>();
-  return value.map((raw: unknown) => {
-    const name = isObject(raw) && typeof raw.name === "string" ? raw.name.toLowerCase() : "";
-    if (!/^[a-z0-9_-]{1,32}$/.test(name)) {
-      throw new HttpError(400, "Command names are 1 to 32 letters, numbers, dashes or underscores");
-    }
-    if (seen.has(name)) throw new HttpError(400, `/${name} is listed twice`);
-    seen.add(name);
-    const c = raw as Loose;
-    return { name, description: text(c.description, 100) ?? "", usage: text(c.usage, 100) ?? "" };
   });
 }

@@ -8,6 +8,7 @@ import { logout } from "../socket";
 import { canManage, openModal, set, setPrefs, toast, useStore, type Prefs } from "../store";
 import { checkForUpdates, useUpdates } from "../updates";
 import { voice } from "../voice";
+import { AppSettings } from "./Apps";
 import { keyName } from "./Call";
 import { ImagePicker } from "./ImagePicker";
 import { attempt, Avatar, Button, copy, ErrorText, Field, Toggle, useAction } from "./kit";
@@ -26,7 +27,7 @@ export function Settings({ tab, onClose }: { tab?: string; onClose: () => void }
         Account: <Account />,
         "Voice and video": <VoiceSettings />,
         "Look and sound": <Look />,
-        Bots: <Bots />,
+        Apps: <AppSettings />,
         ...(updates ? { Updates: <Updates close={onClose} /> } : {}),
         ...(owner ? { People: <People />, Storage: <Storage /> } : {}),
       }}
@@ -341,115 +342,6 @@ function Look() {
       </Button>
       {asked && <p role="status">{asked}</p>}
       <SoundCredits />
-    </>
-  );
-}
-
-function Bots() {
-  const users = useStore((s) => s.users);
-  const servers = useStore((s) => s.servers);
-  const me = useStore((s) => s.me)!;
-  const bots = Object.values(users).filter((u) => u.botOwnerId === me.id && !u.disabled);
-  const { busy, error, run } = useAction();
-  const [token, setToken] = useState<{ name: string; value: string } | null>(null);
-  const mine = servers.filter((s) => canManage(s.id));
-  return (
-    <>
-      <p className="muted">
-        A bot is an account your own program controls. It can read and send messages, react, and offer slash commands.{" "}
-        <a href={`${apiBase()}/docs/#bots`} target="_blank" rel="noopener noreferrer">
-          Read the API docs
-        </a>
-      </p>
-      {token && (
-        <Field label={`Token for ${token.name}`} hint="Copy it now, because it won't be shown again. Anyone who has it controls the bot.">
-          <span className="input-row">
-            <input className="input mono" readOnly value={token.value} onFocus={(e) => e.target.select()} />
-            <Button look="primary" onClick={() => copy(token.value, "Token copied")}>
-              Copy
-            </Button>
-          </span>
-        </Field>
-      )}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const form = e.currentTarget;
-          const d = Object.fromEntries(new FormData(form));
-          void run(async () => {
-            const made = await api<{ bot: User; token: string }>("POST", "bots", d);
-            setToken({ name: made.bot.displayName, value: made.token });
-            form.reset();
-          });
-        }}
-      >
-        <div className="two">
-          <Field label="Bot username">
-            <input className="input" name="username" required maxLength={24} autoCapitalize="none" spellCheck={false} placeholder="dicebot" />
-          </Field>
-          <Field label="Display name">
-            <input className="input" name="displayName" maxLength={32} placeholder="Dice" />
-          </Field>
-        </div>
-        <ErrorText>{error}</ErrorText>
-        <Button type="submit" look="primary" busy={busy}>
-          Create bot
-        </Button>
-      </form>
-      <ul className="rows tall">
-        {bots.map((b) => {
-          const missing = mine.filter((s) => !s.members.some((m) => m.userId === b.id));
-          return (
-            <li key={b.id}>
-              <ImagePicker current={<Avatar user={b} size={40} presence />} path={`bots/${b.id}`} field="avatarFileId" hasImage={!!b.avatarUrl} />
-              <span className="grow-1">
-                {b.displayName}
-                <small>@{b.username}</small>
-              </span>
-              {missing.length > 0 && (
-                <select
-                  className="input slim"
-                  value=""
-                  aria-label={`Add ${b.displayName} to a server`}
-                  onChange={(e) => void attempt(api("POST", `servers/${e.target.value}/bots`, { botId: b.id }).then(() => toast(`${b.displayName} was added`)))}
-                >
-                  <option value="" disabled>
-                    Add to server
-                  </option>
-                  {missing.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              <Button
-                onClick={() =>
-                  run(async () => {
-                    const { token: value } = await api<{ token: string }>("POST", `bots/${b.id}/token`, {});
-                    setToken({ name: b.displayName, value });
-                  })
-                }
-              >
-                New token
-              </Button>
-              <Button
-                onClick={() =>
-                  openModal({
-                    kind: "confirm",
-                    title: `Delete ${b.displayName}?`,
-                    body: "Its token stops working and it leaves every server. Its messages stay.",
-                    action: "Delete bot",
-                    run: () => api("DELETE", `bots/${b.id}`),
-                  })
-                }
-              >
-                Delete
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
     </>
   );
 }

@@ -13,12 +13,15 @@ export function ImagePicker({
   field,
   hasImage,
   what = "picture",
+  onSaved,
 }: {
   current: ReactNode;
   path: string;
   field: "avatarFileId" | "bannerFileId" | "iconFileId";
   hasImage: boolean;
   what?: string;
+  /** Gets the reply, for pages that don't hear about changes over the socket. */
+  onSaved?: (reply: unknown) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useAction();
@@ -27,7 +30,7 @@ export function ImagePicker({
   const save = (file: File) =>
     run(async () => {
       const uploaded = await uploadFile(file).promise;
-      await api("PATCH", path, { [field]: uploaded.id });
+      onSaved?.(await api("PATCH", path, { [field]: uploaded.id }));
     });
   return (
     <div className={banner ? "image-picker stacked" : "image-picker"}>
@@ -37,7 +40,7 @@ export function ImagePicker({
           {busy ? "Uploading" : hasImage || !banner ? `Change ${what}` : `Add ${what}`}
         </Button>
         {hasImage && (
-          <Button disabled={busy} aria-label={`Remove ${what}`} onClick={() => run(() => api("PATCH", path, { [field]: null }))}>
+          <Button disabled={busy} aria-label={`Remove ${what}`} onClick={() => run(async () => onSaved?.(await api("PATCH", path, { [field]: null })))}>
             Remove
           </Button>
         )}

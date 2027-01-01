@@ -1,0 +1,54 @@
+/* Pages outside the app scroll like ordinary ones. */
+html:has(body.page), body.page, .page #root { height: auto; min-height: 100%; }
+body.page { overflow: auto; background: var(--bg); }
+.page .splash, .page .auth { min-height: 100dvh; height: auto; }
+
+.dev-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 12px 20px; background: var(--bg-side); border-bottom: 1px solid var(--line); }
+.dev-head nav { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+.dev-brand { display: flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font: 700 18px var(--display); }
+.dev-grid { display: grid; grid-template-columns: 210px minmax(0, 1fr); align-items: start; }
+.dev-tabs { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding: 20px 12px; }
+.dev-tabs a { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: 9px; color: var(--soft); font-weight: 550; text-decoration: none; white-space: nowrap; }
+.dev-tabs a:hover { background: var(--hover); }
+.dev-tabs [aria-current] { background: var(--on); color: var(--text); }
+.dev-tabs .back svg { width: 16px; }
+.dev-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; width: min(780px, 100%); padding: 24px 20px 60px; }
+.dev > .dev-main { margin: 0 auto; }
+.dev-main h1 { font-size: 27px; overflow-wrap: anywhere; }
+.dev-main h1 small { color: var(--soft); font: 500 17px var(--font); }
+
+.panel-box { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-items: start; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-side); }
+.panel-box > * { width: 100%; }
+.panel-box > .btn, .panel-box > div > .btn { width: auto; }
+.panel-box h2 { font-size: 18px; }
+.panel-box h2 + .muted { margin-top: -10px; }
+.panel-box form { display: grid; gap: 16px; }
+.panel-box form > .btn { justify-self: start; }
+.panel-box div > .hint { margin: 2px 0 10px; }
+.app-icon { width: 72px; height: 72px; flex: none; --size: 72px; border-radius: 20px; }
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.app-grid a { display: grid; justify-items: center; gap: 6px; height: 100%; padding: 20px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--bg-side); color: var(--text); text-align: center; text-decoration: none; overflow-wrap: anywhere; }
+.app-grid a:hover { border-color: var(--go); }
+.app-grid small { color: var(--soft); }
+.checks { display: grid; gap: 10px; }
+.checks .check { align-items: baseline; }
+.checks code { margin-right: 4px; color: var(--text); }
+
+.consent { width: min(440px, 100%); }
+.consent .app-icon { margin: 0 auto; }
+.consent > div:has(> h1) { text-align: center; }
+.consent h1 { font-size: 25px; overflow-wrap: anywhere; }
+.consent h2 { margin-bottom: 8px; font-size: 16px; }
+.signed-in { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-radius: 11px; background: var(--field); }
+.scopes { display: grid; gap: 8px; }
+.scopes li { display: flex; gap: 10px; }
+.scopes svg { color: var(--accent-text); }
+.fine-print { display: grid; gap: 6px; color: var(--soft); font-size: 13.5px; }
+.fine-print svg.lucide { width: 15px; height: 15px; vertical-align: -3px; }
+
+@media (max-width: 760px) {
+  .dev-grid { grid-template-columns: minmax(0, 1fr); }
+  .dev-tabs { position: static; flex-direction: row; overflow-x: auto; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .dev-main { padding: 18px 14px 50px; }
+  .dev-main .two { grid-template-columns: minmax(0, 1fr); }
+}

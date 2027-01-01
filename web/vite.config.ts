@@ -51,6 +51,8 @@ export default defineConfig({
       input: {
         landing: resolve(import.meta.dirname, "index.html"),
         app: resolve(import.meta.dirname, "app/index.html"),
+        developers: resolve(import.meta.dirname, "developers/index.html"),
+        authorize: resolve(import.meta.dirname, "oauth2/authorize/index.html"),
         docs: resolve(import.meta.dirname, "docs/index.html"),
         notFound: resolve(import.meta.dirname, "404.html"),
       },

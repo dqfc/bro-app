@@ -1,18 +1,19 @@
-import { Check, Hash, MessageCircle, Pencil, Phone, UserPlus, X } from "lucide-react";
+import { Check, Hash, MessageCircle, Pencil, Phone, Plus, UserPlus, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { MAX_NOTE_LENGTH, type Channel, type Invite, type Message, type Server, type User } from "../../../shared/protocol";
 import { api } from "../api";
 import { joinInvite, showServer, waitFor } from "../invites";
 import { plain } from "../markdown";
 import { mediaUrl } from "../media";
-import { apiBase } from "../platform";
+import { apiBase, openExternal } from "../platform";
 import { addFriend, nameFriend, openDm, removeFriend } from "../socket";
-import { canManage, channelTitle, findChannel, isGroup, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
+import { channelTitle, findChannel, isGroup, openModal, selectChannel, setPrefs, useStore, type Modal, type Person, type State } from "../store";
 import { voice } from "../voice";
 import { Accounts, AddAccount } from "./Accounts";
+import { AppForm, runMenuCommand, useMenuCommands } from "./Apps";
 import { inviteCode } from "./Auth";
 import { JoinServer } from "./Invite";
-import { IconButton, Avatar, Button, copy, Dialog, DmPicture, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
+import { attempt, IconButton, Avatar, Button, copy, Dialog, DmPicture, ErrorText, Field, Picture, STATUS_LABEL, useAction } from "./kit";
 import { EmojiText } from "./Emoji";
 import { GifVideo } from "./GifVideo";
 import { ImagePicker } from "./ImagePicker";
@@ -59,6 +60,8 @@ function Current({ modal }: { modal: Modal }) {
       return channel ? <NewDm group={channel} /> : null;
     case "forward":
       return <Forward message={modal.message} />;
+    case "app-form":
+      return <AppForm form={modal.form} />;
     case "image":
       return (
         <Dialog title={modal.name} bare onClose={close}>
@@ -512,7 +515,8 @@ function Profile({ user }: { user: Person }) {
       close();
       if (call) void voice.join(id);
     });
-  const canAdd = user.isBot && user.botOwnerId === me?.id ? servers.filter((s) => canManage(s.id) && !shared.includes(s)) : [];
+  const channelId = useStore((s) => s.channelId);
+  const commands = useMenuCommands(channelId, "user");
   return (
     <Dialog title={user.displayName} onClose={close} className="profile-dialog">
       <div className="profile-top">
@@ -571,6 +575,11 @@ function Profile({ user }: { user: Person }) {
               <Phone /> Call
             </Button>
           </>
+        )}
+        {user.isBot && !user.disabled && (user.botPublic || user.botOwnerId === me?.id) && (
+          <Button look="primary" className="whole" onClick={() => void openExternal(`${apiBase()}/oauth2/authorize/?client_id=${user.id}`)}>
+            <Plus /> Add app
+          </Button>
         )}
         {!mine && !user.isBot && !user.disabled && friend !== "friend" && (
           <Button
@@ -634,11 +643,15 @@ function Profile({ user }: { user: Person }) {
       ) : (
         <Mutual user={user} tab={tab} friends={friends} error={loading.error} />
       )}
-      {(canAdd.length > 0 || friend === "friend" || (friend && user.disabled)) && (
+      {(commands.length > 0 || friend === "friend" || (friend && user.disabled)) && (
         <footer className="dialog-foot">
-          {canAdd.map((s) => (
-            <Button key={s.id} busy={busy} onClick={() => run(() => api("POST", `servers/${s.id}/bots`, { botId: user.id }))}>
-              Add to {s.name}
+          {commands.map((c) => (
+            <Button key={c.bot.id + c.command.name} busy={busy} title={c.bot.displayName} onClick={async () => {
+              // The app may open a form of its own, so make room first.
+              close();
+              await attempt(runMenuCommand(channelId!, c, user.id));
+            }}>
+              {c.command.name}
             </Button>
           ))}
           {friend && (

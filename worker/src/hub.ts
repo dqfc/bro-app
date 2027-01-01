@@ -3,13 +3,20 @@ import {
   MAX_ATTACHMENTS,
   MAX_EMOJI_BYTES,
   MAX_EMOJIS_PER_SERVER,
-  MAX_BOTS_PER_USER,
+  MAX_APPS_PER_USER,
+  MAX_EMOJIS_PER_APP,
+  MAX_TEAM,
   MAX_MESSAGE_LENGTH,
   MAX_NOTE_LENGTH,
   MAX_FAVORITE_GIFS,
   MAX_WEBHOOKS_PER_CHANNEL,
   MESSAGE_PAGE,
+  type AppEvent,
+  type AppInfo,
+  type Application,
   type Attachment,
+  type AuthorizedApp,
+  type AuthorizeInfo,
   type BotCommand,
   type Channel,
   STATUSES,
@@ -18,13 +25,17 @@ import {
   type ClientOp,
   type Embed,
   type Friend,
+  type Interaction,
   type Invite,
   type InviteInfo,
   type Message,
+  type MessageComponent,
+  type ModalField,
   type PresenceStatus,
   type Reaction,
   type ReadState,
   type Role,
+  type Scope,
   type Server,
   type ServerEvent,
   type StorageInfo,
@@ -32,8 +43,27 @@ import {
   type VoiceState,
   type Webhook,
 } from "../../shared/protocol";
+import {
+  addParams,
+  checkEndpoint,
+  newKeys,
+  OAuthError,
+  parseCommands,
+  parseComponents,
+  parseEndpoint,
+  parseEvents,
+  parseLink,
+  parseModal,
+  parseRedirects,
+  parseScopes,
+  parseTags,
+  postSigned,
+  provesChallenge,
+  readFields,
+  readOptions,
+} from "./apps";
 import { withEmoji } from "./emoji";
-import { parseCommands, parseEmbeds, webImage, webLink } from "./embeds";
+import { parseEmbeds, webImage, webLink } from "./embeds";
 import { withPlayer } from "./players";
 import { linksIn, preview } from "./previews";
 import type { Env } from "./env";
@@ -52,6 +82,12 @@ const HOST_TRIES = 5;
 const TO_MOVE = "SELECT * FROM files WHERE host_tries > 0 AND store = 'e2' AND ready = 1 AND scope != 'pending'";
 /** Clients ping every 25 s, so two missed pings plus slack means it's gone. */
 const STALE_MS = 75_000;
+const CODE_MS = 5 * 60_000;
+const ACCESS_MS = 7 * DAY;
+const REFRESH_MS = 90 * DAY;
+/** How long an app has to react, and then how long it can keep adding to its answer. */
+const ANSWER_MS = 5000;
+const INTERACTION_MS = 15 * 60_000;
 
 type Row = Record<string, SqlStorageValue>;
 
@@ -74,6 +110,59 @@ interface UserRow extends Row {
   bot_owner: string | null;
   email: string | null;
   commands: string | null;
+  bot_public: number;
+  created_at: number;
+}
+/** Shares its id with its bot's account. */
+interface AppRow extends Row {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string;
+  icon_url: string | null;
+  icon_file: string | null;
+  tags: string;
+  terms_url: string | null;
+  privacy_url: string | null;
+  secret_hash: string | null;
+  public_client: number;
+  redirects: string;
+  code_grant: number;
+  intent_presence: number;
+  intent_members: number;
+  intent_content: number;
+  install_scopes: string;
+  install_role: "member" | "admin";
+  public_key: string | null;
+  private_key: string | null;
+  interactions_url: string | null;
+  events_url: string | null;
+  events: string;
+  created_at: number;
+}
+interface TokenRow extends Row {
+  access_hash: string;
+  refresh_hash: string | null;
+  app_id: string;
+  user_id: string;
+  scopes: string;
+  expires_at: number;
+  refresh_expires_at: number;
+}
+interface InteractionRow extends Row {
+  id: string;
+  token: string;
+  app_id: string;
+  user_id: string;
+  channel_id: string;
+  type: Interaction["type"];
+  /** What was used, such as a command's name. */
+  label: string;
+  source_id: number | null;
+  state: "waiting" | "answered";
+  only_user: number;
+  reply_id: number | null;
+  modal: string | null;
   created_at: number;
 }
 interface ChannelRow extends Row {
@@ -107,6 +196,10 @@ interface MessageRow extends Row {
   system: Message["system"];
   forward_author: string | null;
   forward_name: string | null;
+  components: string | null;
+  used_by: string | null;
+  only_for: string | null;
+  interaction_id: string | null;
 }
 interface WebhookRow extends Row {
   id: string;
@@ -144,6 +237,7 @@ interface Conn {
   active: boolean;
   /** Knows the Bro status. Phone apps before 0.3.1 can't read it, so they're told Online instead. */
   bro?: boolean;
+  bot?: boolean;
   connectedAt: number;
   voice: { channelId: string; muted: boolean; deafened: boolean; camera: boolean; screen: boolean } | null;
   closed?: boolean;
@@ -230,9 +324,12 @@ export class Hub extends DurableObject<Env> {
         const parsed: unknown = await req.json().catch(() => null);
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new HttpError(400, "Invalid request");
         body = parsed as Record<string, unknown>;
+      } else if (req.method === "POST" && url.pathname.startsWith("/api/oauth2/") && req.headers.get("content-type")?.includes("application/x-www-form-urlencoded")) {
+        body = Object.fromEntries(new URLSearchParams(await req.text()));
       }
       return await this.route(req, url, body);
     } catch (err) {
+      if (err instanceof OAuthError) return json({ error: err.code, error_description: err.message }, err.status);
       if (err instanceof HttpError) return json({ error: err.message, code: err.code }, err.status);
       console.error(err);
       return json({ error: "Something went wrong on the server" }, 500);
@@ -258,8 +355,15 @@ export class Hub extends DurableObject<Env> {
 
     if (p[0] === "webhooks" && p.length >= 3) return this.webhookRoute(req, p, body);
 
+    if (key === "POST oauth2" && (p[1] === "token" || p[1] === "revoke")) return this.tokenRoute(req, p[1], body, ip);
+    if (p[0] === "interactions" && p.length >= 3 && p[2] !== "submit") return this.answerRoute(req, p, body);
+
     // Everything else needs a session
     const session = await this.sessionOf(req);
+    if (!session) {
+      const granted = await this.grantedRoute(req, url, key, p);
+      if (granted) return granted;
+    }
     if (!session) throw new HttpError(401, "Please log in again", "unauthorized");
     if (session.user.is_bot && !BOT_ROUTES.has(p[0] ?? "")) throw new HttpError(403, "Bots can't do that");
     const c: Ctx = { req, url, body, user: session.user, sessionHash: session.hash, p };
@@ -286,12 +390,28 @@ export class Hub extends DurableObject<Env> {
       case "POST channels":
       case "PUT channels":
         return this.channelRoute(c);
+      case "PUT servers":
+        return this.addWithToken(c);
       case "GET me":
         return json(toUser(c.user));
       case "PUT commands":
         return this.setCommands(c);
       case "GET users":
-        return json(this.all<UserRow>("SELECT * FROM users ORDER BY created_at").map(toUser));
+        if (p[1]) return json(toUser(this.getUser(p[1])));
+        return json(this.usersFor(c.user));
+      case "GET apps":
+      case "POST apps":
+      case "PUT apps":
+      case "PATCH apps":
+      case "DELETE apps":
+        return this.appRoute(c);
+      case "GET oauth2":
+      case "POST oauth2":
+      case "DELETE oauth2":
+        return this.oauthRoute(c);
+      case "POST interactions":
+        return this.submitModal(c);
+      // From before there were applications. Older versions of the phone apps use these.
       case "GET bots":
       case "POST bots":
       case "PATCH bots":
@@ -523,10 +643,7 @@ export class Hub extends DurableObject<Env> {
   }
 
   private async createUser(body: Record<string, unknown>, asOwner: boolean): Promise<UserRow | null> {
-    const username = str(body.username, "Username", 2, 24).toLowerCase().trim();
-    if (!/^[a-z0-9_]{2,24}$/.test(username) || username === "everyone") {
-      throw new HttpError(400, "Usernames are 2 to 24 letters, numbers or underscores");
-    }
+    const username = validUsername(body.username);
     const displayName = body.displayName ? cleanName(body.displayName, "Display name", 32) : username;
     const password = str(body.password, "Password", 8, 200);
     const salt = randomToken(16);
@@ -549,6 +666,13 @@ export class Hub extends DurableObject<Env> {
       Date.now(),
     );
     return this.getUser(id);
+  }
+
+  /** A username nobody else has. */
+  private freeUsername(value: unknown, exceptId = ""): string {
+    const username = validUsername(value);
+    if (this.one("SELECT 1 AS x FROM users WHERE username = ? AND id <> ?", username, exceptId)) throw new HttpError(409, "That username is taken");
+    return username;
   }
 
   private async createSession(userId: string): Promise<string> {
@@ -589,6 +713,14 @@ export class Hub extends DurableObject<Env> {
 
   /** `uploaderId` is whoever uploaded the avatar: a bot's owner, for bots. */
   private updateUser({ body }: Ctx, user: UserRow, uploaderId: string): Response {
+    if (user.is_bot && uploaderId !== user.id) {
+      // Only for the people who make it. A bot can't change these itself.
+      if (body.username !== undefined) {
+        const username = this.freeUsername(body.username, user.id);
+        this.run("UPDATE users SET username = ? WHERE id = ?", username, user.id);
+      }
+      if (body.public !== undefined) this.run("UPDATE users SET bot_public = ? WHERE id = ?", body.public === true ? 1 : 0, user.id);
+    }
     if (body.displayName !== undefined) {
       this.run("UPDATE users SET display_name = ? WHERE id = ?", cleanName(body.displayName, "Display name", 32), user.id);
     }
@@ -766,7 +898,7 @@ export class Hub extends DurableObject<Env> {
     if (req.method === "GET" && p.length === 1) {
       return json(
         this.all<{ server_id: string }>("SELECT server_id FROM members WHERE user_id = ?", user.id).map((r) =>
-          this.loadServer(r.server_id),
+          this.serverFor(user, r.server_id),
         ),
       );
     }
@@ -782,7 +914,7 @@ export class Hub extends DurableObject<Env> {
 
     switch (action) {
       case "GET ":
-        return json(this.loadServer(id));
+        return json(this.serverFor(user, id));
       case "POST bots": {
         this.needRole(id, user.id, "admin");
         const bot = this.ownBot(user.id, str(body.botId, "Bot", 1, 50));
@@ -791,28 +923,14 @@ export class Hub extends DurableObject<Env> {
       }
       case "POST emojis": {
         this.needRole(id, user.id, "admin");
-        const name = str(body.name, "Name", 1, 40).trim().replace(/^:|:$/g, "").toLowerCase();
-        if (!/^[a-z0-9_]{2,32}$/.test(name)) throw new HttpError(400, "Names are 2 to 32 letters, numbers or underscores");
-        if (this.one("SELECT 1 AS x FROM emojis WHERE server_id = ? AND name = ?", id, name)) {
-          throw new HttpError(409, `This server already has :${name}:`);
-        }
-        if (Number(this.one("SELECT count(*) AS n FROM emojis WHERE server_id = ?", id)!.n) >= MAX_EMOJIS_PER_SERVER) {
-          throw new HttpError(400, `A server can have up to ${MAX_EMOJIS_PER_SERVER} emoji`);
-        }
-        const file = this.claimProfileImage(body.fileId ?? "", user.id, null, MAX_EMOJI_BYTES)!;
-        const emoji = { id: newId(), name, url: file.url };
-        this.run("INSERT INTO emojis VALUES (?, ?, ?, ?, ?, ?)", emoji.id, id, name, file.url, file.id, Date.now());
+        const emoji = this.addEmoji(c, id, MAX_EMOJIS_PER_SERVER, "server");
         this.pushServer(id);
-        this.broadcastAll({ t: "emojis", d: this.allEmojis() });
         return json(emoji);
       }
       case "DELETE emojis": {
         this.needRole(id, user.id, "admin");
-        const gone = this.one<{ file_id: string }>("DELETE FROM emojis WHERE id = ? AND server_id = ? RETURNING file_id", p[3] ?? "", id);
-        if (!gone) throw new HttpError(404, "That emoji is gone");
-        this.deleteFiles("id = ?", gone.file_id);
+        this.removeEmoji(id, p[3] ?? "");
         this.pushServer(id);
-        this.broadcastAll({ t: "emojis", d: this.allEmojis() });
         return json({ ok: true });
       }
       case "GET webhooks":
@@ -834,6 +952,9 @@ export class Hub extends DurableObject<Env> {
       case "DELETE ": {
         this.needRole(id, user.id, "owner");
         const members = this.memberIds(id);
+        for (const app of this.all<AppRow>("SELECT a.* FROM apps a JOIN members m ON m.user_id = a.id WHERE m.server_id = ?", id)) {
+          this.tellApp(app, "bot_removed", { serverId: id });
+        }
         for (const ch of this.all<{ id: string }>("SELECT id FROM channels WHERE server_id = ?", id)) {
           this.destroyChannel(ch.id);
         }
@@ -930,11 +1051,37 @@ export class Hub extends DurableObject<Env> {
     throw new HttpError(404, "Not found");
   }
 
+  /** `home` is the server or application it belongs to. */
+  private addEmoji({ body, user }: Ctx, home: string, max: number, what: string): CustomEmoji {
+    const name = str(body.name, "Name", 1, 40).trim().replace(/^:|:$/g, "").toLowerCase();
+    if (!/^[a-z0-9_]{2,32}$/.test(name)) throw new HttpError(400, "Names are 2 to 32 letters, numbers or underscores");
+    if (this.one("SELECT 1 AS x FROM emojis WHERE server_id = ? AND name = ?", home, name)) {
+      throw new HttpError(409, `This ${what} already has :${name}:`);
+    }
+    if (Number(this.one("SELECT count(*) AS n FROM emojis WHERE server_id = ?", home)!.n) >= max) {
+      throw new HttpError(400, `${what === "app" ? "An app" : "A server"} can have up to ${max} emoji`);
+    }
+    const file = this.claimProfileImage(body.fileId ?? "", user.id, null, MAX_EMOJI_BYTES)!;
+    const emoji = { id: newId(), name, url: file.url };
+    this.run("INSERT INTO emojis VALUES (?, ?, ?, ?, ?, ?)", emoji.id, home, name, file.url, file.id, Date.now());
+    this.broadcastAll({ t: "emojis", d: this.allEmojis() });
+    return emoji;
+  }
+
+  private removeEmoji(home: string, id: string) {
+    const gone = this.one<{ file_id: string }>("DELETE FROM emojis WHERE id = ? AND server_id = ? RETURNING file_id", id, home);
+    if (!gone) throw new HttpError(404, "That emoji is gone");
+    this.deleteFiles("id = ?", gone.file_id);
+    this.broadcastAll({ t: "emojis", d: this.allEmojis() });
+  }
+
   private memberIds(serverId: string): string[] {
     return this.all<{ user_id: string }>("SELECT user_id FROM members WHERE server_id = ?", serverId).map((m) => m.user_id);
   }
 
   private removeMember(serverId: string, userId: string) {
+    const app = this.one<AppRow>("SELECT * FROM apps WHERE id = ?", userId);
+    if (app) this.tellApp(app, "bot_removed", { serverId });
     this.run("DELETE FROM members WHERE server_id = ? AND user_id = ?", serverId, userId);
     for (const table of ["reads", "mentions"]) {
       this.run(
@@ -1060,10 +1207,26 @@ export class Hub extends DurableObject<Env> {
     return !!role && RANK[role] >= RANK.admin;
   }
 
+  /** A message, if this person can see it. Some answers from apps are only for one person. */
+  private messageIn(ch: ChannelRow, id: unknown, userId: string): MessageRow | null {
+    return this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND channel_id = ? AND (only_for IS NULL OR only_for = ?)", Number(id) || 0, ch.id, userId);
+  }
+
+  /** Everyone who can see a message. */
+  private seenBy(ch: ChannelRow, msg: { only_for: string | null; author_id: string }): string[] {
+    return msg.only_for ? [msg.only_for, msg.author_id] : this.audience(ch);
+  }
+
+  private removeMessage(ch: ChannelRow, msg: MessageRow) {
+    this.destroyMessage(msg.id);
+    this.broadcast(this.seenBy(ch, msg), { t: "message_delete", d: { id: msg.id, channelId: ch.id } });
+  }
+
   private async channelRoute(c: Ctx): Promise<Response> {
     const { req, p, body, user } = c;
     const ch = this.channelFor(p[1] ?? "", user.id);
-    const action = `${req.method} ${p[2] ?? ""}`;
+    // With an ID after it, "messages" is about that one message, further down.
+    const action = `${req.method} ${p[2] === "messages" && p[3] ? "message" : (p[2] ?? "")}`;
 
     switch (action) {
       case "PATCH ": {
@@ -1105,18 +1268,24 @@ export class Hub extends DurableObject<Env> {
         return this.removeFromGroup(c, ch);
       case "POST webhooks":
         return this.createWebhook(c, ch);
-      case "GET messages":
-        return json(this.listMessages(c, ch));
+      case "GET messages": {
+        const page = this.listMessages(c, ch);
+        return json({ ...page, messages: page.messages.map((m) => this.messageFor(user, m)) });
+      }
       case "GET pins":
         return json(
           this.toMessages(
             this.all<MessageRow>("SELECT * FROM messages WHERE channel_id = ? AND pinned = 1 ORDER BY id DESC LIMIT 50", ch.id),
-          ),
+          ).map((m) => this.messageFor(user, m)),
         );
       case "POST messages":
         return this.postMessage(c, ch);
+      case "POST commands":
+        return this.useMenuCommand(c, ch);
       case "POST read": {
-        const last = Math.min(Number(body.messageId) || 0, ch.last_message_id);
+        // The newest may be an answer only they can see.
+        const newest = this.one("SELECT id FROM messages WHERE channel_id = ? AND (only_for IS NULL OR only_for = ?) ORDER BY id DESC LIMIT 1", ch.id, user.id);
+        const last = Math.min(Number(body.messageId) || 0, Number(newest?.id ?? 0));
         this.markRead(user.id, ch, last);
         return json({ ok: true });
       }
@@ -1124,33 +1293,34 @@ export class Hub extends DurableObject<Env> {
 
     // Everything left acts on a single message.
     if (p[2] !== "messages") throw new HttpError(404, "Not found");
-    const msg = this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND channel_id = ?", Number(p[3]) || 0, ch.id);
+    const msg = this.messageIn(ch, p[3], user.id);
     if (!msg) throw new HttpError(404, "That message is gone");
-    if (req.method === "GET" && !p[4]) return json(this.loadMessage(msg.id));
+    if (req.method === "GET" && !p[4]) return json(this.messageFor(user, this.loadMessage(msg.id)));
     const isAuthor = msg.author_id === user.id;
 
     switch (`${req.method} ${p[4] ?? ""}`) {
       case "PATCH ": {
         if (!isAuthor || msg.system) throw new HttpError(403, "You can only edit your own messages");
         if (msg.forward_name !== null) throw new HttpError(403, "Forwarded messages can't be edited");
-        const content = this.tidy(str(body.content, "Message", 0, MAX_MESSAGE_LENGTH));
-        this.editMessage(msg, content, user.is_bot ? body.embeds : undefined);
-        return this.pushMessage(ch, msg.id);
+        const content = user.is_bot && body.content === undefined ? msg.content : this.tidy(str(body.content, "Message", 0, MAX_MESSAGE_LENGTH));
+        this.editMessage(msg, content, user.is_bot ? body.embeds : undefined, user.is_bot ? body.components : undefined);
+        return this.pushMessage(ch, msg.id, user);
       }
       case "DELETE ":
-        if (!isAuthor && !this.isModerator(ch, user.id)) {
+        if (!isAuthor && msg.only_for !== user.id && !this.isModerator(ch, user.id)) {
           throw new HttpError(403, "You can only delete your own messages");
         }
-        this.destroyMessage(msg.id);
-        this.broadcast(this.audience(ch), { t: "message_delete", d: { id: msg.id, channelId: ch.id } });
+        this.removeMessage(ch, msg);
         return json({ ok: true });
+      case "POST press":
+        return this.pressComponent(c, ch, msg);
       case "PUT pin":
       case "DELETE pin":
         if (ch.server_id && !this.isModerator(ch, user.id)) throw new HttpError(403, "Only admins can pin messages");
-        if (msg.system) throw new HttpError(400, "That message can't be pinned");
+        if (msg.system || msg.only_for) throw new HttpError(400, "That message can't be pinned");
         this.run("UPDATE messages SET pinned = ? WHERE id = ?", req.method === "PUT" ? 1 : 0, msg.id);
         if (req.method === "PUT" && !msg.pinned) this.announce(ch, user.id, "pin", "pinned a message", msg.id);
-        return this.pushMessage(ch, msg.id);
+        return this.pushMessage(ch, msg.id, user);
       case "PUT reactions": {
         const emoji = p[5] ?? "";
         const custom = /^:([a-z0-9_]{2,32}):$/.exec(emoji)?.[1];
@@ -1164,11 +1334,11 @@ export class Hub extends DurableObject<Env> {
         const known = this.one("SELECT 1 AS x FROM reactions WHERE message_id = ? AND emoji = ?", msg.id, emoji);
         if (!known && kinds >= 20) throw new HttpError(400, "That message has enough reactions");
         this.run("INSERT OR IGNORE INTO reactions VALUES (?, ?, ?, ?)", msg.id, emoji, user.id, Date.now());
-        return this.pushMessage(ch, msg.id);
+        return this.pushMessage(ch, msg.id, user);
       }
       case "DELETE reactions":
         this.run("DELETE FROM reactions WHERE message_id = ? AND emoji = ? AND user_id = ?", msg.id, p[5] ?? "", user.id);
-        return this.pushMessage(ch, msg.id);
+        return this.pushMessage(ch, msg.id, user);
     }
     throw new HttpError(404, "Not found");
   }
@@ -1416,10 +1586,11 @@ export class Hub extends DurableObject<Env> {
 
   private listMessages(c: Ctx, ch: ChannelRow): { messages: Message[]; hasBefore: boolean; hasAfter: boolean } {
     const q = (name: string) => Number(c.url.searchParams.get(name)) || 0;
+    const mine = "(only_for IS NULL OR only_for = ?)";
     const before = (id: number, n: number) =>
-      this.all<MessageRow>("SELECT * FROM messages WHERE channel_id = ? AND id < ? ORDER BY id DESC LIMIT ?", ch.id, id, n + 1);
+      this.all<MessageRow>(`SELECT * FROM messages WHERE channel_id = ? AND id < ? AND ${mine} ORDER BY id DESC LIMIT ?`, ch.id, id, c.user.id, n + 1);
     const after = (id: number, n: number) =>
-      this.all<MessageRow>("SELECT * FROM messages WHERE channel_id = ? AND id > ? ORDER BY id LIMIT ?", ch.id, id, n + 1);
+      this.all<MessageRow>(`SELECT * FROM messages WHERE channel_id = ? AND id > ? AND ${mine} ORDER BY id LIMIT ?`, ch.id, id, c.user.id, n + 1);
 
     if (q("around")) {
       const half = MESSAGE_PAGE / 2;
@@ -1478,6 +1649,9 @@ export class Hub extends DurableObject<Env> {
         mentions: this.all<{ user_id: string }>("SELECT user_id FROM mentions WHERE message_id = ?", m.id).map((r) => r.user_id),
         mentionsEveryone: !!m.mentions_everyone,
         embeds: m.embeds ? (JSON.parse(m.embeds) as Embed[]) : [],
+        ...(m.components && { components: JSON.parse(m.components) as MessageComponent[][] }),
+        ...(m.used_by && { usedBy: JSON.parse(m.used_by) as Message["usedBy"] }),
+        ...(m.only_for && { onlyYou: true as const }),
         previews: m.previews ? (JSON.parse(m.previews) as Embed[]).map(withPlayer) : [],
         webhook: m.webhook_name === null ? null : { name: m.webhook_name, avatarUrl: m.webhook_avatar },
         system: m.system,
@@ -1490,19 +1664,21 @@ export class Hub extends DurableObject<Env> {
     return this.toMessages([this.one<MessageRow>("SELECT * FROM messages WHERE id = ?", id)!])[0]!;
   }
 
-  private editMessage(msg: MessageRow, content: string, embeds?: unknown) {
-    const nextEmbeds = embeds === undefined ? msg.embeds : encodeEmbeds(parseEmbeds(embeds));
+  private editMessage(msg: MessageRow, content: string, embeds?: unknown, components?: unknown) {
+    const nextComponents = components === undefined ? msg.components : encodeList(parseComponents(components));
+    const nextEmbeds = embeds === undefined ? msg.embeds : encodeList(parseEmbeds(embeds));
     const hasFiles = !!this.one("SELECT 1 AS x FROM files WHERE message_id = ?", msg.id);
     if (!content && !hasFiles && !nextEmbeds) throw new HttpError(400, "A message can't be empty");
     this.run(
-      "UPDATE messages SET content = ?, embeds = ?, edited_at = ? WHERE id = ?",
+      "UPDATE messages SET content = ?, embeds = ?, components = ?, edited_at = ? WHERE id = ?",
       content,
       nextEmbeds,
+      nextComponents,
       Date.now(),
       msg.id,
     );
     this.run("DELETE FROM messages_fts WHERE rowid = ?", msg.id);
-    if (content) this.run("INSERT INTO messages_fts (rowid, content) VALUES (?, ?)", msg.id, content);
+    if (content && !msg.only_for) this.run("INSERT INTO messages_fts (rowid, content) VALUES (?, ?)", msg.id, content);
     if (nextEmbeds || linksIn(content).join() !== linksIn(msg.content).join()) {
       this.run("UPDATE messages SET previews = NULL WHERE id = ?", msg.id);
       this.ctx.waitUntil(this.addPreviews(msg.id));
@@ -1540,10 +1716,12 @@ export class Hub extends DurableObject<Env> {
     if (ch) this.pushMessage(ch, id);
   }
 
-  private pushMessage(ch: ChannelRow, id: number): Response {
+  /** Tells everyone a message changed, and replies to whoever changed it. */
+  private pushMessage(ch: ChannelRow, id: number, by?: UserRow): Response {
     const message = this.loadMessage(id);
-    this.broadcast(this.audience(ch), { t: "message_update", d: message });
-    return json(message);
+    const row = this.one<MessageRow>("SELECT only_for, author_id FROM messages WHERE id = ?", id)!;
+    this.broadcast(this.seenBy(ch, row), { t: "message_update", d: message });
+    return json(by ? this.messageFor(by, message) : message);
   }
 
   private postMessage(c: Ctx, ch: ChannelRow): Response {
@@ -1564,15 +1742,19 @@ export class Hub extends DurableObject<Env> {
     }
     const replyId = Number(body.replyTo) || null;
     const original = replyId
-      ? this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND channel_id = ?", replyId, ch.id)
+      ? this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND channel_id = ? AND only_for IS NULL", replyId, ch.id)
       : null;
     if (replyId && !original) throw new HttpError(400, "The message you're replying to is gone");
 
+    const content = this.tidy(str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH));
+    // Mistakes in a command come back to whoever typed it, and nothing gets posted.
+    const command = user.is_bot ? null : this.readCommand(ch, content);
     const message = this.publish(ch, {
       authorId: user.id,
       authorName: user.display_name,
-      content: this.tidy(str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH)),
+      content,
       embeds: user.is_bot ? parseEmbeds(body.embeds) : [],
+      components: user.is_bot ? parseComponents(body.components) : [],
       canMentionEveryone: !ch.server_id || this.isModerator(ch, user.id),
       fileIds,
       original,
@@ -1580,16 +1762,18 @@ export class Hub extends DurableObject<Env> {
       nonce: typeof body.nonce === "string" ? body.nonce.slice(0, 64) : undefined,
     });
     this.setRead(user.id, ch.id, message.id);
-    return json(message);
+    if (command) this.ctx.waitUntil(this.runCommand(ch, user, command, message.id));
+    return json(this.messageFor(user, message));
   }
 
   /** Sends a copy of any message you can read to somewhere else you can write. */
   private forwardMessage({ user, body }: Ctx, ch: ChannelRow): Response {
     const from = (body.forward ?? {}) as { channelId?: unknown; messageId?: unknown };
     const source = this.channelFor(str(from.channelId, "Channel", 1, 50), user.id);
-    const msg = this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND channel_id = ?", Number(from.messageId) || 0, source.id);
+    const msg = this.messageIn(source, from.messageId, user.id);
     if (!msg) throw new HttpError(404, "That message is gone");
-    if (msg.system) throw new HttpError(400, "That message can't be forwarded");
+    if (user.is_bot && !this.intents(user.id).content) throw new HttpError(403, NO_CONTENT);
+    if (msg.system || msg.only_for) throw new HttpError(400, "That message can't be forwarded");
     const fileIds = this.all<FileRow>("SELECT * FROM files WHERE message_id = ? ORDER BY created_at, rowid", msg.id).map((f) => {
       // A second record of the same stored file, so deleting either message leaves the other's alone.
       const id = newId();
@@ -1635,10 +1819,16 @@ export class Hub extends DurableObject<Env> {
       webhookAvatar: string | null | undefined;
       nonce?: string;
       forwarded?: { authorId: string | null; name: string };
+      components?: MessageComponent[][];
+      usedBy?: Message["usedBy"];
+      /** Keeps it between the app and this person. */
+      onlyFor?: string | null;
+      interactionId?: string;
     },
   ): Message {
     if (!m.content && !m.fileIds.length && !m.embeds.length) throw new HttpError(400, "A message can't be empty");
-    const audience = this.audience(ch);
+    const onlyFor = m.onlyFor ?? null;
+    const audience = this.seenBy(ch, { only_for: onlyFor, author_id: m.authorId });
     // Names in a forwarded message were meant for somewhere else, so they don't notify anyone.
     const text = m.forwarded ? "" : stripCode(m.content);
     const everyone = m.canMentionEveryone && /(^|[^\w@])@everyone\b/.test(text);
@@ -1648,28 +1838,40 @@ export class Hub extends DurableObject<Env> {
       const id = this.one<{ id: string }>("SELECT id FROM users WHERE username = ?", name!.toLowerCase())?.id;
       if (id && audience.includes(id)) mentioned.add(id);
     }
-    if (m.original && audience.includes(m.original.author_id)) mentioned.add(m.original.author_id);
+    // Whoever used a command is waiting for the answer, so it doesn't need to ping them.
+    if (m.original && !m.interactionId && audience.includes(m.original.author_id)) mentioned.add(m.original.author_id);
     mentioned.delete(m.authorId);
 
     const isWebhook = m.webhookAvatar !== undefined;
     const id = Number(
       this.one(
         `INSERT INTO messages (channel_id, author_id, content, reply_to, mentions_everyone, embeds,
-                               webhook_name, webhook_avatar, forward_author, forward_name, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+                               webhook_name, webhook_avatar, forward_author, forward_name, created_at,
+                               components, used_by, only_for, interaction_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
         ch.id,
         m.authorId,
         m.content,
         m.original?.id ?? null,
         everyone ? 1 : 0,
-        encodeEmbeds(m.embeds),
+        encodeList(m.embeds),
         isWebhook ? m.authorName : null,
         m.webhookAvatar ?? null,
         m.forwarded?.authorId ?? null,
         m.forwarded?.name ?? null,
         Date.now(),
+        encodeList(m.components ?? []),
+        m.usedBy ? JSON.stringify(m.usedBy) : null,
+        onlyFor,
+        m.interactionId ?? null,
       )!.id,
     );
+    if (onlyFor) {
+      // Nobody else may notice it, so it doesn't count as the channel's newest or get searched.
+      const message = this.loadMessage(id);
+      this.broadcast(audience, { t: "message_create", d: message });
+      return message;
+    }
     if (m.content) this.run("INSERT INTO messages_fts (rowid, content) VALUES (?, ?)", id, m.content);
     for (const userId of mentioned) this.run("INSERT OR IGNORE INTO mentions VALUES (?, ?, ?)", userId, ch.id, id);
     for (const fileId of m.fileIds) {
@@ -1722,7 +1924,7 @@ export class Hub extends DurableObject<Env> {
         ? 0
         : ch.type === "dm"
           ? this.one(
-              "SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE channel_id = ? AND id > ? AND author_id <> ? LIMIT 100)",
+              "SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE channel_id = ? AND id > ? AND author_id <> ? AND only_for IS NULL LIMIT 100)",
               ch.id,
               lastReadId,
               userId,
@@ -1745,6 +1947,7 @@ export class Hub extends DurableObject<Env> {
   }
 
   private search(c: Ctx): Response {
+    if (c.user.is_bot && !this.intents(c.user.id).content) throw new HttpError(403, NO_CONTENT);
     const terms = (c.url.searchParams.get("q") ?? "").match(/[\p{L}\p{N}_]+/gu)?.slice(0, 10) ?? [];
     if (!terms.length) return json([]);
     // Quoted terms are always plain text to FTS5; the last one matches as a prefix.
@@ -1766,80 +1969,921 @@ export class Hub extends DurableObject<Env> {
     return json(this.toMessages(rows));
   }
 
-  // --------------------------------------------------------- bots, webhooks
+  // ----------------------------------------------------------- applications
 
-  private ownBot(userId: string, botId: string): UserRow {
-    const bot = this.one<UserRow>("SELECT * FROM users WHERE id = ? AND is_bot = 1 AND bot_owner = ? AND disabled = 0", botId, userId);
-    if (!bot) throw new HttpError(404, "No such bot, or it isn't yours");
-    return bot;
+  /** An application this person works on. */
+  private ownApp(userId: string, appId: string, ownerOnly = false): AppRow {
+    const app = this.one<AppRow>("SELECT * FROM apps WHERE id = ?", appId);
+    const inTeam = app && (app.owner_id === userId || !!this.one("SELECT 1 AS x FROM app_team WHERE app_id = ? AND user_id = ?", appId, userId));
+    if (!app || !inTeam) throw new HttpError(404, "No such app, or it isn't yours");
+    if (ownerOnly && app.owner_id !== userId) throw new HttpError(403, "Only the app's owner can do that");
+    return app;
   }
 
+  private ownBot(userId: string, botId: string): UserRow {
+    this.ownApp(userId, botId);
+    return this.getUser(botId);
+  }
+
+  /** An application that's in use: its owner hasn't been turned off. */
+  private liveApp(id: unknown): AppRow | null {
+    return this.one<AppRow>("SELECT a.* FROM apps a JOIN users u ON u.id = a.owner_id WHERE a.id = ? AND u.disabled = 0", String(id ?? ""));
+  }
+
+  private teamOf(appId: string): string[] {
+    return this.all<{ user_id: string }>("SELECT user_id FROM app_team WHERE app_id = ?", appId).map((r) => r.user_id);
+  }
+
+  private appInfo(app: AppRow): AppInfo {
+    return {
+      id: app.id,
+      name: app.name,
+      description: app.description,
+      iconUrl: app.icon_url ?? this.getUser(app.id).avatar_url,
+      tags: JSON.parse(app.tags) as string[],
+      termsUrl: app.terms_url,
+      privacyUrl: app.privacy_url,
+    };
+  }
+
+  private userCount(appId: string): number {
+    return Number(this.one("SELECT count(*) AS n FROM oauth_grants WHERE app_id = ?", appId)!.n);
+  }
+
+  private toApplication(app: AppRow): Application {
+    return {
+      ...this.appInfo(app),
+      iconUrl: app.icon_url,
+      ownerId: app.owner_id,
+      teamIds: this.teamOf(app.id),
+      bot: toUser(this.getUser(app.id)),
+      createdAt: app.created_at,
+      publicKey: app.public_key ?? "",
+      hasSecret: !!app.secret_hash,
+      publicClient: !!app.public_client,
+      redirects: JSON.parse(app.redirects) as string[],
+      codeGrant: !!app.code_grant,
+      intents: { presence: !!app.intent_presence, members: !!app.intent_members, content: !!app.intent_content },
+      installScopes: JSON.parse(app.install_scopes) as Scope[],
+      installRole: app.install_role,
+      interactionsUrl: app.interactions_url,
+      eventsUrl: app.events_url,
+      events: JSON.parse(app.events) as AppEvent[],
+      emojis: this.all<{ id: string; name: string; url: string }>("SELECT id, name, url FROM emojis WHERE server_id = ? ORDER BY name", app.id),
+      servers: this.all<{ id: string; name: string; icon_url: string | null; role: Role; n: number }>(
+        `SELECT s.id, s.name, s.icon_url, m.role, (SELECT count(*) FROM members WHERE server_id = s.id) AS n
+         FROM members m JOIN servers s ON s.id = m.server_id WHERE m.user_id = ? ORDER BY m.joined_at`,
+        app.id,
+      ).map((s) => ({ id: s.id, name: s.name, iconUrl: s.icon_url, memberCount: s.n, role: s.role })),
+      userCount: this.userCount(app.id),
+    };
+  }
+
+  /** Bots from before there were applications get their keys the first time they're needed. */
+  private async withKeys(app: AppRow): Promise<AppRow> {
+    if (app.private_key) return app;
+    const { publicKey, privateKey } = await newKeys();
+    this.run("UPDATE apps SET public_key = ?, private_key = ? WHERE id = ? AND private_key IS NULL", publicKey, privateKey, app.id);
+    return this.one<AppRow>("SELECT * FROM apps WHERE id = ?", app.id)!;
+  }
+
+  private checkAppCount(userId: string) {
+    const owned = Number(this.one("SELECT count(*) AS n FROM apps WHERE owner_id = ?", userId)!.n);
+    if (owned >= MAX_APPS_PER_USER) throw new HttpError(400, `You can have up to ${MAX_APPS_PER_USER} apps`);
+  }
+
+  /** Makes an application and its bot. */
+  private createApp(ownerId: string, name: string, username: string, like: "new" | "old"): AppRow {
+    this.checkAppCount(ownerId);
+    const id = newId();
+    const now = Date.now();
+    // An empty hash never matches, so nobody can log in as a bot.
+    this.run(
+      `INSERT INTO users (id, username, display_name, pw_hash, pw_salt, is_bot, bot_owner, bot_public, created_at)
+       VALUES (?, ?, ?, '', '', 1, ?, ?, ?)`,
+      id, username, name, ownerId, like === "new" ? 1 : 0, now,
+    );
+    const all = like === "old" ? 1 : 0;
+    this.run(
+      "INSERT INTO apps (id, owner_id, name, intent_presence, intent_members, intent_content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      id, ownerId, name, all, all, all, now,
+    );
+    this.broadcastAll({ t: "user_update", d: toUser(this.getUser(id)) });
+    return this.ownApp(ownerId, id);
+  }
+
+  /** A free username that looks like the app's name. */
+  private usernameLike(name: string): string {
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 18) || "app";
+    for (let tries = 0; ; tries++) {
+      const username = tries || base.length < 2 || base === "everyone" ? `${base}_${Math.floor(1000 + Math.random() * 9000)}` : base;
+      if (tries > 20 || !this.one("SELECT 1 AS x FROM users WHERE username = ?", username)) return this.freeUsername(username);
+    }
+  }
+
+  private async newBotToken(botId: string): Promise<string> {
+    this.endAllSessions(botId);
+    return this.createSession(botId);
+  }
+
+  private deleteApp(app: AppRow) {
+    const id = app.id;
+    this.endAllSessions(id);
+    for (const s of this.all<{ server_id: string }>("SELECT server_id FROM members WHERE user_id = ?", id)) this.removeMember(s.server_id, id);
+    this.deleteFiles("id = (SELECT icon_file FROM apps WHERE id = ?1) OR id IN (SELECT file_id FROM emojis WHERE server_id = ?1)", id);
+    for (const table of ["app_team", "oauth_grants", "oauth_codes", "oauth_tokens", "interactions"]) this.run(`DELETE FROM ${table} WHERE app_id = ?`, id);
+    const hadEmojis = this.run("DELETE FROM emojis WHERE server_id = ?", id);
+    this.run("DELETE FROM apps WHERE id = ?", id);
+    // The account stays so old messages keep an author, but the name is freed.
+    this.run("UPDATE users SET disabled = 1, bot_public = 0, username = ?, commands = NULL WHERE id = ?", `deleted-${id}`, id);
+    this.broadcastAll({ t: "user_update", d: toUser(this.getUser(id)) });
+    if (hadEmojis) this.broadcastAll({ t: "emojis", d: this.allEmojis() });
+  }
+
+  private async appRoute(c: Ctx): Promise<Response> {
+    const { req, p, body, user } = c;
+    if (p.length === 1) {
+      if (req.method === "GET") {
+        const mine = this.all<AppRow>(
+          "SELECT * FROM apps WHERE owner_id = ?1 OR id IN (SELECT app_id FROM app_team WHERE user_id = ?1) ORDER BY created_at",
+          user.id,
+        );
+        return json((await Promise.all(mine.map((a) => this.withKeys(a)))).map((a) => this.toApplication(a)));
+      }
+      if (req.method === "POST") {
+        this.limit(`apps:${user.id}`, 20, 60 * 60_000);
+        const name = cleanName(body.name, "Name", 32);
+        const app = this.createApp(user.id, name, this.usernameLike(name), "new");
+        return json(this.toApplication(await this.withKeys(app)));
+      }
+      throw new HttpError(404, "Not found");
+    }
+
+    const app = this.ownApp(user.id, p[1]!);
+    const done = async () => json(this.toApplication(await this.withKeys(this.ownApp(user.id, app.id))));
+    switch (`${req.method} ${p[2] ?? ""}`) {
+      case "GET ":
+        return done();
+      case "PATCH ":
+        await this.updateApp(c, app);
+        return done();
+      case "DELETE ":
+        this.ownApp(user.id, app.id, true);
+        this.deleteApp(app);
+        return json({ ok: true });
+      case "PATCH bot":
+        this.updateUser(c, this.getUser(app.id), user.id);
+        return done();
+      case "PUT commands": {
+        const commands = parseCommands(body.commands);
+        this.saveCommands(app.id, commands);
+        return done();
+      }
+      case "POST token":
+        return json({ token: await this.newBotToken(app.id) });
+      case "POST secret": {
+        const secret = randomToken();
+        const hash = await sha256(secret);
+        this.run("UPDATE apps SET secret_hash = ? WHERE id = ?", hash, app.id);
+        return json({ secret });
+      }
+      case "POST emojis":
+        this.addEmoji(c, app.id, MAX_EMOJIS_PER_APP, "app");
+        return done();
+      case "DELETE emojis":
+        this.removeEmoji(app.id, p[3] ?? "");
+        return done();
+      case "DELETE servers":
+        if (!this.roleIn(p[3] ?? "", app.id)) throw new HttpError(404, "The bot isn't in that server");
+        this.removeMember(p[3]!, app.id);
+        return done();
+      case "POST team": {
+        this.ownApp(user.id, app.id, true);
+        const username = str(body.username, "Username", 1, 50).trim().replace(/^@/, "").toLowerCase();
+        const friend = this.one<UserRow>("SELECT * FROM users WHERE username = ? AND is_bot = 0 AND disabled = 0", username);
+        if (!friend) throw new HttpError(404, "Nobody has that username");
+        if (friend.id === app.owner_id) throw new HttpError(400, "They already own this app");
+        if (this.teamOf(app.id).length >= MAX_TEAM) throw new HttpError(400, `A team can have up to ${MAX_TEAM} people besides you`);
+        this.run("INSERT OR IGNORE INTO app_team VALUES (?, ?)", app.id, friend.id);
+        return done();
+      }
+      case "DELETE team": {
+        const gone = p[3] ?? "";
+        if (gone !== user.id) this.ownApp(user.id, app.id, true);
+        this.run("DELETE FROM app_team WHERE app_id = ? AND user_id = ?", app.id, gone);
+        return gone === user.id ? json({ ok: true }) : done();
+      }
+      case "POST transfer": {
+        this.ownApp(user.id, app.id, true);
+        const next = str(body.userId, "Person", 1, 50);
+        if (!this.teamOf(app.id).includes(next)) throw new HttpError(400, "Add them to the team first");
+        if (this.getUser(next).disabled) throw new HttpError(400, "Their account is turned off");
+        this.checkAppCount(next);
+        this.run("DELETE FROM app_team WHERE app_id = ? AND user_id = ?", app.id, next);
+        this.run("INSERT INTO app_team VALUES (?, ?)", app.id, user.id);
+        this.run("UPDATE apps SET owner_id = ? WHERE id = ?", next, app.id);
+        this.run("UPDATE users SET bot_owner = ? WHERE id = ?", next, app.id);
+        this.broadcastAll({ t: "user_update", d: toUser(this.getUser(app.id)) });
+        return done();
+      }
+    }
+    throw new HttpError(404, "Not found");
+  }
+
+  private async updateApp(c: Ctx, old: AppRow) {
+    const { body, user } = c;
+    // Everything is checked before anything is saved.
+    const next: Record<string, SqlStorageValue> = {};
+    const has = (key: string) => body[key] !== undefined;
+    if (has("name")) next.name = cleanName(body.name, "Name", 32);
+    if (has("description")) next.description = str(body.description, "Description", 0, 400).trim();
+    if (has("tags")) next.tags = JSON.stringify(parseTags(body.tags));
+    if (has("termsUrl")) next.terms_url = parseLink(body.termsUrl, "The terms of service link");
+    if (has("privacyUrl")) next.privacy_url = parseLink(body.privacyUrl, "The privacy policy link");
+    if (has("redirects")) next.redirects = JSON.stringify(parseRedirects(body.redirects));
+    if (has("publicClient")) next.public_client = body.publicClient === true ? 1 : 0;
+    if (has("codeGrant")) next.code_grant = body.codeGrant === true ? 1 : 0;
+    if (has("installScopes")) next.install_scopes = JSON.stringify(parseScopes(body.installScopes));
+    if (has("installRole")) next.install_role = body.installRole === "admin" ? "admin" : "member";
+    if (has("events")) next.events = JSON.stringify(parseEvents(body.events));
+    const intents = (body.intents ?? {}) as Record<string, unknown>;
+    for (const name of ["presence", "members", "content"]) {
+      if (typeof intents[name] === "boolean") next[`intent_${name}`] = intents[name] ? 1 : 0;
+    }
+    for (const [key, column, label] of [["interactionsUrl", "interactions_url", "The interactions address"], ["eventsUrl", "events_url", "The events address"]] as const) {
+      if (!has(key)) continue;
+      const address = parseEndpoint(body[key], label);
+      next[column] = address;
+      if (address && address !== old[column]) {
+        this.limit(`endpoint:${user.id}`, 20, 10 * 60_000);
+        const { private_key } = await this.withKeys(old);
+        await checkEndpoint(address, private_key!, { id: newId(), appId: old.id, type: "ping", token: "" });
+      }
+    }
+    if (has("iconFileId")) {
+      const file = this.claimProfileImage(body.iconFileId, user.id, old.icon_file);
+      next.icon_url = file?.url ?? null;
+      next.icon_file = file?.id ?? null;
+    }
+    const columns = Object.keys(next);
+    if (columns.length) this.run(`UPDATE apps SET ${columns.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...Object.values(next), old.id);
+  }
+
+  /** Lets an app know about something, if it asked to. */
+  private tellApp(app: AppRow, type: AppEvent, data: object) {
+    if (!app.events_url || !app.private_key || !(JSON.parse(app.events) as AppEvent[]).includes(type)) return;
+    this.ctx.waitUntil(
+      postSigned(app.events_url, app.private_key, { id: newId(), appId: app.id, type, createdAt: Date.now(), data }).then(
+        (res) => res.body?.cancel(),
+        (err) => console.warn("Couldn't tell an app about something", err),
+      ),
+    );
+  }
+
+  /** What older phone apps use, from when there were only bots. */
   private async botRoute(c: Ctx): Promise<Response> {
     const { req, p, body, user } = c;
     if (p.length === 1) {
       if (req.method === "GET") {
-        return json(
-          this.all<UserRow>("SELECT * FROM users WHERE bot_owner = ? AND disabled = 0 ORDER BY created_at", user.id).map(toUser),
-        );
+        return json(this.all<UserRow>("SELECT * FROM users WHERE bot_owner = ? AND disabled = 0 ORDER BY created_at", user.id).map(toUser));
       }
       if (req.method === "POST") {
-        const owned = Number(this.one("SELECT count(*) AS n FROM users WHERE bot_owner = ? AND disabled = 0", user.id)!.n);
-        if (owned >= MAX_BOTS_PER_USER) throw new HttpError(400, `You can have up to ${MAX_BOTS_PER_USER} bots`);
-        const username = str(body.username, "Username", 2, 24).toLowerCase().trim();
-        if (!/^[a-z0-9_]{2,24}$/.test(username) || username === "everyone") {
-          throw new HttpError(400, "Usernames are 2 to 24 letters, numbers or underscores");
-        }
-        if (this.one("SELECT 1 AS x FROM users WHERE username = ?", username)) {
-          throw new HttpError(409, "That username is taken");
-        }
-        const id = newId();
-        // An empty hash never matches, so nobody can log in as a bot.
-        this.run(
-          `INSERT INTO users (id, username, display_name, pw_hash, pw_salt, is_bot, bot_owner, created_at)
-           VALUES (?, ?, ?, '', '', 1, ?, ?)`,
-          id,
-          username,
-          body.displayName ? cleanName(body.displayName, "Display name", 32) : username,
-          user.id,
-          Date.now(),
-        );
-        const token = await this.createSession(id);
-        const bot = toUser(this.getUser(id));
-        this.broadcastAll({ t: "user_update", d: bot });
-        return json({ bot, token });
+        const username = this.freeUsername(body.username);
+        const app = this.createApp(user.id, body.displayName ? cleanName(body.displayName, "Display name", 32) : username, username, "old");
+        return json({ bot: toUser(this.getUser(app.id)), token: await this.createSession(app.id) });
       }
     }
-
     const bot = this.ownBot(user.id, p[1] ?? "");
-    if (req.method === "POST" && p[2] === "token") {
-      this.endAllSessions(bot.id);
-      return json({ token: await this.createSession(bot.id) });
-    }
+    if (req.method === "POST" && p[2] === "token") return json({ token: await this.newBotToken(bot.id) });
     if (req.method === "PATCH") return this.updateUser(c, bot, user.id);
     if (req.method === "DELETE") {
-      this.endAllSessions(bot.id);
-      for (const s of this.all<{ server_id: string }>("SELECT server_id FROM members WHERE user_id = ?", bot.id)) {
-        this.removeMember(s.server_id, bot.id);
-      }
-      // The row stays so old messages keep an author, but the name is freed.
-      this.run("UPDATE users SET disabled = 1, username = ?, commands = NULL WHERE id = ?", `deleted-${bot.id}`, bot.id);
-      this.broadcastAll({ t: "user_update", d: toUser(this.getUser(bot.id)) });
+      this.deleteApp(this.ownApp(user.id, bot.id, true));
       return json({ ok: true });
     }
     throw new HttpError(404, "Not found");
   }
 
+  // ----------------------------------------------------- what a bot can see
+
+  private intents(botId: string): { presence: boolean; members: boolean; content: boolean } {
+    const app = this.one<AppRow>("SELECT intent_presence, intent_members, intent_content FROM apps WHERE id = ?", botId);
+    return { presence: !!app?.intent_presence, members: !!app?.intent_members, content: !!app?.intent_content };
+  }
+
+  /** Everyone, or only itself and the people it has chats with for a bot that can't see members. */
+  private usersFor(user: UserRow): User[] {
+    if (!user.is_bot || this.intents(user.id).members) return this.all<UserRow>("SELECT * FROM users ORDER BY created_at").map(toUser);
+    return this.all<UserRow>(
+      `SELECT * FROM users WHERE id = ?1 OR id IN
+        (SELECT user_id FROM dm_members WHERE channel_id IN (SELECT channel_id FROM dm_members WHERE user_id = ?1)) ORDER BY created_at`,
+      user.id,
+    ).map(toUser);
+  }
+
+  private serverFor(user: UserRow, id: string): Server | null {
+    const server = this.loadServer(id);
+    if (!server || !user.is_bot || this.intents(user.id).members) return server;
+    return { ...server, members: server.members.filter((m) => m.userId === user.id) };
+  }
+
+  /** Without Message content, a bot only reads its own messages, direct messages and ones that mention it. */
+  private messageFor(user: { id: string; is_bot: number }, m: Message): Message {
+    if (!user.is_bot || this.intents(user.id).content) return m;
+    if (this.one("SELECT 1 AS x FROM channels WHERE id = ? AND type = 'dm'", m.channelId)) return m;
+    // What a message replies to was written by someone else, so it's hidden even on the bot's own.
+    const replyTo = m.replyTo && { ...m.replyTo, content: m.replyTo.authorId === user.id ? m.replyTo.content : "" };
+    if (m.authorId === user.id || m.mentions.includes(user.id)) return { ...m, replyTo };
+    const { components: _, ...rest } = m;
+    return { ...rest, content: "", attachments: [], embeds: [], previews: [], replyTo };
+  }
+
+  /** An event as a bot gets it, or null if it doesn't. */
+  private eventFor(botId: string, event: ServerEvent): ServerEvent | null {
+    switch (event.t) {
+      case "message_create":
+      case "message_update":
+        return { t: event.t, d: this.messageFor({ id: botId, is_bot: 1 }, event.d) };
+      case "user_update":
+        return event.d.id === botId || this.intents(botId).members ? event : null;
+      case "server_upsert":
+        return this.intents(botId).members ? event : { t: event.t, d: { ...event.d, members: event.d.members.filter((m) => m.userId === botId) } };
+      default:
+        return event;
+    }
+  }
+
+  // ----------------------------------------------------------------- oauth2
+
+  /** Checks a request for access, the same way when it's shown and when it's approved. */
+  private readRequest(user: UserRow, ask: Record<string, unknown>) {
+    const app = this.liveApp(ask.client_id);
+    if (!app) throw new HttpError(404, "This app doesn't exist anymore");
+    const scopes = ask.scope ? parseScopes(ask.scope) : (JSON.parse(app.install_scopes) as Scope[]);
+    if (!scopes.length) throw new HttpError(400, "This link doesn't ask for anything. It needs a scope.");
+    const redirectUri = typeof ask.redirect_uri === "string" && ask.redirect_uri ? ask.redirect_uri : null;
+    if (redirectUri && !(JSON.parse(app.redirects) as string[]).includes(redirectUri)) {
+      throw new HttpError(400, "This link's redirect_uri isn't one the app has saved in the Developer Panel");
+    }
+    if (!redirectUri && (app.code_grant || scopes.some((s) => s !== "bot"))) throw new HttpError(400, "This link is missing its redirect_uri");
+    if (ask.response_type && ask.response_type !== "code") throw new HttpError(400, "Only response_type=code works here");
+    const challenge = typeof ask.code_challenge === "string" && ask.code_challenge ? ask.code_challenge : null;
+    if (challenge && (ask.code_challenge_method !== "S256" || !/^[\w-]{43}$/.test(challenge))) throw new HttpError(400, "code_challenge_method has to be S256");
+    if (app.public_client && redirectUri && !challenge) throw new HttpError(400, "This app has to send a code_challenge");
+    if (scopes.includes("bot") && !this.getUser(app.id).bot_public) {
+      const team = app.owner_id === user.id || this.teamOf(app.id).includes(user.id);
+      if (!team) throw new HttpError(403, "This bot is private. Only the people who make it can add it to servers.");
+    }
+    const role: "member" | "admin" = ask.role === "admin" || (ask.role === undefined && app.install_role === "admin") ? "admin" : "member";
+    return { app, scopes, redirectUri, challenge, role };
+  }
+
+  private async oauthRoute(c: Ctx): Promise<Response> {
+    const { req, p, user, body } = c;
+    switch (`${req.method} ${p[1] ?? ""}`) {
+      case "GET authorize":
+        return json(this.describeRequest(user, Object.fromEntries(c.url.searchParams)));
+      case "POST authorize":
+        return this.approve(c, body);
+      case "GET grants": {
+        const grants = this.all<{ app_id: string; scopes: string; created_at: number }>("SELECT * FROM oauth_grants WHERE user_id = ? ORDER BY created_at DESC", user.id);
+        return json(
+          grants.map((g): AuthorizedApp => ({
+            app: this.appInfo(this.one<AppRow>("SELECT * FROM apps WHERE id = ?", g.app_id)!),
+            scopes: parseScopes(g.scopes),
+            createdAt: g.created_at,
+          })),
+        );
+      }
+      case "DELETE grants": {
+        this.endGrant(p[2] ?? "", user.id);
+        return json({ ok: true });
+      }
+    }
+    throw new HttpError(404, "Not found");
+  }
+
+  private endGrant(appId: string, userId: string) {
+    for (const table of ["oauth_codes", "oauth_tokens"]) this.run(`DELETE FROM ${table} WHERE app_id = ? AND user_id = ?`, appId, userId);
+    const had = this.one("DELETE FROM oauth_grants WHERE app_id = ? AND user_id = ? RETURNING app_id", appId, userId);
+    const app = this.liveApp(appId);
+    if (had && app) this.tellApp(app, "app_deauthorized", { user: toUser(this.getUser(userId)) });
+  }
+
+  private describeRequest(user: UserRow, ask: Record<string, unknown>): AuthorizeInfo {
+    const { app, scopes, redirectUri, role } = this.readRequest(user, ask);
+    const before = this.one<{ scopes: string }>("SELECT scopes FROM oauth_grants WHERE app_id = ? AND user_id = ?", app.id, user.id);
+    const needsServer = scopes.includes("bot") || scopes.includes("webhook");
+    return {
+      app: this.appInfo(app),
+      bot: toUser(this.getUser(app.id)),
+      scopes,
+      redirectUri,
+      role,
+      known: !needsServer && !!before && scopes.every((s) => before.scopes.split(" ").includes(s)),
+      userCount: this.userCount(app.id),
+      serverCount: Number(this.one("SELECT count(*) AS n FROM members WHERE user_id = ?", app.id)!.n),
+      servers: !needsServer
+        ? []
+        : this.all<{ server_id: string; role: Role }>("SELECT server_id, role FROM members WHERE user_id = ? AND role <> 'member' ORDER BY joined_at", user.id).map((m) => {
+            const s = this.loadServer(m.server_id)!;
+            return {
+              id: s.id,
+              name: s.name,
+              iconUrl: s.iconUrl,
+              hasBot: s.members.some((x) => x.userId === app.id),
+              canMakeAdmin: m.role === "owner",
+              channels: s.channels.filter((ch) => ch.type === "text").map((ch) => ({ id: ch.id, name: ch.name })),
+            };
+          }),
+    };
+  }
+
+  private async approve(c: Ctx, body: Record<string, unknown>): Promise<Response> {
+    const { user } = c;
+    this.limit(`authorize:${user.id}`, 30, 10 * 60_000);
+    const { app, scopes, redirectUri, challenge, role } = this.readRequest(user, body);
+    let serverId: string | null = null;
+    let channelId: string | null = null;
+    if (scopes.includes("webhook")) {
+      const ch = this.channelFor(str(body.channelId, "Channel", 1, 50), user.id);
+      if (!ch.server_id || ch.type !== "text") throw new HttpError(400, "Pick a text channel");
+      this.needRole(ch.server_id, user.id, "admin");
+      channelId = ch.id;
+      serverId = ch.server_id;
+    }
+    if (scopes.includes("bot")) {
+      const picked = str(body.serverId, "Server", 1, 50);
+      if (serverId && serverId !== picked) throw new HttpError(400, "Pick a channel in the same server");
+      serverId = picked;
+      this.needRole(serverId, user.id, "admin");
+      // With a code grant, the bot waits until its website has finished the job.
+      if (!app.code_grant) this.installBot(app, serverId, user.id, role);
+    }
+    const account = scopes.filter((s) => s !== "bot" && s !== "webhook");
+    let location: string | null = null;
+    if (redirectUri) {
+      const code = randomToken();
+      const hash = await sha256(code);
+      this.run(
+        "INSERT INTO oauth_codes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        hash, app.id, user.id, scopes.join(" "), redirectUri, challenge, serverId, channelId, role, Date.now() + CODE_MS,
+      );
+      location = addParams(redirectUri, {
+        code,
+        state: typeof body.state === "string" ? body.state : undefined,
+        server_id: serverId ?? undefined,
+      });
+      if (account.length) {
+        const before = this.one<{ scopes: string }>("SELECT scopes FROM oauth_grants WHERE app_id = ? AND user_id = ?", app.id, user.id);
+        const all = parseScopes([...account, ...(before?.scopes.split(" ") ?? [])]).join(" ");
+        this.run(
+          "INSERT INTO oauth_grants VALUES (?, ?, ?, ?) ON CONFLICT(app_id, user_id) DO UPDATE SET scopes = excluded.scopes",
+          app.id, user.id, all, Date.now(),
+        );
+      }
+    }
+    this.tellApp(app, "app_authorized", { user: toUser(user), scopes, serverId });
+    return json({ location });
+  }
+
+  /** Adds an app's bot to a server for an admin. Only a server's owner can hand out the admin role. */
+  private installBot(app: AppRow, serverId: string, byId: string, role: "member" | "admin") {
+    const mine = this.needRole(serverId, byId, "admin");
+    const admin = role === "admin" && mine === "owner";
+    if (!this.roleIn(serverId, app.id)) {
+      this.addMember(serverId, app.id, admin ? "admin" : "member");
+    } else if (admin) {
+      this.run("UPDATE members SET role = 'admin' WHERE server_id = ? AND user_id = ?", serverId, app.id);
+      this.pushServer(serverId);
+    }
+  }
+
+  /** The app behind a request for tokens, which proves itself with its secret. Public clients can't keep one. */
+  private async clientOf(req: Request, body: Record<string, unknown>): Promise<AppRow> {
+    let id = body.client_id;
+    let secret = body.client_secret;
+    const basic = /^Basic (.+)$/i.exec(req.headers.get("authorization") ?? "")?.[1];
+    if (basic) {
+      try {
+        const [user = "", ...pass] = atob(basic).split(":");
+        id = decodeURIComponent(user);
+        secret = decodeURIComponent(pass.join(":"));
+      } catch {
+        throw new OAuthError("invalid_client", "The Authorization header can't be read", 401);
+      }
+    }
+    const given = typeof secret === "string" && secret ? await sha256(secret) : null;
+    const app = this.liveApp(id);
+    const proven = app && (given ? !!app.secret_hash && safeEqual(given, app.secret_hash) : !!app.public_client);
+    if (!app || !proven) throw new OAuthError("invalid_client", "The client ID or secret is wrong", 401);
+    return app;
+  }
+
+  private async tokenRoute(req: Request, action: string, body: Record<string, unknown>, ip: string): Promise<Response> {
+    try {
+      this.limit(`oauth:${ip}`, 300, 60_000);
+      const app = await this.clientOf(req, body);
+      if (action === "revoke") {
+        const hash = await sha256(String(body.token ?? ""));
+        this.run("DELETE FROM oauth_tokens WHERE app_id = ?1 AND (access_hash = ?2 OR refresh_hash = ?2)", app.id, hash);
+        return json({});
+      }
+      if (body.grant_type === "authorization_code") return await this.exchangeCode(app, body, new URL(req.url).origin);
+      if (body.grant_type === "refresh_token") {
+        const hash = await sha256(String(body.refresh_token ?? ""));
+        // Each one works once. Taking it and checking it is a single step, so it can't be used twice at the same time.
+        const old = this.one<TokenRow>("DELETE FROM oauth_tokens WHERE refresh_hash = ? AND app_id = ? RETURNING *", hash, app.id);
+        if (!old || old.refresh_expires_at < Date.now() || this.getUser(old.user_id).disabled) {
+          throw new OAuthError("invalid_grant", "That refresh token has expired or was already used");
+        }
+        return json(await this.issueTokens(app.id, old.user_id, old.scopes));
+      }
+      throw new OAuthError("unsupported_grant_type", "grant_type has to be authorization_code or refresh_token");
+    } catch (err) {
+      if (err instanceof HttpError) throw new OAuthError(err.status === 429 ? "slow_down" : "invalid_request", err.message, err.status);
+      throw err;
+    }
+  }
+
+  private async exchangeCode(app: AppRow, body: Record<string, unknown>, origin: string): Promise<Response> {
+    const hash = await sha256(String(body.code ?? ""));
+    const code = this.one<{ user_id: string; scopes: string; redirect_uri: string; challenge: string | null; server_id: string | null; channel_id: string | null; role: "member" | "admin"; expires_at: number }>(
+      "DELETE FROM oauth_codes WHERE code_hash = ? AND app_id = ? RETURNING *",
+      hash,
+      app.id,
+    );
+    if (!code || code.expires_at < Date.now()) throw new OAuthError("invalid_grant", "That code has expired or was already used");
+    if (body.redirect_uri !== code.redirect_uri) throw new OAuthError("invalid_grant", "redirect_uri has to be the one the code was sent to");
+    if (code.challenge ? !(await provesChallenge(String(body.code_verifier ?? ""), code.challenge)) : app.public_client) {
+      throw new OAuthError("invalid_grant", "code_verifier doesn't match the code_challenge");
+    }
+    const user = this.getUser(code.user_id);
+    if (user.disabled) throw new OAuthError("invalid_grant", "That account has been turned off");
+    const scopes = code.scopes.split(" ");
+    let webhook: Webhook | undefined;
+    if (scopes.includes("bot") && app.code_grant) this.installBot(app, code.server_id!, user.id, code.role);
+    if (scopes.includes("webhook")) webhook = this.makeWebhook(this.channelFor(code.channel_id!, user.id), user.id, app.name, this.appInfo(app).iconUrl);
+    return json({
+      ...(await this.issueTokens(app.id, user.id, code.scopes)),
+      ...(code.server_id && { server: { id: code.server_id, name: this.loadServer(code.server_id)?.name } }),
+      ...(webhook && { webhook: { ...webhook, url: origin + webhook.path } }),
+    });
+  }
+
+  private async issueTokens(appId: string, userId: string, scopes: string) {
+    const [access, refresh] = [randomToken(), randomToken()];
+    const [accessHash, refreshHash] = [await sha256(access), await sha256(refresh)];
+    const now = Date.now();
+    this.run("INSERT INTO oauth_tokens VALUES (?, ?, ?, ?, ?, ?, ?)", accessHash, refreshHash, appId, userId, scopes, now + ACCESS_MS, now + REFRESH_MS);
+    return { access_token: access, token_type: "Bearer", expires_in: ACCESS_MS / 1000, refresh_token: refresh, scope: scopes };
+  }
+
+  /** What someone let an app do, from the access token it got. */
+  private async findGrant(token: string): Promise<{ app: AppRow; user: UserRow; scopes: string[]; expiresAt: number } | null> {
+    if (!token) return null;
+    const row = this.one<TokenRow>("SELECT * FROM oauth_tokens WHERE access_hash = ? AND expires_at > ?", await sha256(token), Date.now());
+    const app = row && this.liveApp(row.app_id);
+    const user = row && this.one<UserRow>("SELECT * FROM users WHERE id = ? AND disabled = 0", row.user_id);
+    return app && user ? { app, user, scopes: row.scopes.split(" "), expiresAt: row.expires_at } : null;
+  }
+
+  /** The few things an access token can do. Null when it isn't one. */
+  private async grantedRoute(req: Request, url: URL, key: string, p: string[]): Promise<Response | null> {
+    const grant = await this.findGrant((req.headers.get("authorization") ?? "").replace(/^Bearer /, ""));
+    if (!grant) return null;
+    const { user, scopes } = grant;
+    const need = (scope: Scope) => {
+      if (!scopes.includes(scope)) throw new HttpError(403, `This needs the ${scope} scope`, "missing_scope");
+    };
+    // For other websites, so paths need our address in front.
+    const full = (link: string | null) => (link?.startsWith("/") ? url.origin + link : link);
+    const person = (u: UserRow) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.display_name,
+      avatarUrl: full(u.avatar_url),
+      bannerUrl: full(u.banner_url),
+      pronouns: u.pronouns,
+      bio: u.bio,
+    });
+    if (key === "GET oauth2" && p[1] === "me") {
+      const info = this.appInfo(grant.app);
+      return json({ app: { ...info, iconUrl: full(info.iconUrl) }, scopes, expiresAt: grant.expiresAt, user: scopes.includes("identify") ? person(user) : null });
+    }
+    if (key === "GET me" && p.length === 1) {
+      need("identify");
+      return json({ ...person(user), ...(scopes.includes("email") && { email: user.email }) });
+    }
+    if (key === "GET me" && p[1] === "servers") {
+      need("servers");
+      return json(
+        this.all<{ id: string; name: string; icon_url: string | null; role: Role }>(
+          "SELECT s.id, s.name, s.icon_url, m.role FROM members m JOIN servers s ON s.id = m.server_id WHERE m.user_id = ? ORDER BY m.joined_at",
+          user.id,
+        ).map((s) => ({ id: s.id, name: s.name, iconUrl: full(s.icon_url), role: s.role })),
+      );
+    }
+    if (key === "GET friends" && p.length === 1) {
+      need("friends");
+      return json(this.friendsOf(user.id).filter((f) => f.state === "friend").map((f) => person(this.getUser(f.userId))));
+    }
+    throw new HttpError(403, "An access token can't do that", "missing_scope");
+  }
+
+  /** PUT servers/:id/members/:userId, for a bot with someone's permission to add them. */
+  private async addWithToken(c: Ctx): Promise<Response> {
+    const { p, user, body } = c;
+    if (p[2] !== "members" || !p[3] || !user.is_bot) throw new HttpError(404, "Not found");
+    this.needRole(p[1]!, user.id, "admin");
+    const grant = await this.findGrant(str(body.accessToken, "accessToken", 1, 200));
+    if (!grant || grant.app.id !== user.id || grant.user.id !== p[3] || !grant.scopes.includes("servers.join")) {
+      throw new HttpError(403, "That access token isn't from this person, or doesn't have the servers.join scope");
+    }
+    this.needRole(p[1]!, user.id, "admin");
+    const joined = !this.roleIn(p[1]!, grant.user.id);
+    if (joined) {
+      this.addMember(p[1]!, grant.user.id, "member");
+      this.announceJoin(p[1]!, grant.user.id);
+    }
+    return json({ joined });
+  }
+
+  // ------------------------------------------------------------ interactions
+
+  /** Requests waiting for an app to react. */
+  private readonly waiting = new Map<string, () => void>();
+
+  /** The app command in a message, if it starts with one. Two bots with the same one are told apart as /roll@dice. */
+  private readCommand(ch: ChannelRow, content: string) {
+    const typed = /^\/([\w-]{1,32})(?:@(\w{2,24}))?(?:\s+([\s\S]*))?$/.exec(content);
+    if (!typed) return null;
+    const people = this.audience(ch).flatMap((id) => this.one<UserRow>("SELECT * FROM users WHERE id = ? AND disabled = 0", id) ?? []);
+    for (const bot of people) {
+      if (!bot.is_bot || !bot.commands || (typed[2] && bot.username !== typed[2].toLowerCase())) continue;
+      const command = (JSON.parse(bot.commands) as BotCommand[]).find((x) => !x.type && x.options && x.name === typed[1]!.toLowerCase());
+      if (!command) continue;
+      const options = readOptions(command, typed[3]?.trim() ?? "", {
+        user: (name) => people.find((u) => u.username === name)?.id ?? null,
+        channel: (name) => (ch.server_id ? (this.one<{ id: string }>("SELECT id FROM channels WHERE server_id = ? AND lower(name) = ?", ch.server_id, name)?.id ?? null) : null),
+      });
+      return { bot, name: command.name, options };
+    }
+    return null;
+  }
+
+  private async runCommand(ch: ChannelRow, user: UserRow, { bot, name, options }: NonNullable<ReturnType<Hub["readCommand"]>>, messageId: number) {
+    try {
+      await this.interact(ch, user, bot.id, { type: "command", label: name, sourceId: messageId, command: { name, type: "slash", options } });
+    } catch (err) {
+      if (!(err instanceof HttpError)) console.error(err);
+      const content = err instanceof HttpError ? err.message : "Something went wrong with that command";
+      this.publish(ch, { authorId: bot.id, authorName: bot.display_name, content, embeds: [], canMentionEveryone: false, fileIds: [], original: null, webhookAvatar: undefined, onlyFor: user.id });
+    }
+  }
+
+  /** POST channels/:id/commands, for commands in the menu of a person or message. */
+  private async useMenuCommand({ body, user }: Ctx, ch: ChannelRow): Promise<Response> {
+    if (user.is_bot) throw new HttpError(403, "Bots can't use apps");
+    const type = body.type === "user" ? "user" : "message";
+    const name = str(body.name, "Command", 1, 32);
+    const bot = this.getUser(str(body.botId, "App", 1, 50));
+    const known = bot.commands && (JSON.parse(bot.commands) as BotCommand[]).some((x) => x.type === type && x.name === name);
+    if (!known) throw new HttpError(404, "That command is gone");
+    const target = type === "user" ? this.getUser(str(body.targetId, "Person", 1, 50)) : null;
+    const msg = type === "message" ? this.messageIn(ch, body.targetId, user.id) : null;
+    if (!target && !msg) throw new HttpError(404, "That message is gone");
+    await this.interact(ch, user, bot.id, {
+      type: "command",
+      label: name,
+      command: { name, type, options: {}, targetId: target?.id ?? msg!.id },
+      message: msg ? this.loadMessage(msg.id) : undefined,
+    });
+    return json({ ok: true });
+  }
+
+  /** POST channels/:id/messages/:mid/press, for a button or menu. */
+  private async pressComponent({ body, user }: Ctx, ch: ChannelRow, msg: MessageRow): Promise<Response> {
+    if (user.is_bot) throw new HttpError(403, "Bots can't use apps");
+    const id = str(body.customId, "customId", 1, 100);
+    const component = (JSON.parse(msg.components ?? "[]") as MessageComponent[][]).flat().find((x) => x.customId === id);
+    if (!component || component.disabled) throw new HttpError(400, "That can't be pressed anymore");
+    const base = { customId: id, sourceId: msg.id, message: this.loadMessage(msg.id) };
+    if (component.type === "button") {
+      await this.interact(ch, user, msg.author_id, { ...base, type: "button", label: component.label });
+    } else {
+      const given = Array.isArray(body.values) ? body.values : [];
+      const values = component.options.map((o) => o.value).filter((v) => given.includes(v));
+      if (values.length < component.min || values.length > component.max) throw new HttpError(400, "Pick a different number of options");
+      await this.interact(ch, user, msg.author_id, { ...base, type: "select", label: component.placeholder ?? "Menu", values });
+    }
+    return json({ ok: true });
+  }
+
+  /** POST interactions/:id/submit, with the answers to a form. */
+  private async submitModal({ p, body, user }: Ctx): Promise<Response> {
+    const from = this.one<InteractionRow>("SELECT * FROM interactions WHERE id = ? AND user_id = ? AND modal IS NOT NULL", p[1] ?? "", user.id);
+    if (p[2] !== "submit" || !from || from.created_at < Date.now() - INTERACTION_MS) throw new HttpError(404, "This form has expired");
+    const ch = this.channelFor(from.channel_id, user.id);
+    const modal = JSON.parse(from.modal!) as { customId: string; fields: ModalField[] };
+    const fields = readFields(modal.fields, body.fields);
+    const source = from.source_id ? this.messageIn(ch, from.source_id, user.id) : null;
+    await this.interact(ch, user, from.app_id, {
+      type: "modal",
+      label: from.label,
+      sourceId: source?.id,
+      customId: modal.customId,
+      fields,
+      message: source ? this.loadMessage(source.id) : undefined,
+    });
+    this.run("UPDATE interactions SET modal = NULL WHERE id = ?", from.id);
+    return json({ ok: true });
+  }
+
+  /** Tells an app someone used it, and waits for it to react. */
+  private async interact(
+    ch: ChannelRow,
+    user: UserRow,
+    appId: string,
+    use: { type: Interaction["type"]; label: string; sourceId?: number } & Pick<Interaction, "command" | "customId" | "values" | "fields" | "message">,
+  ): Promise<void> {
+    this.limit(`use:${user.id}`, 60, 60_000);
+    const app = this.liveApp(appId);
+    if (!app || !this.audience(ch).includes(appId)) throw new HttpError(404, "That app isn't here anymore");
+    const { label, sourceId, ...sent } = use;
+    const id = newId();
+    const token = randomToken();
+    this.run(
+      "INSERT INTO interactions (id, token, app_id, user_id, channel_id, type, label, source_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, token, appId, user.id, ch.id, use.type, label, sourceId ?? null, Date.now(),
+    );
+    const interaction: Interaction = {
+      ...sent,
+      id,
+      token,
+      appId,
+      user: toUser(user),
+      channelId: ch.id,
+      serverId: ch.server_id,
+      role: ch.server_id ? this.roleIn(ch.server_id, user.id) : null,
+    };
+    if (app.interactions_url) {
+      const { private_key } = await this.withKeys(app);
+      let said: unknown;
+      try {
+        const res = await postSigned(app.interactions_url, private_key!, interaction);
+        if (!res.ok) throw new Error(`It answered with ${res.status}`);
+        said = await res.json();
+      } catch (err) {
+        console.warn("An app didn't answer", err);
+        throw new HttpError(502, `${app.name} didn't respond`);
+      }
+      // It may have answered with its own request already.
+      const row = this.one<InteractionRow>("SELECT * FROM interactions WHERE id = ?", id);
+      if (row?.state !== "waiting") return;
+      try {
+        this.answer(row, (said ?? {}) as Record<string, unknown>);
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+        console.warn("An app's answer didn't work", err.message);
+        throw new HttpError(502, `${app.name} sent an answer that doesn't work`);
+      }
+      return;
+    }
+    const listening = this.conns().some(({ conn }) => conn.userId === appId);
+    if (!listening) throw new HttpError(503, `${app.name} isn't running right now`);
+    const answered = new Promise<boolean>((ok) => {
+      const late = setTimeout(() => ok(false), ANSWER_MS);
+      this.waiting.set(id, () => {
+        clearTimeout(late);
+        ok(true);
+      });
+    });
+    this.broadcast([appId], { t: "interaction_create", d: interaction });
+    const inTime = await answered;
+    this.waiting.delete(id);
+    if (!inTime) throw new HttpError(504, `${app.name} didn't respond`);
+  }
+
+  /** Requests to interactions/:id/:token. The token is enough, so no account is needed. */
+  private answerRoute(req: Request, p: string[], body: Record<string, unknown>): Response {
+    const row = this.one<InteractionRow>("SELECT * FROM interactions WHERE id = ?", p[1]!);
+    if (!row || !safeEqual(p[2]!, row.token) || row.created_at < Date.now() - INTERACTION_MS) throw new HttpError(404, "This interaction has expired");
+    this.limit(`answer:${row.app_id}`, 300, 60_000);
+    if (req.method === "POST" && p.length === 3) {
+      if (row.state !== "waiting") throw new HttpError(409, "This interaction already has an answer. Send more messages to /messages.");
+      return json({ message: this.answer(row, body) });
+    }
+    if (p[3] !== "messages") throw new HttpError(404, "Not found");
+    if (req.method === "POST" && p.length === 4) {
+      if (row.state === "waiting") throw new HttpError(400, "Answer the interaction first");
+      return json(this.sayFor(row, body));
+    }
+    const id = p[4] === "original" ? row.reply_id : Number(p[4]);
+    const msg = this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND interaction_id = ?", id || 0, row.id);
+    if (!msg) throw new HttpError(404, "That message is gone");
+    const ch = this.one<ChannelRow>("SELECT * FROM channels WHERE id = ?", msg.channel_id)!;
+    if (req.method === "PATCH") {
+      this.editAnswer(msg, body);
+      return this.pushMessage(ch, msg.id);
+    }
+    if (req.method === "DELETE") {
+      this.removeMessage(ch, msg);
+      return json({ ok: true });
+    }
+    throw new HttpError(404, "Not found");
+  }
+
+  private editAnswer(msg: MessageRow, body: Record<string, unknown>) {
+    const content = body.content === undefined ? msg.content : this.tidy(str(body.content, "Message", 0, MAX_MESSAGE_LENGTH));
+    this.editMessage(msg, content, body.embeds, body.components);
+  }
+
+  /** An app's first reaction to an interaction. */
+  private answer(row: InteractionRow, body: Record<string, unknown>): Message | null {
+    let message: Message | null = null;
+    switch (body.type) {
+      case "message":
+        message = this.sayFor(row, body);
+        break;
+      case "defer": {
+        // The message comes later, so show that it's working on it.
+        this.run("UPDATE interactions SET only_user = ? WHERE id = ?", body.onlyYou === true ? 1 : 0, row.id);
+        const ch = this.channelFor(row.channel_id, row.app_id);
+        this.broadcast(body.onlyYou === true ? [row.user_id] : this.audience(ch), { t: "typing", d: { channelId: ch.id, userId: row.app_id } });
+        break;
+      }
+      case "ack":
+        break;
+      case "update": {
+        const msg = this.one<MessageRow>("SELECT * FROM messages WHERE id = ? AND author_id = ?", row.source_id ?? 0, row.app_id);
+        if (!msg) throw new HttpError(400, "There's no message of this app's to update");
+        this.editAnswer(msg, body);
+        this.pushMessage(this.channelFor(row.channel_id, row.app_id), msg.id);
+        break;
+      }
+      case "modal": {
+        if (row.type === "modal") throw new HttpError(400, "A form can't open another form");
+        const modal = parseModal(body.modal);
+        this.run("UPDATE interactions SET modal = ? WHERE id = ?", JSON.stringify(modal), row.id);
+        this.broadcast([row.user_id], { t: "modal_open", d: { interactionId: row.id, botId: row.app_id, title: modal.title, fields: modal.fields } });
+        break;
+      }
+      default:
+        throw new HttpError(400, "An answer's type is message, defer, ack, update or modal");
+    }
+    this.run("UPDATE interactions SET state = 'answered' WHERE id = ?", row.id);
+    this.waiting.get(row.id)?.();
+    return message;
+  }
+
+  /** Posts a message as the app's bot, in answer to someone. */
+  private sayFor(row: InteractionRow, body: Record<string, unknown>): Message {
+    this.limit(`msg:${row.app_id}`, 60, 60_000);
+    const ch = this.channelFor(row.channel_id, row.app_id);
+    // Nobody gets answers in a place they've left.
+    this.channelFor(row.channel_id, row.user_id);
+    const first = row.reply_id === null;
+    const onlyYou = body.onlyYou === true || (first && !!row.only_user);
+    const typed = first && row.type === "command" && row.source_id ? this.one<MessageRow>("SELECT * FROM messages WHERE id = ?", row.source_id) : null;
+    const message = this.publish(ch, {
+      authorId: row.app_id,
+      authorName: this.getUser(row.app_id).display_name,
+      content: this.tidy(str(body.content ?? "", "Message", 0, MAX_MESSAGE_LENGTH)),
+      embeds: parseEmbeds(body.embeds),
+      components: parseComponents(body.components),
+      canMentionEveryone: !ch.server_id || this.isModerator(ch, row.app_id),
+      fileIds: [],
+      original: typed,
+      webhookAvatar: undefined,
+      usedBy: first && !typed ? { userId: row.user_id, name: row.label } : null,
+      onlyFor: onlyYou ? row.user_id : null,
+      interactionId: row.id,
+    });
+    if (first) this.run("UPDATE interactions SET reply_id = ? WHERE id = ?", message.id, row.id);
+    return message;
+  }
+
+  // ------------------------------------------------------ commands, webhooks
+
   private setCommands(c: Ctx): Response {
     if (!c.user.is_bot) throw new HttpError(403, "Only bots can register commands");
     const commands = parseCommands(c.body.commands);
-    this.run("UPDATE users SET commands = ? WHERE id = ?", JSON.stringify(commands), c.user.id);
-    this.broadcastAll({ t: "user_update", d: toUser(this.getUser(c.user.id)) });
+    this.saveCommands(c.user.id, commands);
     return json(commands);
+  }
+
+  private saveCommands(botId: string, commands: BotCommand[]) {
+    this.run("UPDATE users SET commands = ? WHERE id = ?", JSON.stringify(commands), botId);
+    this.broadcastAll({ t: "user_update", d: toUser(this.getUser(botId)) });
   }
 
   private createWebhook(c: Ctx, ch: ChannelRow): Response {
     if (!ch.server_id || ch.type !== "text") throw new HttpError(400, "Webhooks only work in text channels");
     this.needRole(ch.server_id, c.user.id, "admin");
+    return json(this.makeWebhook(ch, c.user.id, cleanName(c.body.name, "Webhook name", 50), webImage(c.body.avatarUrl)));
+  }
+
+  private makeWebhook(ch: ChannelRow, creatorId: string, name: string, avatarUrl: string | null): Webhook {
     const count = Number(this.one("SELECT count(*) AS n FROM webhooks WHERE channel_id = ?", ch.id)!.n);
     if (count >= MAX_WEBHOOKS_PER_CHANNEL) {
       throw new HttpError(400, `A channel can have up to ${MAX_WEBHOOKS_PER_CHANNEL} webhooks`);
@@ -1850,13 +2894,13 @@ export class Hub extends DurableObject<Env> {
       id,
       ch.id,
       ch.server_id,
-      c.user.id,
-      cleanName(c.body.name, "Webhook name", 50),
-      webImage(c.body.avatarUrl),
+      creatorId,
+      name,
+      avatarUrl,
       randomToken(24),
       Date.now(),
     );
-    return json(toWebhook(this.one<WebhookRow>("SELECT * FROM webhooks WHERE id = ?", id)!));
+    return toWebhook(this.one<WebhookRow>("SELECT * FROM webhooks WHERE id = ?", id)!);
   }
 
   private manageWebhook(c: Ctx): Response {
@@ -1911,8 +2955,7 @@ export class Hub extends DurableObject<Env> {
         return this.pushMessage(ch, msg.id);
       }
       if (req.method === "DELETE") {
-        this.destroyMessage(msg.id);
-        this.broadcast(this.audience(ch), { t: "message_delete", d: { id: msg.id, channelId: ch.id } });
+        this.removeMessage(ch, msg);
         return json({ ok: true });
       }
     }
@@ -2110,6 +3153,8 @@ export class Hub extends DurableObject<Env> {
         for (const bot of this.all<{ id: string }>("SELECT id FROM users WHERE bot_owner = ?", target.id)) {
           this.endAllSessions(bot.id);
         }
+        this.run("DELETE FROM oauth_tokens WHERE user_id = ?1 OR app_id IN (SELECT id FROM apps WHERE owner_id = ?1)", target.id);
+        this.run("DELETE FROM oauth_codes WHERE user_id = ?1 OR app_id IN (SELECT id FROM apps WHERE owner_id = ?1)", target.id);
       }
       this.broadcastAll({ t: "user_update", d: toUser(this.getUser(target.id)) });
       return json({ ok: true });
@@ -2259,8 +3304,10 @@ export class Hub extends DurableObject<Env> {
     const text = JSON.stringify(event);
     for (const { ws, conn } of this.conns()) {
       if (!wanted.has(conn.userId!)) continue;
+      const seen = conn.bot ? this.eventFor(conn.userId!, event) : event;
+      if (!seen) continue;
       try {
-        ws.send(text);
+        ws.send(seen === event ? text : JSON.stringify(seen));
       } catch {
         // As above.
       }
@@ -2353,13 +3400,14 @@ export class Hub extends DurableObject<Env> {
     conn.sessionHash = hash;
     conn.active = !!msg.active;
     conn.bro = msg.bro === true;
+    conn.bot = !!user.is_bot;
     if (msg.status && STATUSES.includes(msg.status)) conn.status = msg.status;
     this.saveConn(ws, conn);
 
     const servers = this.all<{ server_id: string }>(
       "SELECT server_id FROM members WHERE user_id = ? ORDER BY joined_at",
       user.id,
-    ).map((r) => this.loadServer(r.server_id)!);
+    ).map((r) => this.serverFor(user, r.server_id)!);
     const dmRows = this.all<ChannelRow>(
       `SELECT c.* FROM channels c JOIN dm_members d ON d.channel_id = c.id WHERE d.user_id = ?
        ORDER BY c.last_message_id DESC`,
@@ -2372,7 +3420,7 @@ export class Hub extends DurableObject<Env> {
     const visible = new Set([...dmRows, ...serverRows].map((ch) => ch.id));
     const conns = this.conns();
     const presence: Record<string, PresenceStatus> = {};
-    for (const id of new Set(conns.map(({ conn: x }) => x.userId!))) {
+    for (const id of user.is_bot && !this.intents(user.id).presence ? [] : new Set(conns.map(({ conn: x }) => x.userId!))) {
       const status = this.presenceOf(id);
       if (status !== "offline") presence[id] = status === "bro" && !conn.bro ? "online" : status;
     }
@@ -2382,7 +3430,7 @@ export class Hub extends DurableObject<Env> {
       d: {
         connId: conn.id,
         me: toUser(user),
-        users: this.all<UserRow>("SELECT * FROM users ORDER BY created_at").map(toUser),
+        users: this.usersFor(user),
         servers,
         dms: dmRows.map((ch) => this.toChannel(ch)),
         friends: this.friendsOf(user.id),
@@ -2415,6 +3463,7 @@ export class Hub extends DurableObject<Env> {
   private pushPresence(userId: string) {
     const status = this.presenceOf(userId);
     for (const { ws, conn } of this.conns()) {
+      if (conn.bot && !this.intents(conn.userId!).presence) continue;
       this.send(ws, { t: "presence", d: { userId, status: status === "bro" && !conn.bro ? "online" : status } });
     }
   }
@@ -2554,6 +3603,9 @@ export class Hub extends DurableObject<Env> {
     this.run("DELETE FROM resets WHERE expires_at < ?", now);
     this.run("DELETE FROM email_checks WHERE expires_at < ?", now);
     this.run("DELETE FROM invites WHERE expires_at < ?", now);
+    this.run("DELETE FROM oauth_codes WHERE expires_at < ?", now);
+    this.run("DELETE FROM oauth_tokens WHERE refresh_expires_at < ?", now);
+    this.run("DELETE FROM interactions WHERE created_at < ?", now - DAY);
   }
 }
 
@@ -2564,7 +3616,9 @@ const RANK: Record<Role, number> = { member: 0, admin: 1, owner: 2 };
 /** The parts of the API a bot token can use. */
 const BOT_ROUTES = new Set(["me", "commands", "users", "servers", "channels", "dms", "search", "ice", "webhooks", "invites"]);
 
-const encodeEmbeds = (embeds: Embed[]) => (embeds.length ? JSON.stringify(embeds) : null);
+const NO_CONTENT = "Turn on Message content for this bot in the Developer Panel first";
+
+const encodeList = (list: unknown[]) => (list.length ? JSON.stringify(list) : null);
 
 const inviteUsable = (i: Invite) =>
   (i.expiresAt === null || i.expiresAt > Date.now()) && (i.maxUses === null || i.uses < i.maxUses);
@@ -2584,6 +3638,14 @@ function str(value: unknown, label: string, min: number, max: number): string {
   }
   if (value.length > max) throw new HttpError(400, `${label} can be up to ${max} characters`);
   return value;
+}
+
+function validUsername(value: unknown): string {
+  const username = str(value, "Username", 2, 24).toLowerCase().trim();
+  if (!/^[a-z0-9_]{2,24}$/.test(username) || username === "everyone") {
+    throw new HttpError(400, "Usernames are 2 to 24 letters, numbers or underscores");
+  }
+  return username;
 }
 
 function cleanName(value: unknown, label: string, max: number): string {
@@ -2619,6 +3681,7 @@ const IMAGE_LINK = /^https?:\/\/([^\s<>()\]]+\.(png|jpe?g|gif|webp|avif|bmp)|(ww
 const stripCode = (s: string) => s.replace(/```[\s\S]*?```|`[^`\n]*`/g, " ");
 
 function toUser(u: UserRow): User {
+  const commands = u.commands ? (JSON.parse(u.commands) as BotCommand[]) : [];
   return {
     id: u.id,
     username: u.username,
@@ -2632,7 +3695,9 @@ function toUser(u: UserRow): User {
     disabled: !!u.disabled,
     isBot: !!u.is_bot,
     botOwnerId: u.bot_owner,
-    commands: u.commands ? (JSON.parse(u.commands) as BotCommand[]) : [],
+    // Apart, because older phone apps would suggest every one as a slash command.
+    commands: commands.filter((c) => !c.type),
+    ...(u.is_bot && { botPublic: !!u.bot_public, menuCommands: commands.filter((c) => c.type) }),
   };
 }
 
