@@ -2,7 +2,7 @@ import { IMAGE_HOST_TYPES, MAX_UPLOAD_BYTES } from "../../shared/protocol";
 import type { Env } from "./env";
 import { HttpError, json, secureUrl } from "./util";
 import { playerPage } from "./players";
-import { e2Link, e2Put, hasE2, imageHostPut } from "./storage";
+import { e2Link, e2Put, handover, hasE2, imageHostPut } from "./storage";
 
 export { Hub } from "./hub";
 
@@ -101,6 +101,14 @@ async function upload(request: Request, url: URL, env: Env, hub: HubStub): Promi
 async function download(request: Request, url: URL, env: Env, hub: HubStub, id: string): Promise<Response> {
   const file = await hub.findFile(id, url.searchParams.get("t"));
   if (!file) throw new HttpError(404, "That file doesn't exist, or you can't open it");
-  const location = file.movedTo ?? (await e2Link(env, file.key, file.type, file.name, url.searchParams.has("download")));
+  const save = url.searchParams.has("download");
+  if (request.method === "HEAD" && !file.movedTo) {
+    // Links to e2 only work for opening a file, so apps that ask about it first are answered here.
+    const as = handover(file.type, file.name, save);
+    return new Response(null, {
+      headers: { "content-type": as.type, "content-length": String(file.size), "content-disposition": as.disposition, "accept-ranges": "bytes", "cache-control": "private, max-age=3600" },
+    });
+  }
+  const location = file.movedTo ?? (await e2Link(env, file.key, file.type, file.name, save));
   return new Response(null, { status: 302, headers: { location, "cache-control": "private, max-age=3600" } });
 }

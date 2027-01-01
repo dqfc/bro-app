@@ -2020,11 +2020,11 @@ export class Hub extends DurableObject<Env> {
   async findFile(
     id: string,
     ticket: string | null,
-  ): Promise<{ key: string; name: string; type: string; movedTo: string | null } | null> {
+  ): Promise<{ key: string; name: string; type: string; size: number; movedTo: string | null } | null> {
     const f = this.one<FileRow>("SELECT * FROM files WHERE id = ? AND ready = 1", id);
     if (!f) return null;
     if (f.scope === "pending" && f.uploader_id !== (await this.checkTicket(ticket ?? ""))) return null;
-    return { key: f.object_key ?? "", name: f.name, type: f.type, movedTo: f.url };
+    return { key: f.object_key ?? "", name: f.name, type: f.type, size: f.size, movedTo: f.url };
   }
 
   // Tickets change weekly rather than per link, so devices can cache files.

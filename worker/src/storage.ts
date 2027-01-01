@@ -56,19 +56,24 @@ export async function e2Get(env: Env, key: string): Promise<Response> {
 
 const HALF_DAY = 12 * 60 * 60_000;
 
-/** A link that opens a stored file straight from e2, for at least the next 12 hours. */
-export async function e2Link(env: Env, key: string, type: string, name: string, download: boolean): Promise<string> {
+/** How a file is handed over. Anything that isn't plain media is saved instead of opened, so an uploaded page can't run. */
+export function handover(type: string, name: string, download: boolean): { type: string; disposition: string } {
   const inline = !download && INLINE.test(type);
   const ascii = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16));
+  return {
+    type: inline ? type : "application/octet-stream",
+    disposition: `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encoded}`,
+  };
+}
+
+/** A link that opens a stored file straight from e2, for at least the next 12 hours. */
+export async function e2Link(env: Env, key: string, type: string, name: string, download: boolean): Promise<string> {
+  const as = handover(type, name, download);
   const url = new URL(e2ObjectUrl(env, key));
   url.searchParams.set("X-Amz-Expires", String((2 * HALF_DAY) / 1000));
-  // Anything that isn't plain media is saved instead of opened, so an uploaded page can't run.
-  url.searchParams.set("response-content-type", inline ? type : "application/octet-stream");
-  url.searchParams.set(
-    "response-content-disposition",
-    `${inline ? "inline" : "attachment"}; filename="${ascii}"; filename*=UTF-8''${encoded}`,
-  );
+  url.searchParams.set("response-content-type", as.type);
+  url.searchParams.set("response-content-disposition", as.disposition);
   url.searchParams.set("response-cache-control", "private, max-age=604800, immutable");
   // Signed as of the last half day, so the link stays the same and browsers can cache the file.
   const at = new Date(Math.floor(Date.now() / HALF_DAY) * HALF_DAY);

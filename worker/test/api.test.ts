@@ -273,6 +273,12 @@ describe("files", () => {
     expect((await fetch(url)).headers.get("content-disposition")).toMatch(/^inline; filename="clip.mp4"/);
     expect((await fetch(`${url}?download=1`)).headers.get("content-disposition")).toMatch(/^attachment/);
 
+    // Some apps ask about a link before they open it.
+    const about = await fetch(url, { method: "HEAD" });
+    expect([about.status, about.redirected, about.headers.get("content-type"), about.headers.get("content-length")]).toEqual([200, false, "video/mp4", "200000"]);
+    expect(about.headers.get("content-disposition")).toMatch(/^inline; filename="clip.mp4"/);
+    expect((await fetch(`${url}?download=1`, { method: "HEAD" })).headers.get("content-disposition")).toMatch(/^attachment/);
+
     expect(await storedKeys()).toContain(`/bro/files/${up.data.id}`);
     await call("DELETE", `channels/${dm.id}/messages/${msg.id}`, undefined, owner);
     await expect.poll(storedKeys).not.toContain(`/bro/files/${up.data.id}`);
