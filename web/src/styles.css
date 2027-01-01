@@ -455,6 +455,15 @@ a.mention:hover { text-decoration: underline; }
 .gallery-item.hidden { display: grid; place-items: center; color: var(--soft); font-weight: 600; }
 @container (max-width: 230px) { .video-buttons a { display: none; } }
 .player:hover .video-start { background: var(--go); color: var(--go-ink); }
+.components { display: grid; gap: 8px; margin-top: 6px; }
+.components .btn { min-height: 34px; padding: 0 14px; font-size: 14px; }
+.components .btn svg { width: 14px; height: 14px; }
+.components .btn.plain.primary { background: #4a6cf0; color: #fff; }
+.components select.input { width: min(400px, 100%); }
+.pick-many { display: grid; gap: 8px; justify-items: start; width: min(400px, 100%); margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: var(--field); }
+.pick-many legend { float: left; padding: 0; font-weight: 600; }
+.only-you { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin-top: 4px; color: var(--soft); font-size: 13px; }
+.only-you svg.lucide { width: 14px; height: 14px; }
 .embed dl { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .embed dl > div { flex: 1 0 100%; }
 .embed dl > .inline { flex: 1 0 28%; }

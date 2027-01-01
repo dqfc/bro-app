@@ -155,7 +155,11 @@ export function Composer({ channel, title }: { channel: Channel; title: string }
         if (!bot?.isBot) return [];
         return bot.commands
           .filter((c) => c.name.startsWith(command[1]!.toLowerCase()))
-          .map((c) => ({ insert: `/${c.name} `, label: `/${c.name} ${c.usage}`.trim(), detail: c.description || bot.displayName, userId: id }));
+          .map((c) => ({
+            // Says whose it is when two bots have the same one.
+            insert: c.options && members.some((m) => m !== id && users[m]?.commands.some((x) => x.options && x.name === c.name)) ? `/${c.name}@${bot.username} ` : `/${c.name} `, label: `/${c.name} ${c.usage}`.trim(), detail: c.description || bot.displayName,
+            userId: id,
+          }));
       });
       return { word: before, suggestions: list.slice(0, 8) };
     }

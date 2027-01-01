@@ -13,7 +13,7 @@ struct SettingsView: View {
                     NavigationLink { AccountSettings(me: me) } label: { Label("Account", systemImage: "person.crop.circle") }
                     NavigationLink { VoiceSettings() } label: { Label("Voice and video", systemImage: "mic") }
                     NavigationLink { LookSettings() } label: { Label("Look and sound", systemImage: "paintbrush") }
-                    NavigationLink { BotSettings() } label: { Label("Bots", systemImage: "cpu") }
+                    NavigationLink { AppSettings() } label: { Label("Apps", systemImage: "cpu") }
                 }
                 if me.isAppOwner {
                     Section("For the app owner") {
@@ -226,72 +226,18 @@ private struct LookSettings: View {
     }
 }
 
-private struct BotSettings: View {
-    @State private var store = Store.shared
-    @State private var username = ""
-    @State private var displayName = ""
-    @State private var token: (name: String, value: String)?
-    @State private var action = Action()
-    private struct Made: Decodable { var bot: User; var token: String }
-    private struct Fresh: Decodable { var token: String }
-
+private struct AppSettings: View {
     var body: some View {
-        let bots = store.users.values.filter { $0.botOwnerId == store.me?.id && !$0.disabled }.sorted { $0.username < $1.username }
         Form {
             Section {
-                if let docs = URL(string: "\(Session.server)/docs/#bots") { Link("Read the API docs", destination: docs) }
+                if let panel = URL(string: "\(Session.server)/developers/") { Link("Open Developer Panel", destination: panel) }
+                if let docs = URL(string: "\(Session.server)/docs/") { Link("Read the API docs", destination: docs) }
             } footer: {
-                Text("A bot is an account your own program controls. It can read and send messages, react, and offer slash commands.")
-            }
-            if let token {
-                Section {
-                    Text(token.value).font(.footnote.monospaced()).textSelection(.enabled)
-                    Button("Copy token", systemImage: "doc.on.doc") { copy(token.value, "Token copied") }
-                } header: {
-                    Text("Token for \(token.name)")
-                } footer: {
-                    Text("Copy it now, because it won't be shown again. Anyone who has it controls the bot.")
-                }
-            }
-            Section("New bot") {
-                TextField("Username", text: $username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                TextField("Display name", text: $displayName)
-                SubmitButton("Create bot", action, disabled: username.isEmpty) {
-                    action.run {
-                        let made: Made = try await Api.call("POST", "bots", ["username": username, "displayName": displayName])
-                        token = (made.bot.displayName, made.token)
-                        username = ""
-                        displayName = ""
-                    }
-                }
-            }
-            ForEach(bots) { bot in
-                Section(bot.displayName) {
-                    ImageField(path: "bots/\(bot.id)", field: "avatarFileId", hasImage: bot.avatarUrl != nil) { Avatar(user: bot, size: 48, presence: true) }
-                    LabeledContent("Username", value: "@\(bot.username)")
-                    ForEach(store.servers.filter { s in store.canManage(s.id) && !s.members.contains { $0.userId == bot.id } }) { s in
-                        Button("Add to \(s.name)") {
-                            attempt {
-                                try await Api.raw("POST", "servers/\(s.id)/bots", ["botId": bot.id])
-                                store.say("\(bot.displayName) was added")
-                            }
-                        }
-                    }
-                    Button("New token") {
-                        action.run {
-                            let fresh: Fresh = try await Api.call("POST", "bots/\(bot.id)/token", [:])
-                            token = (bot.displayName, fresh.token)
-                        }
-                    }
-                    ConfirmButton(
-                        title: "Delete \(bot.displayName)?", message: "Its token stops working and it leaves every server. Its messages stay.", action: "Delete bot",
-                        run: { try await Api.raw("DELETE", "bots/\(bot.id)") }, label: { Text("Delete bot") }
-                    )
-                }
+                Text("Bots, slash commands and logging in to other websites with Bro app are all set up in the Developer Panel, which opens in your browser. Bots you made before are there too.")
             }
         }
         .nightPage()
-        .navigationTitle("Bots")
+        .navigationTitle("Apps")
     }
 }
 

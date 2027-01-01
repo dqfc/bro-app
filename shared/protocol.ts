@@ -7,7 +7,11 @@ export const MAX_NOTE_LENGTH = 1000;
 export const MAX_FAVORITE_GIFS = 500;
 export const MESSAGE_PAGE = 50;
 export const MAX_EMBEDS = 5;
-export const MAX_BOTS_PER_USER = 10;
+/** Each application has one bot, so this covers both. */
+export const MAX_APPS_PER_USER = 25;
+export const MAX_REDIRECTS = 10;
+export const MAX_TEAM = 10;
+export const MAX_EMOJIS_PER_APP = 50;
 export const MAX_WEBHOOKS_PER_CHANNEL = 10;
 export const MAX_EMOJIS_PER_SERVER = 100;
 export const MAX_EMOJI_BYTES = 1024 * 1024;
@@ -40,6 +44,19 @@ export interface User {
   /** Bots only: who made it, and the slash commands it suggests. */
   botOwnerId: string | null;
   commands: BotCommand[];
+  /** Bots only: whether anyone can add it to their server. */
+  botPublic?: boolean;
+  /** Bots only: commands in the Apps menu of people and messages. */
+  menuCommands?: BotCommand[];
+}
+
+export type OptionType = "string" | "integer" | "number" | "boolean" | "user" | "channel";
+export interface CommandOption {
+  name: string;
+  description: string;
+  type: OptionType;
+  required: boolean;
+  choices?: { name: string; value: string | number }[];
 }
 
 export interface BotCommand {
@@ -47,6 +64,142 @@ export interface BotCommand {
   description: string;
   /** Shown after the name, such as "<dice>". */
   usage: string;
+  /** "user" and "message" commands are in the Apps menu of a profile or message. Left out for slash commands. */
+  type?: "user" | "message";
+  /** Set when the app gets an interaction for it. Without this, it's only a suggestion and the bot reads the message. */
+  options?: CommandOption[];
+}
+
+export type ButtonStyle = "primary" | "secondary" | "success" | "danger";
+/** Things to press under a bot's message. */
+export type MessageComponent =
+  | { type: "button"; label: string; style: ButtonStyle; customId?: string; url?: string; disabled?: true }
+  | {
+      type: "select";
+      customId: string;
+      placeholder?: string;
+      min: number;
+      max: number;
+      options: { label: string; value: string; description?: string }[];
+      disabled?: true;
+    };
+
+export interface ModalField {
+  customId: string;
+  label: string;
+  style: "short" | "paragraph";
+  placeholder?: string;
+  value?: string;
+  required: boolean;
+  min: number;
+  max: number;
+}
+/** A form an app opens for one person. */
+export interface ModalForm {
+  /** Where to send the answers. */
+  interactionId: string;
+  botId: string;
+  title: string;
+  fields: ModalField[];
+}
+
+/** What an app gets when someone uses it. */
+export interface Interaction {
+  id: string;
+  /** Lets the app answer for 15 minutes. */
+  token: string;
+  appId: string;
+  type: "ping" | "command" | "button" | "select" | "modal";
+  user?: User;
+  channelId?: string;
+  serverId?: string | null;
+  /** Their role, in a server. */
+  role?: Role | null;
+  command?: { name: string; type: "slash" | "user" | "message"; options: Record<string, string | number | boolean>; targetId?: string | number };
+  /** What was pressed, or which form was filled in. */
+  customId?: string;
+  /** Choices from a select. */
+  values?: string[];
+  /** Answers from a form, by customId. */
+  fields?: Record<string, string>;
+  /** The message it was used on. */
+  message?: Message;
+}
+
+// ------------------------------------------------- applications and OAuth2
+
+export const SCOPES = {
+  identify: "See your username, display name and picture",
+  email: "See your email address",
+  servers: "See which servers you're in",
+  friends: "See your friends list",
+  "servers.join": "Add you to servers",
+  bot: "Add a bot to a server",
+  webhook: "Post messages in a channel you pick",
+} as const;
+export type Scope = keyof typeof SCOPES;
+
+/** What everyone can see about an application. */
+export interface AppInfo {
+  id: string;
+  name: string;
+  description: string;
+  iconUrl: string | null;
+  tags: string[];
+  termsUrl: string | null;
+  privacyUrl: string | null;
+}
+
+export const APP_EVENTS = {
+  app_authorized: "Someone authorizes your app or adds it to a server",
+  app_deauthorized: "Someone removes your app's access",
+  bot_removed: "Your bot is removed from a server",
+} as const;
+export type AppEvent = keyof typeof APP_EVENTS;
+
+/** An application, for the people who work on it. */
+export interface Application extends AppInfo {
+  ownerId: string;
+  teamIds: string[];
+  bot: User;
+  createdAt: number;
+  publicKey: string;
+  hasSecret: boolean;
+  publicClient: boolean;
+  redirects: string[];
+  codeGrant: boolean;
+  intents: { presence: boolean; members: boolean; content: boolean };
+  installScopes: Scope[];
+  installRole: "member" | "admin";
+  interactionsUrl: string | null;
+  eventsUrl: string | null;
+  events: AppEvent[];
+  emojis: CustomEmoji[];
+  servers: { id: string; name: string; iconUrl: string | null; memberCount: number; role: Role }[];
+  /** How many people have authorized it. */
+  userCount: number;
+}
+
+/** What the consent page needs to ask. */
+export interface AuthorizeInfo {
+  app: AppInfo;
+  bot: User;
+  scopes: Scope[];
+  redirectUri: string | null;
+  role: "member" | "admin";
+  /** Everything asked for was allowed before. */
+  known: boolean;
+  userCount: number;
+  serverCount: number;
+  /** Servers you can add a bot or webhook to. */
+  servers: { id: string; name: string; iconUrl: string | null; hasBot: boolean; canMakeAdmin: boolean; channels: { id: string; name: string }[] }[];
+}
+
+/** An app you've given access to your account. */
+export interface AuthorizedApp {
+  app: AppInfo;
+  scopes: Scope[];
+  createdAt: number;
 }
 
 export interface EmbedMedia {
@@ -183,6 +336,12 @@ export interface Message {
   mentions: string[];
   mentionsEveryone: boolean;
   embeds: Embed[];
+  /** Rows of buttons and menus, from a bot. */
+  components?: MessageComponent[][];
+  /** Set when this answers someone's use of an app other than by message. */
+  usedBy?: { userId: string; name: string } | null;
+  /** Only the person reading it can see it. */
+  onlyYou?: true;
   /** Cards about the links in it, which come a moment later. */
   previews: Embed[];
   /** Set when a webhook posted this. authorId is then the webhook's id. */
@@ -322,7 +481,9 @@ export type ServerEvent =
   | { t: "voice_leave"; d: { connId: string; userId: string; channelId: string } }
   | { t: "voice_kicked"; d: { reason: string } }
   | { t: "call_ring"; d: { channelId: string; fromUserId: string } }
-  | { t: "signal"; d: { from: string; data: SignalData } };
+  | { t: "signal"; d: { from: string; data: SignalData } }
+  | { t: "interaction_create"; d: Interaction }
+  | { t: "modal_open"; d: ModalForm };
 
 export interface StorageInfo {
   usedBytes: number;

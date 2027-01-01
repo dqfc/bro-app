@@ -9,7 +9,9 @@ Replace `https://YOUR-BRO-APP` in the examples with the address you open Bro app
 | You want to | Use |
 |---|---|
 | Send messages from another service, such as build results or alerts | A [webhook](#webhooks) |
-| Read messages, answer commands, or react | A [bot](#bots) |
+| Read messages, or react | A [bot](#bots) |
+| Answer slash commands, buttons and forms | [Interactions](#interactions) |
+| Let people log in to your website with Bro app | [OAuth2](#oauth2) |
 | Listen or play audio in calls | A [bot in a call](#calls) |
 
 ## Webhooks
@@ -106,11 +108,27 @@ Previews arrive a moment after the message, in a `message_update`. Links inside 
 
 A bot is an account that your program controls.
 
-1. In Bro app, open **Settings**, then **Bots**, and create one.
-2. Copy its token. It's shown once, and anyone who has it controls the bot. If it leaks, press **New token** and the old one stops working.
-3. Pick a server under **Add to server**. You need to be an admin there.
+Every bot belongs to an application, which you make in the [Developer Panel](/developers/). The application, its bot and its OAuth2 client all have the same ID.
 
-A bot sees every channel in the servers it's in, and any direct message that includes it. If you make it an admin, it can also manage channels and delete other people's messages.
+1. Open the Developer Panel and create an application.
+2. Under **Bot**, press **New token** and copy it. It's shown once, and anyone who has it controls the bot. If it leaks, make a new one and the old one stops working.
+3. Under **Installation**, open the install link and pick a server. You need to be an admin there.
+
+A bot is in every channel of its servers, and any direct message that includes it. If a server's owner makes it an admin, it can also manage channels and delete other people's messages.
+
+Bots that were made before there were applications are in the Developer Panel too. They kept their token, servers and everything they could see.
+
+### What a bot can see
+
+These are off for a new application. Turn on what it needs under **Bot**.
+
+| Setting | Without it |
+|---|---|
+| Message content | Messages arrive with empty `content`, `attachments`, `embeds` and `previews`, unless they're direct messages, mention the bot or are its own. Searching and forwarding don't work. |
+| Members | `members` only lists the bot itself, `GET users` only lists people it shares a direct message or group with, and there's no `user_update` for others. `GET users/:id` still works. |
+| Presence | There are no `presence` events, and `presence` in `ready` is empty. |
+
+[Interactions](#interactions) work without any of them.
 
 ### A complete bot
 
@@ -132,12 +150,17 @@ async function api(method, path, body) {
 }
 
 await api("PUT", "commands", {
-  commands: [{ name: "roll", usage: "<sides>", description: "Roll a die" }],
+  commands: [
+    {
+      name: "roll",
+      description: "Roll a die",
+      options: [{ name: "sides", description: "How many sides it has", type: "integer" }],
+    },
+  ],
 });
 
 function connect() {
   const ws = new WebSocket(`${BASE.replace("http", "ws")}/api/ws`);
-  let me;
   let beat;
 
   ws.onopen = () => {
@@ -152,16 +175,13 @@ function connect() {
       console.error("That token doesn't work");
       process.exit(1);
     }
-    if (t === "ready") me = d.me;
-    if (t !== "message_create" || d.authorId === me.id) return;
+    if (t !== "interaction_create" || d.command?.name !== "roll") return;
 
-    const roll = /^\/roll(?: (\d+))?$/.exec(d.content);
-    if (!roll) return;
-    const sides = Number(roll[1] ?? 6);
+    const sides = d.command.options.sides ?? 6;
     const result = 1 + Math.floor(Math.random() * sides);
-    await api("POST", `channels/${d.channelId}/messages`, {
+    await api("POST", `interactions/${d.id}/${d.token}`, {
+      type: "message",
       content: `You rolled **${result}** out of ${sides}`,
-      replyTo: d.id,
     }).catch(console.error);
   };
 
@@ -173,21 +193,216 @@ function connect() {
 connect();
 ```
 
-### Slash commands
+## Commands
 
-Commands are ordinary messages that start with `/`. Registering them makes the app suggest them while people type. Your bot then reads the message and decides what to do.
-
-`PUT /api/commands` replaces the whole list, up to 50.
+`PUT /api/commands` replaces the bot's whole list, up to 50. You can also edit it in the Developer Panel.
 
 ```json
 {
   "commands": [
-    { "name": "roll", "usage": "<sides>", "description": "Roll a die" }
+    {
+      "name": "play",
+      "description": "Play a song",
+      "options": [
+        { "name": "song", "description": "What to play", "type": "string", "required": true },
+        { "name": "volume", "type": "string", "choices": [{ "name": "Quiet", "value": "low" }, { "name": "Loud", "value": "high" }] }
+      ]
+    },
+    { "name": "Report", "type": "message" }
   ]
 }
 ```
 
-Names can use lowercase letters, numbers, `-` and `_`, up to 32 characters.
+| Field | Notes |
+|---|---|
+| `name` | Lowercase letters, numbers, `-` and `_`, up to 32 characters |
+| `description` | Up to 100 characters |
+| `options` | Up to 25, with required ones first. Use an empty list for a command without any. |
+| `type` | Leave it out for a slash command. `user` and `message` commands are in the menu of people and messages on the web and desktop apps, take no options, and can have spaces and capitals in their names. |
+
+Each option has a `name`, `description`, `required` and a `type`: `string`, `integer`, `number`, `boolean`, `user` or `channel`. The last two give you an ID. Text and number options can have up to 25 `choices`.
+
+People type commands as messages, so they work in every version of the app. Options go in order, as in `/play "Blue sky" loud`, or by name, as in `/play volume:loud song:Blue sky`. Mistakes are pointed out to them before your bot hears about it. If two bots have the same command, `/play@dicebot` picks one.
+
+Your bot then gets an [interaction](#interactions). A command without `options` is only a suggestion while people type: it can have a `usage` to show after its name, and your bot has to read the message itself, which needs Message content.
+
+## Interactions
+
+An interaction is someone using your app: a command, a button, a menu or a form. You have 5 seconds to answer before they're told it didn't respond, and 15 minutes to send more.
+
+They arrive as `interaction_create` on the [gateway](#gateway). If you set an **interactions address** in the Developer Panel, they're sent there instead, and the bot doesn't need to be connected.
+
+```json
+{
+  "id": "u71b…",
+  "token": "Zk2…",
+  "appId": "x81a…",
+  "type": "command",
+  "user": { "id": "p3…", "username": "sam", "displayName": "Sam" },
+  "channelId": "k3J9…",
+  "serverId": "s0d…",
+  "role": "member",
+  "command": { "name": "play", "type": "slash", "options": { "song": "Blue sky", "volume": "high" } }
+}
+```
+
+| `type` | Also has |
+|---|---|
+| `command` | `command`. For `user` and `message` commands it has a `targetId`, and `message` ones come with the whole `message`. |
+| `button` | `customId` and the `message` it's on |
+| `select` | `customId`, `values` and the `message` it's on |
+| `modal` | `customId`, `fields` with the answers by `customId`, and the `message` it started from, if any |
+
+### Answer
+
+Send the answer to `POST /api/interactions/:id/:token`. It needs no `Authorization`, because the token is enough. With an interactions address, reply to the request with the same JSON instead.
+
+| `type` | What it does |
+|---|---|
+| `message` | Sends a message. Takes `content`, `embeds` and `components`. With `onlyYou` set to `true`, only the person who used it can see it. |
+| `update` | Changes the message a button or menu is on. Takes the same fields. Send `"components": []` to remove the buttons. |
+| `modal` | Opens a form. Takes `modal`. |
+| `defer` | Shows the bot as typing, for when you need longer. Then send the message as a follow-up. Takes `onlyYou`. |
+| `ack` | Does nothing visible |
+
+Afterwards, for 15 minutes:
+
+| Request | What it does |
+|---|---|
+| `POST interactions/:id/:token/messages` | Send another message. Takes the same fields as `message`. |
+| `PATCH interactions/:id/:token/messages/:mid` | Edit one. Use `original` for the first. |
+| `DELETE interactions/:id/:token/messages/:mid` | Delete one |
+
+### Buttons and menus
+
+A bot's messages and answers can have `components`: up to 5 rows, each a list of up to 5 buttons or one menu. They show in the web and desktop apps, but not in the phone apps yet.
+
+```json
+{
+  "content": "Ready?",
+  "components": [
+    [
+      { "type": "button", "label": "Start", "style": "success", "customId": "start" },
+      { "type": "button", "label": "Rules", "url": "https://example.com/rules" }
+    ],
+    [
+      {
+        "type": "select", "customId": "team", "placeholder": "Pick a team", "min": 1, "max": 1,
+        "options": [{ "label": "Red", "value": "red" }, { "label": "Blue", "value": "blue", "description": "Nearly full" }]
+      }
+    ]
+  ]
+}
+```
+
+Styles are `primary`, `secondary`, `success` and `danger`. Any component can be `disabled`. Discord's `type` numbers, `custom_id` and action rows work here too.
+
+### Forms
+
+```json
+{
+  "type": "modal",
+  "modal": {
+    "customId": "feedback",
+    "title": "Tell us more",
+    "fields": [
+      { "customId": "what", "label": "What happened?", "style": "paragraph", "max": 500 },
+      { "customId": "where", "label": "Where?", "required": false }
+    ]
+  }
+}
+```
+
+A form has 1 to 5 fields. Each can also have a `placeholder`, a `value` to start with, and a `min` and `max` length. What people fill in arrives as an interaction with the type `modal`. Forms open in the web and desktop apps, but not in the phone apps yet.
+
+### Your own address
+
+Requests to your interactions and events addresses are signed with Ed25519, so you can tell they're from Bro app. The signature in `X-Signature-Ed25519` covers the `X-Signature-Timestamp` header followed by the raw body. Your application's public key is under **General**. Libraries that check Discord's signatures work as they are.
+
+Saving an address sends it a ping, which has to be answered with `{"type": "pong"}`, and one with a wrong signature, which has to get status `401`.
+
+```js
+import { createPublicKey, verify } from "node:crypto";
+import { createServer } from "node:http";
+
+const key = createPublicKey({
+  key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(process.env.PUBLIC_KEY, "hex")]),
+  format: "der",
+  type: "spki",
+});
+
+createServer(async (req, res) => {
+  const body = Buffer.concat(await req.toArray()).toString();
+  const signature = Buffer.from(req.headers["x-signature-ed25519"] ?? "", "hex");
+  if (!verify(null, Buffer.from(req.headers["x-signature-timestamp"] + body), key, signature)) return res.writeHead(401).end();
+  const interaction = JSON.parse(body);
+  const answer = interaction.type === "ping" ? { type: "pong" } : { type: "message", content: `Hi ${interaction.user.displayName}` };
+  res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(answer));
+}).listen(3000);
+```
+
+### App events
+
+Under **Events**, pick an address and what it should hear about. Each request has an `id`, `appId`, `type`, `createdAt` and `data`, and isn't sent again if it fails.
+
+| `type` | `data` |
+|---|---|
+| `app_authorized` | `user`, `scopes`, and `serverId` if a bot or webhook was added |
+| `app_deauthorized` | `user` |
+| `bot_removed` | `serverId` |
+
+## OAuth2
+
+With OAuth2, people can log in to your website with their Bro app account, or add your bot to their server, without giving you their password. Any OAuth2 library works with these addresses:
+
+| What | Address |
+|---|---|
+| Authorize | `https://YOUR-BRO-APP/oauth2/authorize/` |
+| Token | `https://YOUR-BRO-APP/api/oauth2/token` |
+| Revoke | `https://YOUR-BRO-APP/api/oauth2/revoke` |
+
+1. In the Developer Panel, open **OAuth2**, make a client secret, and save your redirect. It has to match exactly.
+2. Send people to the authorize address with `client_id`, `redirect_uri`, `response_type=code`, `scope` with spaces between them, and a random `state`. Add `prompt=none` to skip the question for people who already said yes.
+3. They come back to your redirect with a `code` and your `state`, or `error=access_denied`. Check that `state` is the one you sent.
+4. Within 5 minutes, exchange the code:
+
+```bash
+curl https://YOUR-BRO-APP/api/oauth2/token \
+  -u "CLIENT_ID:CLIENT_SECRET" \
+  -d grant_type=authorization_code \
+  -d code=CODE \
+  -d redirect_uri=https://example.com/callback
+```
+
+```json
+{
+  "access_token": "q8…",
+  "token_type": "Bearer",
+  "expires_in": 604800,
+  "refresh_token": "Lm…",
+  "scope": "identify"
+}
+```
+
+Access tokens last a week. To get a new one, send `grant_type=refresh_token` with the `refresh_token`. Each refresh token works once and lasts 90 days, so keep the new one you get.
+
+PKCE works, with `code_challenge_method=S256`. Apps that can't keep a secret, such as phone apps and pages without a server, should turn on **Public client**. They leave out the secret and have to use PKCE.
+
+### Scopes
+
+| Scope | What it allows, with `Authorization: Bearer ACCESS_TOKEN` |
+|---|---|
+| `identify` | `GET /api/me`: the person's `id`, `username`, `displayName`, `avatarUrl`, `bannerUrl`, `pronouns` and `bio` |
+| `email` | Adds `email` to that, which is `null` if they haven't confirmed one. Needs `identify` too. |
+| `servers` | `GET /api/me/servers`: each server's `id`, `name`, `iconUrl` and their `role` |
+| `friends` | `GET /api/friends`: their friends |
+| `servers.join` | Lets your bot add them to a server where it's an admin, with `PUT /api/servers/:id/members/:userId` and their `accessToken` in the body. Uses the bot's token. |
+| `bot` | Adds the bot to a server they pick. Add `role=admin` to ask for it to be an admin. Needs no redirect when it's the only scope. |
+| `webhook` | Makes a webhook in a channel they pick. The token reply has it in `webhook`, with its `url`. |
+
+`GET /api/oauth2/me` works with any access token, and tells you its `app`, `scopes`, `expiresAt` and `user`.
+
+People can take back access at any time under **Settings**, then **Apps**.
 
 ## Requests
 
@@ -252,6 +467,8 @@ Message IDs are numbers that go up over time. Every other ID is a string. Times 
 
 When someone joins a server, its first text channel gets a message with `system` set to `"join"`, and `authorId` is the person who joined. Pinning a message adds one with `system` set to `"pin"`, and `replyTo` is the pinned message. Adding people to a group chat adds one with `system` set to `"add"`, from whoever added them. Changing a group's name or picture adds one with `system` set to `"name"` or `"icon"`. Removing someone or leaving adds one with `system` set to `"remove"`. Starting a call in a direct message or group adds one with `system` set to `"call"`, and when the call ends a `message_update` changes its text to say how long it lasted. `system` is `null` on every other message.
 
+A message with buttons has `components`. An answer that only one person can see has `onlyYou` set to `true`. An answer to a button, menu, form or menu command has `usedBy`, with the `userId` and the `name` of what they used.
+
 A forwarded message has `forwarded` set to the `authorId` and `name` of whoever first wrote it. `authorId` is `null` if that was a webhook.
 
 Every server's own emoji are in the `emojis` list of the [ready event](#gateway), and anyone can use them anywhere. Write one as `:name:` in a message, or use that as the emoji in a reaction.
@@ -261,9 +478,9 @@ Ordinary emoji can be written as codes too, with the same names Discord uses, su
 | Request | What it does |
 |---|---|
 | `GET channels/:id/messages` | The latest 50, oldest first, with `hasBefore` and `hasAfter`. Add `?before=`, `?after=` or `?around=` with a message ID to move through history. |
-| `POST channels/:id/messages` | Send one. Takes `content`, `embeds`, `replyTo` (a message ID) and `attachments` (a list of upload IDs, up to 10). To forward a message instead, send only `forward`, with its `channelId` and `messageId`. |
+| `POST channels/:id/messages` | Send one. Takes `content`, `embeds`, [`components`](#buttons-and-menus), `replyTo` (a message ID) and `attachments` (a list of upload IDs, up to 10). To forward a message instead, send only `forward`, with its `channelId` and `messageId`. |
 | `GET channels/:id/messages/:mid` | Get one |
-| `PATCH channels/:id/messages/:mid` | Edit the bot's own. Takes `content` and `embeds`. |
+| `PATCH channels/:id/messages/:mid` | Edit the bot's own. Takes `content`, `embeds` and `components`. |
 | `DELETE channels/:id/messages/:mid` | Delete the bot's own, or anyone's if it's an admin |
 | `PUT channels/:id/messages/:mid/reactions/:emoji` | React. URL-encode the emoji. |
 | `DELETE channels/:id/messages/:mid/reactions/:emoji` | Remove the bot's reaction |
@@ -295,6 +512,7 @@ An attachment's `url` is either a full address, or a path starting with `/api/fi
 | `GET me` | The bot's own account |
 | `PATCH me` | Change its `displayName`, `pronouns`, `bio`, `statusText`, `avatarFileId` or `bannerFileId` (the last two take an uploaded image's ID) |
 | `GET users` | Everyone the bot can see |
+| `GET users/:id` | One person |
 | `GET servers` | The servers it's in, with their channels and members |
 | `GET servers/:id` | One server |
 | `GET channels/:id` | One channel |
@@ -341,6 +559,7 @@ Each one looks like `{"t": "message_create", "d": {…}}`.
 | `voice_state` | Someone joined a call or changed their mic, camera or screen | `connId`, `userId`, `channelId`, `muted`, `deafened`, `camera`, `screen` |
 | `voice_leave` | Someone left a call | `connId`, `userId`, `channelId` |
 | `voice_kicked` | The bot was taken out of a call | `reason` |
+| `interaction_create` | Someone used your app. See [interactions](#interactions). | An interaction |
 | `call_ring` | Someone started a call in a direct message or group | `channelId`, `fromUserId` |
 | `signal` | Someone in the same call is setting up their connection. See [calls](#calls). | `from`, `data` |
 

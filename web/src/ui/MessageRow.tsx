@@ -1,4 +1,4 @@
-import { CornerUpLeft, CornerUpRight, Download, ExternalLink, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, Play, SmilePlus, UserMinus, UserPlus } from "lucide-react";
+import { CornerUpLeft, CornerUpRight, Download, ExternalLink, EyeOff, File as FileIcon, Image as ImageIcon, LogIn, MoreHorizontal, Pencil, Phone, Pin, Play, SmilePlus, UserMinus, UserPlus } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { Attachment, Channel, Embed, EmbedMedia, EmbedPart, Message } from "../../../shared/protocol";
 import { api } from "../api";
@@ -9,6 +9,7 @@ import { Markdown, inline, Link, plain } from "../markdown";
 import { formatBytes, mediaUrl } from "../media";
 import { apiBase, openExternal } from "../platform";
 import { canManage, openModal, selectChannel, set, useStore, type PendingMessage } from "../store";
+import { Components, runMenuCommand, useMenuCommands } from "./Apps";
 import { EmojiView } from "./Emoji";
 import { EmojiPicker } from "./EmojiPicker";
 import { FavoriteButton } from "./GifPicker";
@@ -74,7 +75,8 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
   const forward = () => openModal({ kind: "forward", message: m });
   const path = `channels/${m.channelId}/messages/${m.id}`;
   const linked = useLinkedImages(m.system ? "" : m.content, m.previews);
-  const canPin = !m.system && (manage || !channel.serverId);
+  const commands = useMenuCommands(open === "menu" ? m.channelId : null, "message");
+  const canPin = !m.system && !m.onlyYou && (manage || !channel.serverId);
 
   const react = (emoji: string) => {
     setOpen(null);
@@ -100,7 +102,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
     document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
   };
 
-  const swipe = useSwipe(!m.system && !editing, reply);
+  const swipe = useSwipe(!m.system && !m.onlyYou && !editing, reply);
 
   return (
     <article
@@ -142,6 +144,7 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
           </header>
         )}
         {m.forwarded && <ForwardedFrom from={m.forwarded} />}
+        {m.usedBy && <UsedBy by={m.usedBy} />}
         {editing ? (
           <EditBox message={m} path={path} onDone={() => setEditing(false)} />
         ) : (
@@ -166,6 +169,15 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
         {[...m.embeds, ...m.previews.filter((e) => !isPicture(e))].map((e, i) => (
           <EmbedCard key={i} embed={e} />
         ))}
+        {!!m.components?.length && <Components message={m} />}
+        {m.onlyYou && (
+          <p className="only-you">
+            <EyeOff aria-hidden /> Only you can see this.{" "}
+            <button type="button" className="link" onClick={() => void attempt(api("DELETE", path))}>
+              Dismiss
+            </button>
+          </p>
+        )}
         {m.reactions.length > 0 && (
           <div className="reactions">
             {m.reactions.map((r) => (
@@ -178,10 +190,12 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
         <IconButton label="Add reaction" aria-expanded={open === "emoji"} onClick={() => setOpen(open === "emoji" ? null : "emoji")}>
           <SmilePlus />
         </IconButton>
-        <IconButton label="Reply" onClick={reply}>
-          <CornerUpLeft />
-        </IconButton>
-        {!m.system && (
+        {!m.onlyYou && (
+          <IconButton label="Reply" onClick={reply}>
+            <CornerUpLeft />
+          </IconButton>
+        )}
+        {!m.system && !m.onlyYou && (
           <IconButton label="Forward" onClick={forward}>
             <CornerUpRight />
           </IconButton>
@@ -197,10 +211,12 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
         {open === "emoji" && <EmojiPicker onPick={react} />}
         {open === "menu" && (
           <div className="menu right" role="menu" onClick={(e) => (e.target as Element).closest("button") && setOpen(null)}>
-            <button type="button" role="menuitem" onClick={reply}>
-              Reply
-            </button>
-            {!m.system && (
+            {!m.onlyYou && (
+              <button type="button" role="menuitem" onClick={reply}>
+                Reply
+              </button>
+            )}
+            {!m.system && !m.onlyYou && (
               <button type="button" role="menuitem" onClick={forward}>
                 Forward
               </button>
@@ -223,6 +239,12 @@ export const MessageRow = memo(function MessageRow({ message: m, channel, head }
             <button type="button" role="menuitem" onClick={() => copy(String(m.id), "Message ID copied")}>
               Copy ID
             </button>
+            {!m.system &&
+              commands.map((c) => (
+                <button type="button" role="menuitem" key={c.bot.id + c.command.name} onClick={() => void attempt(runMenuCommand(m.channelId, c, m.id))}>
+                  {c.command.name} <small className="muted">{c.bot.displayName}</small>
+                </button>
+              ))}
             {(mine || manage) && (
               <button type="button" role="menuitem" className="danger" onClick={remove}>
                 Delete
@@ -245,6 +267,15 @@ function ReactionPill({ emoji, userIds, mine, onClick }: { emoji: string; userId
       </span>{" "}
       {userIds.length}
     </button>
+  );
+}
+
+function UsedBy({ by }: { by: NonNullable<Message["usedBy"]> }) {
+  const name = useStore((s) => s.users[by.userId]?.displayName);
+  return (
+    <p className="forwarded">
+      {name ?? "Someone"} used {by.name}
+    </p>
   );
 }
 

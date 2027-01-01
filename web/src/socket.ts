@@ -7,6 +7,7 @@ import {
   channelMembers,
   findChannel,
   get,
+  openModal,
   selectChannel,
   selectServer,
   set,
@@ -293,6 +294,8 @@ function handle(e: ServerEvent) {
       return toast(e.d.reason);
     case "call_ring":
       return onRing(e.d.channelId, e.d.fromUserId);
+    case "modal_open":
+      return openModal({ kind: "app-form", form: e.d });
     case "signal":
       return void voice.onSignal(e.d.from, e.d.data);
   }

@@ -6,6 +6,7 @@ import type {
   FavoriteGif,
   Friend,
   Message,
+  ModalForm,
   PresenceStatus,
   ReadState,
   ReadyPayload,
@@ -45,6 +46,7 @@ export type Modal =
   | { kind: "new-dm" }
   | { kind: "add-people"; channelId: string }
   | { kind: "forward"; message: Message }
+  | { kind: "app-form"; form: ModalForm }
   | { kind: "image"; src: string; name: string; videos?: string[] }
   | { kind: "confirm"; title: string; body: string; action: string; run: () => Promise<unknown> };
 

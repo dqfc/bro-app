@@ -4,9 +4,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { createServer as createNetServer, type Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { TestProject } from "vitest/node";
 
-export const PORT = 8799;
-const S3_PORT = 8798;
+// Each suite has servers of its own, so they can run at the same time.
+const PORTS: Record<string, number> = { main: 8799, apps: 8779 };
+let PORT = PORTS.main!;
+let S3_PORT = PORT - 1;
 
 let worker: ChildProcess;
 let s3: Server;
@@ -112,15 +115,17 @@ function fakeS3(): Server {
   });
 }
 
-export async function setup() {
+export async function setup(project: TestProject) {
+  PORT = PORTS[project.name]!;
+  S3_PORT = PORT - 1;
   s3 = fakeS3();
   await new Promise<void>((ok) => s3.listen(S3_PORT, "127.0.0.1", ok));
   mail = fakeSmtp();
-  await new Promise<void>((ok) => mail.listen(8797, "127.0.0.1", ok));
+  await new Promise<void>((ok) => mail.listen(PORT - 2, "127.0.0.1", ok));
   state = mkdtempSync(join(tmpdir(), "bro-test-"));
   const vars = {
     OWNER_SETUP_CODE: "let-me-in",
-    SMTP_SERVER: "127.0.0.1:8797",
+    SMTP_SERVER: `127.0.0.1:${PORT - 2}`,
     SMTP_EMAIL: "bro@example.com",
     SMTP_PASSWORD: "hunter2",
     E2_ENDPOINT: `http://127.0.0.1:${S3_PORT}`,
@@ -134,7 +139,7 @@ export async function setup() {
   };
   worker = spawn(
     "npx",
-    ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--assets", "test/assets", "--persist-to", state].concat(
+    ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--inspector-port", String(PORT - 3), "--assets", "test/assets", "--persist-to", state].concat(
       Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`]),
     ),
     // Its own process group, so teardown stops wrangler and everything it started.
@@ -145,6 +150,8 @@ export async function setup() {
   worker.stderr!.on("data", (d) => (log += d));
   if (process.env.WORKER_LOG) worker.stdout!.pipe(process.stdout), worker.stderr!.pipe(process.stderr);
   for (let i = 0; i < 120; i++) {
+    // No use waiting for one that has stopped.
+    if (worker.exitCode !== null) break;
     const ok = await fetch(`http://127.0.0.1:${PORT}/api/auth/status`).then((r) => r.ok, () => false);
     if (ok) return;
     await new Promise((r) => setTimeout(r, 500));

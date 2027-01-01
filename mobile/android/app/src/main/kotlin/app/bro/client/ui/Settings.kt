@@ -47,7 +47,7 @@ import app.bro.client.obj
 import kotlinx.serialization.Serializable
 
 private enum class Tab(val label: String) {
-    Profile("Profile"), Account("Account"), Voice("Voice and video"), Look("Look and sound"), Bots("Bots"), People("People"), Storage("Storage")
+    Profile("Profile"), Account("Account"), Voice("Voice and video"), Look("Look and sound"), Apps("Apps"), People("People"), Storage("Storage")
 }
 
 @Composable
@@ -63,7 +63,7 @@ fun SettingsScreen(close: () -> Unit) {
                 Tab.Account -> AccountSettings(me)
                 Tab.Voice -> VoiceSettings()
                 Tab.Look -> LookSettings()
-                Tab.Bots -> BotSettings()
+                Tab.Apps -> AppSettings()
                 Tab.People -> PeopleSettings()
                 Tab.Storage -> StorageSettings()
             }
@@ -78,7 +78,7 @@ fun SettingsScreen(close: () -> Unit) {
             Entry(Tab.Account, Ico.Person)
             Entry(Tab.Voice, Ico.Mic)
             Entry(Tab.Look, Ico.Palette)
-            Entry(Tab.Bots, Ico.Bot)
+            Entry(Tab.Apps, Ico.Bot)
         }
         if (me.isAppOwner) Section("For the app owner") {
             Column {
@@ -234,64 +234,15 @@ private fun LookSettings() {
 }
 
 @Serializable
-private data class NewBot(val bot: User, val token: String)
-
-@Serializable
 private data class Token(val token: String)
 
 @Composable
-private fun BotSettings() {
-    var username by remember { mutableStateOf("") }
-    var displayName by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val action = rememberAction()
+private fun AppSettings() {
     val links = LocalUriHandler.current
-    val bots = Store.users.values.filter { it.botOwnerId == Store.me?.id && !it.disabled }.sortedBy { it.username }
     Section {
-        Soft("A bot is an account your own program controls. It can read and send messages, react, and offer slash commands.", size = 15)
-        SmallButton("Read the API docs") { links.openUri("${Session.server}/docs/#bots") }
-    }
-    token?.let { (name, value) ->
-        Section("Token for $name", "Copy it now, because it won't be shown again. Anyone who has it controls the bot.") {
-            CopyBox(value)
-            SmallButton("Copy token", strong = true) { copy(value, "Token copied") }
-        }
-    }
-    Section("New bot") {
-        Field(username, { username = it }, "Username", plain = true)
-        Field(displayName, { displayName = it }, "Display name")
-        ErrorText(action.error)
-        BigButton("Create bot", busy = action.busy, enabled = username.isNotBlank()) {
-            action.run {
-                val made: NewBot = Api.call("POST", "bots", obj("username" to username.trim(), "displayName" to displayName))
-                token = made.bot.displayName to made.token
-                username = ""
-                displayName = ""
-            }
-        }
-    }
-    for (bot in bots) {
-        HorizontalDivider(color = C.line)
-        Section(bot.displayName) {
-            Soft("@${bot.username}")
-            ImageField("bots/${bot.id}", "avatarFileId", bot.avatarUrl != null) { Avatar(bot, 56.dp, presence = true) }
-            Column {
-                for (s in Store.servers.filter { s -> Store.canManage(s.id) && s.members.none { it.userId == bot.id } }) {
-                    Line(Ico.Plus, "Add to ${s.name}") {
-                        attempt {
-                            Api.raw("POST", "servers/${s.id}/bots", obj("botId" to bot.id))
-                            Store.say("${bot.displayName} was added")
-                        }
-                    }
-                }
-                Line(Ico.Id, "New token", "The old one stops working") {
-                    action.run { token = bot.displayName to Api.call<Token>("POST", "bots/${bot.id}/token").token }
-                }
-                Line(Ico.Trash, "Delete bot", danger = true) {
-                    Store.ask("Delete ${bot.displayName}?", "Its token stops working and it leaves every server. Its messages stay.", "Delete bot") { Api.raw("DELETE", "bots/${bot.id}") }
-                }
-            }
-        }
+        Soft("Bots, slash commands and logging in to other websites with Bro app are all set up in the Developer Panel, which opens in your browser. Bots you made before are there too.", size = 15)
+        BigButton("Open Developer Panel") { links.openUri("${Session.server}/developers/") }
+        SmallButton("Read the API docs") { links.openUri("${Session.server}/docs/") }
     }
 }
 
